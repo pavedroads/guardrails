@@ -1,4 +1,6 @@
 // GitHub, asked as the App pave-approval. The key of the App never comes here: the key service signs, and GitHub gives a token for one repository and one hour.
+import { Clock } from './clock.ts'
+
 export type Rights = Record<string, 'read' | 'write'>
 export type Answer = { status: number, json: any, text: string, same: boolean }
 
@@ -18,6 +20,8 @@ export class GitHub {
   #installation = 0
   /** What is left of our questions for this hour. */
   left = 5000
+  /** What time it is there. */
+  readonly clock = new Clock()
 
   /** `jwt` is the pass of the App itself. Whoever may not have it brings `give`, and gets its tokens from somebody else (counter.ts). */
   constructor(options: { address?: string, organisation: string, jwt?: () => Promise<string>, give?: (repository: string, rights: Rights) => Promise<{ token: string, expires_at: string }> }) {
@@ -34,6 +38,7 @@ export class GitHub {
     })
     const left = answer.headers.get('x-ratelimit-remaining')
     if (left) this.left = Number(left)
+    this.clock.hear(answer.headers.get('date'))
     return answer
   }
 

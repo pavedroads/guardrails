@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -27,6 +28,20 @@ test('a new key waits until somebody else has said yes to exactly this key', asy
   passkeys.confirm(id, { account: 'amara-mensah', what: passkeys.confirmText(id) })
   assert.equal(passkeys.keysOf('sofia-marques').length, 1)
   assert.throws(() => passkeys.confirmText(id), /No passkey waits/)
+})
+
+test('the first passkey of all is confirmed at the console, and each line there says what comes next', async () => {
+  const at = (...words: string[]): [number | null, string] => { const { status, stdout, stderr } = spawnSync(process.execPath, [new URL('../first-key.ts', import.meta.url).pathname, ...words], { encoding: 'utf8' }); return [status, stdout + stderr] }
+  const { passkeys, id } = await ready(), file = join(folder, `keys-${made}.db`)
+  assert.deepEqual(at(file), [1, 'Whose passkey? The account on GitHub is missing at the end of the line.\n'])
+  assert.deepEqual(at(file, 'an-owner'), [1, `No passkey of an-owner waits. Make one on ${address}/keys, and run this line once more.\n`])
+  const [status, says] = at(file, 'sofia-marques')
+  assert.equal(status, 0); assert.ok(says.startsWith(`${id}   Let the passkey ${id} say yes for sofia-marques.`)); assert.match(says, /with the whole number behind it\.\n$/)
+  assert.match(at(file, 'sofia-marques', 'another')[1], /has no waiting passkey with this number/)
+  assert.equal(passkeys.keysOf('sofia-marques').length, 0, 'nothing counts yet')
+  assert.deepEqual(at(file, 'sofia-marques', id), [0, 'From now on this passkey can say yes for sofia-marques.\n'])
+  assert.equal(passkeys.keysOf('sofia-marques').length, 1)
+  assert.deepEqual(at(file, 'sofia-marques'), [1, 'Every passkey of sofia-marques counts already. Nothing is left to do here.\n'])
 })
 
 test('one yes, for one request, once', async () => {

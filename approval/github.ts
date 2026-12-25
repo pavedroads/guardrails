@@ -11,17 +11,20 @@ export class Said extends Error {
 export class GitHub {
   readonly #address: string
   readonly #organisation: string
-  readonly #jwt: () => Promise<string>
+  readonly #jwt?: () => Promise<string>
+  readonly #give: (repository: string, rights: Rights) => Promise<{ token: string, expires_at: string }>
   readonly #tokens = new Map<string, { token: string, until: number }>()
   readonly #known = new Map<string, { mark: string, answer: Answer }>()
   #installation = 0
   /** What is left of our questions for this hour. */
   left = 5000
 
-  constructor(options: { address?: string, organisation: string, jwt: () => Promise<string> }) {
+  /** `jwt` is the pass of the App itself. Whoever may not have it brings `give`, and gets its tokens from somebody else (counter.ts). */
+  constructor(options: { address?: string, organisation: string, jwt?: () => Promise<string>, give?: (repository: string, rights: Rights) => Promise<{ token: string, expires_at: string }> }) {
     this.#address = options.address ?? 'https://api.github.com'
     this.#organisation = options.organisation
     this.#jwt = options.jwt
+    this.#give = options.give ?? ((repository, rights) => this.make(repository, rights))
   }
 
   async #ask(method: string, path: string, authorization: string, body?: object, headers: Record<string, string> = {}): Promise<Response> {
@@ -38,6 +41,14 @@ export class GitHub {
   async token(repository: string, rights: Rights): Promise<string> {
     const key = `${repository} ${JSON.stringify(rights)}`, had = this.#tokens.get(key)
     if (had && had.until > Date.now()) return had.token
+    const said = await this.#give(repository, rights)
+    this.#tokens.set(key, { token: said.token, until: Date.parse(said.expires_at) - 600_000 })
+    return said.token
+  }
+
+  /** Asks GitHub for a token, with the pass of the App. */
+  async make(repository: string, rights: Rights): Promise<{ token: string, expires_at: string }> {
+    if (!this.#jwt) throw new Said('This program has no pass of the App', 0)
     const app = `Bearer ${await this.#jwt()}`
     if (!this.#installation) {
       const answer = await this.#ask('GET', '/app/installations', app), all = await answer.json() as any
@@ -48,8 +59,7 @@ export class GitHub {
     const answer = await this.#ask('POST', `/app/installations/${this.#installation}/access_tokens`, app, { ...(repository ? { repositories: [repository] } : {}), permissions: rights })
     const said = await answer.json() as any
     if (!answer.ok) throw new Said(`GitHub gives no token for ${repository}: ${answer.status} ${String(said.message).slice(0, 200)}`, answer.status)
-    this.#tokens.set(key, { token: said.token, until: Date.parse(said.expires_at) - 600_000 })
-    return said.token
+    return said
   }
 
   /** Asks only for what is new: GitHub answers "the same as before" for nothing. */

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # approval/up: puts pave-approval on the approval machine, as root, from a folder that was brought there. Safe to run again: what is there stays.
-#   approval/up VERSION                 the user, Node, gh, the files, the units
+#   approval/up VERSION                 the two users, Node, gh, the files, the units
 #   approval/up outside                 starts the check from outside, every minute
 #   approval/up store < FILE            the password for our store, and after it the store's certificate. It touches no other disk
 set -euo pipefail
@@ -20,14 +20,15 @@ fetch() { # FOLDER SUM ADDRESS: unpacks an archive once, after its sum was compa
 }
 
 people() {
-  id pave-approval > /dev/null 2>&1 || useradd --system --user-group --home-dir /var/lib/pave-approval --no-create-home --shell /usr/sbin/nologin pave-approval
+  local who
+  for who in pave-approval pave-outside; do id "$who" > /dev/null 2>&1 || useradd --system --user-group --home-dir "/var/lib/$who" --no-create-home --shell /usr/sbin/nologin "$who"; done
   install -d -m 0750 -o root -g pave-approval "$secrets"
 }
 
 case "${1:-}" in
   '') echo "approval/up VERSION | outside | store" >&2; exit 2 ;;
   outside)
-    systemctl enable --quiet --now pave-outside.timer
+    systemctl enable --quiet --now pave-counter.socket pave-outside.timer
     echo "the check from outside looks once a minute" ;;
   store)
     people
@@ -55,7 +56,7 @@ case "${1:-}" in
     /opt/node/bin/node --check "$new/server.ts"
     ln -sfn "$new" /opt/pave-approval/now.new; mv -T /opt/pave-approval/now.new /opt/pave-approval/now
     install -m 0644 ./*.service /etc/systemd/system/
-    if compgen -G './*.timer' > /dev/null; then install -m 0644 ./*.timer /etc/systemd/system/; fi
+    install -m 0644 ./*.timer ./*.socket /etc/systemd/system/
     systemctl daemon-reload
     systemctl enable --quiet pave-approval; systemctl restart pave-approval
     # The check from outside opens issues. `approval/up outside` starts it, once everything it looks at stands.

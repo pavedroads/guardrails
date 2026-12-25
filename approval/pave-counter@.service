@@ -1,0 +1,30 @@
+[Unit]
+Description=One answer at the counter for pave-outside
+After=network-online.target openbao.service
+CollectMode=inactive-or-failed
+
+[Service]
+User=pave-approval
+Group=pave-approval
+ExecStart=/opt/node/bin/node /opt/pave-approval/now/counter.ts
+Environment=HOME=/var/lib/pave-approval
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+StateDirectory=pave-approval
+StateDirectoryMode=0700
+RuntimeMaxSec=60
+MemoryMax=200M
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077

@@ -1,0 +1,13 @@
+[Unit]
+Description=The counter where pave-outside asks for a token of GitHub
+
+[Socket]
+ListenStream=/run/pave-counter.sock
+SocketUser=pave-outside
+SocketGroup=pave-outside
+SocketMode=0600
+Accept=yes
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target

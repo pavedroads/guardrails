@@ -17,7 +17,7 @@ type Options = {
   github: GitHub, keep: Keep, around: Around, organisation: string, app: number, address: string
   asker?: (record: string) => string | undefined
   production?: Production
-  withoutOwnCheck?: string[]             // a repository for tries only, which is thrown away
+  tries?: Record<string, string>         // a repository for tries only, and the team that plays its owner. It has no check of its own
   everywhere?: boolean                   // false: tools and lists wait for their yes only when Pave opened the pull request
   log?: (line: string) => void
 }
@@ -59,8 +59,8 @@ export class Desk {
 
   /** Everything about one pull request, asked anew. */
   async see(repository: string, pull: Pull): Promise<Seen> {
-    const { github, organisation, keep, production, asker, withoutOwnCheck } = this.#o, world = await this.#o.around.now()
-    const request = await readRequest({ github, organisation, company: world.company, lists: world.lists, ...(asker ? { asker } : {}), ...(withoutOwnCheck?.includes(repository) ? { try: true as const } : {}) }, repository, pull)
+    const { github, organisation, keep, production, asker, tries } = this.#o, world = await this.#o.around.now()
+    const request = await readRequest({ github, organisation, company: world.company, lists: world.lists, ...(asker ? { asker } : {}), ...(tries?.[repository] ? { try: true as const } : {}) }, repository, pull)
     const live = request.cell?.environment === 'production', proofs: Proof[] = []
     if (live && production) {
       const back = await production.back(request)

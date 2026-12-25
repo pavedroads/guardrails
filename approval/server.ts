@@ -16,7 +16,7 @@ import { Around } from './world.ts'
 
 export type Settings = {
   organisation: string, app: number, address: string, issuer: string, listen: string, api: string, store: string, keyService: string
-  data: string, secrets: string, everywhere?: boolean, withoutOwnCheck?: string[], github?: string
+  data: string, secrets: string, everywhere?: boolean, tries?: Record<string, string>, github?: string
 }
 class Stop extends Error { readonly status: number; constructor(status: number, say: string) { super(say); this.status = status } }
 const here = new URL('.', import.meta.url)
@@ -43,10 +43,10 @@ export class Approval {
     this.visitors = new Visitors(settings.issuer, settings.address)
     this.github = parts.github
     this.pave = parts.pave
-    this.around = new Around({ github: this.github, keep: this.keep, app: settings.app, hasKey: account => this.passkeys.keysOf(account).some(k => !k.stand_in) })
+    this.around = new Around({ github: this.github, keep: this.keep, app: settings.app, tries: settings.tries ?? {}, hasKey: account => this.passkeys.keysOf(account).some(k => !k.stand_in) })
     const production = parts.production?.(this)
     this.desk = new Desk({
-      github: this.github, keep: this.keep, around: this.around, organisation: settings.organisation, app: settings.app, address: settings.address, everywhere: settings.everywhere === true, withoutOwnCheck: settings.withoutOwnCheck ?? [],
+      github: this.github, keep: this.keep, around: this.around, organisation: settings.organisation, app: settings.app, address: settings.address, everywhere: settings.everywhere === true, tries: settings.tries ?? {},
       asker: record => this.keep.record(record)?.person, ...(production ? { production } : {}), ...(parts.log ? { log: parts.log } : {}),
     })
   }

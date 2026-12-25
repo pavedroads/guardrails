@@ -6,7 +6,7 @@ import type { Keep } from './keep.ts'
 import type { Lists } from './requests.ts'
 
 export type World = { company: Company, lists: Lists, real: string[], alone: boolean, strangers: { repository: string, commit: string }[], at: number }
-type Options = { github: GitHub, keep: Keep, hasKey: (account: string) => boolean, app: number, now?: () => Date }
+type Options = { github: GitHub, keep: Keep, hasKey: (account: string) => boolean, app: number, tries?: Record<string, string>, now?: () => Date }
 
 export class Around {
   readonly #o: Options
@@ -23,11 +23,12 @@ export class Around {
   forget() { this.#had = undefined }
 
   async #look(): Promise<World> {
-    const { github, keep, hasKey, now = () => new Date() } = this.#o, strangers: World['strangers'] = []
+    const { github, keep, hasKey, tries = {}, now = () => new Date() } = this.#o, strangers: World['strangers'] = []
     const org = await this.#believed('org', strangers), guard = await this.#believed('guardrails', strangers)
     const files = await this.#read('org', org, path => /^([a-z-]+|teams\/[a-z0-9-]+)\.yaml$/.test(path))
     const lists = await this.#read('guardrails', guard, path => /^(build-versions|blocked|rules\/sec-03)\.yaml$/.test(path))
     const company = readCompany(files, now())
+    for (const [name, team] of Object.entries(tries)) if (!company.repositories.has(name)) company.repositories.set(name, team)
     const keyed = (person: string): boolean => [...company.accounts].some(([account, who]) => who === person && hasKey(account))
     const named = realPeople(company, () => true), real = realPeople(company, keyed)
     // It ends for good when a second one counts, and does not come back when this service begins again with nothing in its hands.

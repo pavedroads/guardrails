@@ -18,7 +18,7 @@ export function shell(title: string, body: string, me?: string): string {
 <script type="module" src="/page.js"></script>
 </head>
 <body>
-<header><a href="/">Paved Roads approvals</a>${me ? `<span>${safe(full(me))}</span><a href="/keys">My passkeys</a>` : ''}</header>
+<header><a href="/">Paved Roads approvals</a>${me ? `<span>${safe(full(me))}</span><a href="/keys">My passkeys</a><a href="/hurry">In a hurry</a>` : ''}</header>
 <main>
 ${body}
 </main>

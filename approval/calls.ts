@@ -3,7 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 
 const text = (data: string): string => Buffer.from(data).toString('base64url')
-export type Pave = { call: (method: 'GET' | 'POST', path: string, body?: object) => Promise<Response>, order: (name: string, by: string, order?: 'out' | 'in') => Promise<string> }
+export type Pave = { call: (method: 'GET' | 'POST', path: string, body?: object) => Promise<Response>, order: (name: string, by: string, order?: 'out' | 'in') => Promise<string>, hurry: (order: object) => Promise<string> }
 
 export function openPave(address: string, sign: (bytes: Buffer) => Promise<Buffer>): Pave {
   async function paper(typ: 'call+jwt' | 'order+jwt', audience: string, claims: object): Promise<string> {
@@ -19,5 +19,7 @@ export function openPave(address: string, sign: (bytes: Buffer) => Promise<Buffe
     },
     // Security puts somebody out: Pave carries this paper to the program people, and can't write one itself.
     order: (name, by, order = 'out') => paper('order+jwt', 'people', { order, name, by }),
+    // What somebody stopped in a hurry (hurry.ts): this paper is for Pave itself.
+    hurry: order => paper('order+jwt', 'pave', order),
   }
 }

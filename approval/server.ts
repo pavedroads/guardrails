@@ -2,9 +2,11 @@
 import { readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { openPave, type Pave } from './calls.ts'
-import { known, type Company } from './company.ts'
+import { isSecurity, known, type Company } from './company.ts'
 import { Desk, type Production, type Seen } from './desk.ts'
 import { appJwt, GitHub } from './github.ts'
+import { Hurry } from './hurry.ts'
+import { hurryAnswer, hurryPage } from './hurry-page.ts'
 import { Keep } from './keep.ts'
 import { openKeys, signAsApp, signCall } from './keys.ts'
 import { homePage, keysPage, requestPage, wordPage } from './page.ts'
@@ -24,7 +26,7 @@ export type Settings = {
 }
 class Stop extends Error { readonly status: number; constructor(status: number, say: string) { super(say); this.status = status } }
 const here = new URL('.', import.meta.url)
-const files: Record<string, [string, string]> = { '/page.js': ['text/javascript', 'page.js'], '/page.css': ['text/css', 'page.css'] }
+const files: Record<string, [string, string]> = { '/page.js': ['text/javascript', 'page.js'], '/page.css': ['text/css', 'page.css'], '/hurry.js': ['text/javascript', 'hurry.js'], '/hurry.css': ['text/css', 'hurry.css'] }
 
 export class Approval {
   readonly settings: Settings
@@ -35,6 +37,7 @@ export class Approval {
   readonly around: Around
   readonly desk: Desk
   readonly pave: Pave | undefined
+  readonly hurry: Hurry
   #seed: string
   lastRound = 0
 
@@ -47,19 +50,21 @@ export class Approval {
     this.visitors = new Visitors(settings.issuer, settings.address)
     this.github = parts.github
     this.pave = parts.pave
-    this.around = new Around({ github: this.github, keep: this.keep, app: settings.app, tries: settings.tries ?? {}, hasKey: account => this.passkeys.keysOf(account).some(k => !k.stand_in) })
+    this.hurry = new Hurry({ keep: this.keep, passkeys: this.passkeys, github: this.github, address: settings.address, ...(parts.pave ? { pave: parts.pave } : {}), ...(settings.site ? { site: settings.site } : {}), ...(parts.log ? { log: parts.log } : {}) })
+    this.around = new Around({ github: this.github, keep: this.keep, app: settings.app, decide: this.hurry.decide, tries: settings.tries ?? {}, hasKey: account => this.passkeys.keysOf(account).some(k => !k.stand_in) })
     const production = parts.production?.(this)
     this.desk = new Desk({
-      github: this.github, keep: this.keep, around: this.around, organisation: settings.organisation, app: settings.app, address: settings.address, everywhere: settings.everywhere === true, tries: settings.tries ?? {},
+      github: this.github, keep: this.keep, around: this.around, organisation: settings.organisation, app: settings.app, address: settings.address, everywhere: settings.everywhere === true, tries: settings.tries ?? {}, hurry: this.hurry,
       asker: record => this.keep.record(record)?.asked?.person, ...(production ? { production } : {}), ...(parts.log ? { log: parts.log } : {}),
     })
+    Object.assign(this.hurry, { around: this.around, desk: this.desk })
   }
 
   /** Each invented person gets a passkey of code, marked as one. A real account never does. */
   async standIns(company: Company): Promise<void> {
     if (!this.#seed) return
     for (const team of company.teams.values()) for (const { name } of team.members) {
-      if (!team.invented || company.accounts.has(name) || this.passkeys.keysOf(name, true).length) continue
+      if (!team.invented || company.accounts.has(name) || this.hurry.isOut(name) || this.passkeys.keysOf(name, true).length) continue
       const key = new StandInKey(this.#seed, name, new URL(this.settings.address).origin)
       const id = await this.passkeys.addKey(name, key.register(await this.passkeys.askKey(name) as any), true)
       this.passkeys.confirm(id, { account: 'the rehearsal', what: this.passkeys.confirmText(id) })
@@ -75,6 +80,7 @@ export class Approval {
     await this.fromPave().catch(() => { /* Pave does not answer. What it asked before still stands here */ })
     await this.desk.round(quick)
     await this.letters()
+    await this.hurry.round()
     this.lastRound = Date.now()
   }
 
@@ -115,6 +121,7 @@ export class Approval {
       me = this.visitors.who(q.headers.cookie)?.toLowerCase()
       if (!me) { if (wantsPage) return go(`/sign-in?to=${encodeURIComponent(url.pathname)}`); throw new Stop(401, 'Sign in first.') }
       const { company } = await this.around.now()
+      if (this.hurry.isOut(me)) throw new Stop(403, 'Security has put you out. Call them: two people can let you in again.')
       if (!known(company, me)) throw new Stop(403, 'You are signed in, but you stand in no team file and in no list of accounts.')
       if (wantsPage) return send(200, 'text/html', await this.#page(url.pathname, me))
       if (q.method !== 'POST') throw new Stop(405, 'This page is read, or answered.')
@@ -140,7 +147,7 @@ export class Approval {
   }
 
   async #page(path: string, me: string): Promise<string> {
-    const standIn = this.passkeys.keysOf(me).some(k => k.stand_in === 1), world = await this.around.now()
+    const standIn = this.passkeys.keysOf(me, true).some(k => k.stand_in === 1), world = await this.around.now()
     if (path === '/') {
       const open = [...this.desk.open.values()].filter(s => s.state === 'waits'), mine = open.filter(s => !this.desk.mayNot(s, me, standIn))
       return homePage(me, mine, open.filter(s => !mine.includes(s)), [...world.strangers.map(s => `The commit ${s.commit.slice(0, 12)} in ${s.repository} came past us. Until Security has looked at it, the files before it count.`), ...world.unreadable.map(u => `${u.path} in ${u.repository} can't be read, or it names somebody twice. The last one without a mistake counts until somebody mends it.`)])
@@ -150,31 +157,31 @@ export class Approval {
       const waiting = this.#security(me, standIn, world.company) ? this.passkeys.waiting().filter(k => k.account !== me) : []
       return keysPage(me, this.passkeys.keysOf(me, true).map(row), waiting.map(row), world.company.accounts.has(me) || !standIn)
     }
+    const hurry = await hurryPage(this.hurry, path, me, standIn, world)
+    if (hurry) return hurry
     const seen = await this.#seen(path), before = this.keep.lastYes(seen.request.id, me), refusal = this.desk.mayNot(seen, me, standIn)
     return requestPage(seen, { me, mayNo: this.desk.maySayNo(seen, me, standIn), waitsForPave: false, ...(refusal ? { refusal } : {}), ...(before && before.head !== seen.request.head ? { before: { head: before.head, at: before.at } } : {}) })
   }
 
-  /** One of Security who is a real person, or an invented one for the keys of invented people. */
-  #security(me: string, standIn: boolean, company: Company): boolean {
-    const real = company.accounts.has(me) && !standIn
-    return [...company.teams.get('security')?.members ?? []].some(m => m.role === 'security' && !m.away && m.name === me) || (real && company.teams.get('security')?.invented === true && company.owners.includes(company.accounts.get(me)!))
-  }
+  #security = (me: string, standIn: boolean, company: Company): boolean => isSecurity(company, me, standIn)
 
   async #answer(path: string, me: string, said: any): Promise<object> {
     const { company } = await this.around.now(), key = /^\/keys\/([\w-]{1,200})\/(ask|confirm)$/.exec(path)
     if (path === '/keys/ask') { if (!company.accounts.has(me)) throw new Stop(403, 'No. You are played in a rehearsal, so your passkey is one of code.'); return this.passkeys.askKey(me) }
     if (path === '/keys/add') { await this.passkeys.addKey(me, said); return { say: 'Your new passkey waits. It counts after your old one, or somebody from Security, has confirmed it.' } }
     if (key) {
-      const text = this.passkeys.confirmText(key[1]!), of = this.passkeys.waiting().find(k => k.id === key[1])!, standIn = this.passkeys.keysOf(me).some(k => k.stand_in === 1)
-      if (of.account !== me && (standIn || !this.#security(me, standIn, company))) throw new Stop(403, 'No. Their own old passkey, or one person from Security, confirms it.')
+      const text = this.passkeys.confirmText(key[1]!), of = this.passkeys.waiting().find(k => k.id === key[1])!, standIn = this.passkeys.keysOf(me, true).some(k => k.stand_in === 1)
+      if (of.account !== me && ((standIn && of.stand_in !== 1) || !this.#security(me, standIn, company))) throw new Stop(403, 'No. Their own old passkey, or one person from Security, confirms it.')
       if (key[2] === 'ask') return this.passkeys.askYes(me, text)
       this.passkeys.confirm(key[1]!, await this.passkeys.yes(me, said))
       this.around.forget()
       return { say: `From now on this passkey can say yes for ${of.account}.` }
     }
+    const hurried = await hurryAnswer(this.hurry, this.passkeys, path, me, said)
+    if (hurried) return hurried
     const what = /\/(ask|yes|no)$/.exec(path)?.[1]
     if (!what) throw new Stop(404, 'There is nothing here to answer.')
-    const seen = await this.#seen(path), { request } = seen, standIn = this.passkeys.keysOf(me).some(k => k.stand_in === 1)
+    const seen = await this.#seen(path), { request } = seen, standIn = this.passkeys.keysOf(me, true).some(k => k.stand_in === 1)
     const changed = 'This has changed since you opened it. Look again.'
     if (what === 'no') {
       if (said.digest !== request.sheet.digest) throw new Stop(409, changed)

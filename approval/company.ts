@@ -3,7 +3,7 @@ import { parse } from 'yaml'
 import { full } from './words.ts'
 
 export type Member = { name: string, role: string, away: boolean, until?: string, playedBy?: string }
-export type Team = { name: string, buddy?: string, invented: boolean, members: Member[] }
+export type Team = { name: string, lead?: string, buddy?: string, invented: boolean, members: Member[] }
 export type Company = {
   teams: Map<string, Team>
   accounts: Map<string, string>            // a real account, and the person behind it
@@ -42,7 +42,7 @@ export function readTeam(text: string | undefined, today = new Date().toISOStrin
   const file = text ? parse(text) : undefined
   if (!file?.name || typeof file.members !== 'object' || !file.members) return undefined
   return {
-    name: small(file.name), buddy: file.buddy && small(file.buddy), invented: file.invented === true,
+    name: small(file.name), ...(file.lead ? { lead: small(file.lead) } : {}), buddy: file.buddy && small(file.buddy), invented: file.invented === true,
     members: once(file.members).map(([name, line]) => {
       const { role, away, playedBy } = typeof line === 'object' && line ? line : { role: line } as any
       const until = away === undefined ? undefined : String(away).slice(0, 10)
@@ -87,6 +87,10 @@ export const speaksFor = (c: Company, account: string, standIn: boolean, name: s
 export const shortName = (c: Company, name: string): string => [...c.teams.values()].some(t => t.members.some(m => m.name === name)) ? full(name).split(' ')[0]! : name
 
 export const known = (c: Company, account: string): boolean => c.accounts.has(account) || [...c.teams.values()].some(t => t.members.some(m => m.name === account))
+
+/** One of Security who is a real person, or an invented one for what belongs to invented people. */
+export const isSecurity = (c: Company, me: string, standIn: boolean): boolean =>
+  [...c.teams.get('security')?.members ?? []].some(m => m.role === 'security' && !m.away && m.name === me) || (c.accounts.has(me) && !standIn && c.teams.get('security')?.invented === true && c.owners.includes(c.accounts.get(me)!))
 
 /** Real people: the owners, and everybody in a team that is not invented. Whoever never made a key here counts as nobody. */
 export function realPeople(c: Company, hasKey: (person: string) => boolean): string[] {

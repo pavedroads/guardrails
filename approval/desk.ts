@@ -21,6 +21,7 @@ type Options = {
   production?: Production
   tries?: Record<string, string>         // a repository for tries only, and the team that plays its owner. It has no check of its own
   everywhere?: boolean                   // false: tools and lists wait for their yes only when Pave opened the pull request
+  hurry?: { covers: (request: Request) => void }          // what one of Security has decided in a hurry (hurry.ts)
   log?: (line: string) => void
 }
 const WRITE: Rights = { checks: 'write', contents: 'read' }
@@ -91,6 +92,7 @@ export class Desk {
       change.problems!.push(...proofs.filter(p => p.holds).map(p => p.says))
     } else if (live && !change.pause) change.problems!.push('Nobody here can check the proofs yet')
     if (repository === 'org' && world.real.length > 1) request.change.leavesOneAlone = this.#o.around.realAfter(world, request.change.files) < 2
+    this.#o.hurry?.covers(request)
     return this.judged(request, world, proofs)
   }
 

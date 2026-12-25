@@ -1,7 +1,7 @@
 // The browser's half of a yes. It needs no package: Chrome 129, Firefox 119 and Safari 18.4 bring these functions themselves.
-const tell = text => { document.querySelector('#say').textContent = text }
+export const tell = text => { document.querySelector('#say').textContent = text }
 
-async function send(path, body = {}) {
+export async function send(path, body = {}) {
   const answer = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   if (answer.status === 401) { location.assign(`/sign-in?to=${location.pathname}`); throw new Error('Sign in once more.') }
   const said = await answer.json()
@@ -9,7 +9,7 @@ async function send(path, body = {}) {
   return said
 }
 
-const own = async options => (await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options) })).toJSON()
+export const own = async options => (await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options) })).toJSON()
 
 function when(button, what) {
   button?.addEventListener('click', async () => {

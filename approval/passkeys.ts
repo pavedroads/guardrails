@@ -115,6 +115,12 @@ export class Passkeys {
     this.#db.prepare('UPDATE keys SET confirmed = ? WHERE id = ?').run(`${new Date().toISOString()} by ${yes.account}`, id)
   }
 
+  // "That was not me": their keys wait again, until somebody from Security has confirmed one.
+  suspend(account: string) {
+    this.#db.prepare('UPDATE keys SET confirmed = NULL WHERE account = ?').run(account)
+    this.#db.prepare('DELETE FROM questions WHERE account = ?').run(account)
+  }
+
   // Security puts somebody out: all their passkeys go, and every open question of theirs.
   out(account: string) {
     this.#db.prepare('DELETE FROM keys WHERE account = ?').run(account)

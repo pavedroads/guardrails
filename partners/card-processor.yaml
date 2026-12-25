@@ -10,7 +10,7 @@ openTo:
   payments:
     sends: [amount, token]
     ends: 2027-12-24
-    record: P-3
+    record: P-104
   refunds:
     sends: [amount, token]
     ends: 2027-12-24

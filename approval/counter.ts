@@ -12,7 +12,7 @@ import { openKeys, signAsApp } from './keys.ts'
 export type Parts = { token: (repository: string, rights: Rights) => Promise<{ token: string, expires_at: string }>, past: () => object, looks: () => object }
 export const ALARMS: Rights = { contents: 'read', issues: 'write' }
 /** No alarm belongs there, and strangers must not read what Porthos found. */
-const CLOSED = ['security-porthos-results']
+const CLOSED = ['security-scanning-results']
 
 export async function answer(question: string, parts: Parts): Promise<object> {
   const repository = /^token ([a-z0-9._-]{1,100})$/i.exec(question.trim())?.[1]

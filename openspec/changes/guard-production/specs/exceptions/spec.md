@@ -43,7 +43,7 @@ Seven days before the last day the team and Security SHALL be told. After it the
 - **THEN** Daniel reads "the third time, 60 days so far" before they decide
 
 ### Requirement: Whoever decides can see it
-Each open exception SHALL stand on the page for the yes, on the app's page and in `pave why`, with its number, its reason and its last day. Its file SHALL not say which flaw it is about, because strangers can read it. That stays with the finding (`security-porthos/findings`).
+Each open exception SHALL stand on the page for the yes, on the app's page and in `pave why`, with its number, its reason and its last day. Its file SHALL not say which flaw it is about, because strangers can read it. That stays with the finding (`security-scanning/findings`).
 
 #### Scenario: Marta puts payouts live
 - **WHEN** Marta opens the page for the yes while E-12 is open

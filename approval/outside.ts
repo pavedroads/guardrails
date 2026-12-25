@@ -337,7 +337,7 @@ export async function lastSign(github: GitHub): Promise<{ number: number, at: st
 }
 
 /** The runs that nobody starts by hand, and how often they are due. */
-export const TIMED: Timed[] = [{ repository: 'org', file: 'people.yml', hours: 1 }, { repository: 'org', file: 'settings.yml', hours: 1 }, { repository: 'security-porthos', file: 'look.yml', hours: 24 }, { repository: 'security-guardrails', file: 'nobody-looks.yml', hours: 1 }]
+export const TIMED: Timed[] = [{ repository: 'org', file: 'people.yml', hours: 1 }, { repository: 'org', file: 'settings.yml', hours: 1 }, { repository: 'security-scanning', file: 'look.yml', hours: 24 }, { repository: 'security-guardrails', file: 'nobody-looks.yml', hours: 1 }]
 
 if (import.meta.main) {
   const settings = JSON.parse(readFileSync(`${process.env.CREDENTIALS_DIRECTORY}/settings.json`, 'utf8')), domain = new URL(settings.address).host.replace(/^approve\./, ''), dry = process.argv[2] === 'dry'

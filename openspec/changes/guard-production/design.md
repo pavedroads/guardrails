@@ -18,7 +18,7 @@ Security owns this repository, and the code of `pave-approval` in it. That runs 
 
 **GitHub takes the check only from our App,** because a workflow can fake one by its name (tried). Neutral lets a change in without calling it a success (tried).
 
-**An issue proves nothing,** because anybody may open one in a public repository, Apps too (tried). Our programs believe only an App of ours. This one opens every alarm (`platform-clusters/alarms`), and reads a no in `security-porthos-results` itself.
+**An issue proves nothing,** because anybody may open one in a public repository, Apps too (tried). Our programs believe only an App of ours. This one opens every alarm (`platform-clusters/alarms`), and reads a no in `security-scanning-results` itself.
 
 **Who agrees to anything else is one table,** and each row has a test.
 
@@ -49,7 +49,7 @@ Only these pass without a yes from anybody else, and only when Pave opened them:
 
 **Permits go into our own store,** because GitHub's registry takes nothing from an App. Only the one for a secret goes to Pave, with the answer. The store only takes additions, so it also keeps the last commits that came through here, and the day when a second real person first counted.
 
-**One card, one list of cases, three programs.** The command checks files, Kyverno stands in the cluster, Porthos and a small program make the daily round. Looked at: one language for all, but then the command needs a cluster.
+**One card, one list of cases, three programs.** The command checks files, Kyverno stands in the cluster, Porthos (our scanner) and a small program make the daily round. Looked at: one language for all, but then the command needs a cluster.
 
 ## Risks / Trade-offs
 

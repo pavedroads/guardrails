@@ -29,7 +29,7 @@ describe('The counter for the check from outside', () => {
   })
   test('gives nothing for what Porthos found, for a list, or for any other question', async t => {
     const c = await counter(t)
-    for (const question of ['token security-porthos-results', 'token Security-Porthos-Results', 'token', 'token a b', 'token a","b', 'token ../org', 'sign this', '']) await assert.rejects(c.ask(question), /Nothing else/, question)
+    for (const question of ['token security-scanning-results', 'token Security-Scanning-Results', 'token', 'token a b', 'token a","b', 'token ../org', 'sign this', '']) await assert.rejects(c.ask(question), /Nothing else/, question)
     assert.deepEqual(c.asked, [])
     await assert.rejects(c.ask('silence'), /no answer/)
   })

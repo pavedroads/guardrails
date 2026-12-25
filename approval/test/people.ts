@@ -1,0 +1,34 @@
+// The company of the example, for tests: five invented teams, fifteen invented people, and real accounts that nobody has.
+import { type Company, readCompany } from '../company.ts'
+import type { Change } from '../table.ts'
+
+const team = (name: string, buddy: string, members: string, invented = true) => `apiVersion: pavedroads.dev/v1\nkind: Team\nname: ${name}\npurpose: A team of the tests\nlead: ${members.split(':')[0]!.trim()}\nbuddy: ${buddy}\nbudget: £400 a month\n${invented ? 'invented: true\n' : ''}members:\n${members.split(/, (?![^{]*})/).map(m => `  ${m}\n`).join('')}`
+export const TEAMS = {
+  checkout: ['settlement', 'sofia-marques: approver, yuki-tanaka: approver, leila-haddad: engineer, owen-price: engineer, ben-whitfield: product'],
+  settlement: ['checkout', 'marta-nowak: approver, ravi-shah: approver, chloe-dubois: engineer'],
+  merchants: ['checkout', 'ines-carvalho: approver'],
+  platform: ['security', 'tom-okafor: platform, elin-berg: platform, mateo-ruiz: platform, priya-nair: product'],
+  security: ['platform', 'amara-mensah: security, daniel-cho: security'],
+} as const
+export const teamText = (name: keyof typeof TEAMS, change: (members: string) => string = m => m, invented = true, buddy: string = TEAMS[name][0]): string => team(name, buddy, change(TEAMS[name][1]), invented)
+export const REPOSITORIES = `.github: platform\nagents: platform\nclusters: platform\ndeployments: platform\ngolden-paths: platform\nguardrails: security\nhandbook: platform\nimages: platform\nledger: settlement\nmerchant-app: merchants\norg: security\npave: platform\npayments: checkout\npayouts: settlement\nporthos: security\nporthos-results: security\nrefunds: checkout\nspecs: platform\nteam-checkout: checkout\nteam-platform: platform\nworkflows: platform\n`
+
+export function files(more: Record<string, string> = {}): Map<string, string> {
+  return new Map(Object.entries({
+    ...Object.fromEntries(Object.keys(TEAMS).map(name => [`teams/${name}.yaml`, teamText(name as keyof typeof TEAMS)])),
+    'accounts.yaml': 'an-owner: 11\nanother-owner: 12\nowners-second: {number: 13, person: an-owner}\n',
+    'strong-accounts.yaml': 'github: {platform: an-owner, security: no second person}\n',
+    'repositories.yaml': REPOSITORIES,
+    'rota.yaml': '2026-12-21: {first: chloe-dubois, second: elin-berg}\n2026-12-28: {first: yuki-tanaka, second: mateo-ruiz}\n',
+    ...more,
+  }))
+}
+export const company = (more: Record<string, string> = {}): Company => readCompany(files(more), new Date('2026-12-25T10:00:00Z'))
+/** Everybody in the example as real people, as at work: the scenarios of the spec say so. */
+export const atWork = (more: Record<string, string> = {}): Company => company({
+  ...Object.fromEntries(Object.keys(TEAMS).map(name => [`teams/${name}.yaml`, teamText(name as keyof typeof TEAMS, m => m, false)])),
+  'accounts.yaml': Object.values(TEAMS).flatMap(([, m]) => m.split(', ')).map((m, n) => `${m.split(':')[0]}: ${n + 100}\n`).join('') + 'leilas-second: {number: 99, person: leila-haddad}\n',
+  'strong-accounts.yaml': 'github: {platform: tom-okafor, security: amara-mensah}\n', ...more,
+})
+export const everybody = Object.values(TEAMS).flatMap(([, m]) => m.split(', ').map(x => x.split(':')[0]!.trim()))
+export const code = (more: Partial<Change> = {}): Change => ({ repository: 'refunds', writers: ['leila-haddad'], files: [{ path: 'src/server.ts' }], ...more })

@@ -15,4 +15,8 @@ openTo:
     sends: [amount, token]
     ends: 2027-12-24
     record: P-4
-calls: [refunds]
+  practice-letters:
+    sends: [a-greeting]
+    ends: 2027-12-24
+    record: P-105
+calls: [practice-letters, refunds]

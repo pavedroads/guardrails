@@ -10,7 +10,7 @@ export type Ask = { record: string, kind: string, app: string, team?: string, pe
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,62}$/
 /** Who agrees, as the table in design.md says it. A look outside production needs nobody else. For a tool it is the word for its own team: an approver of Platform or of Security who did not ask. */
-export const WHO: Record<string, string[]> = { look: ['other'], secret: ['other'], run: ['other'], 'go-on': ['live'], retire: ['lost:all of it'], version: ['platform'] }
+export const WHO: Record<string, string[]> = { look: ['other'], secret: ['other'], run: ['other'], 'go-on': ['go on'], retire: ['lost:all of it'], version: ['platform'] }
 const HEADING: Record<string, (a: Ask) => string> = {
   look: a => `Let ${full(a.person)} look into ${a.app} in ${a.environment}`, secret: a => `Set a secret of ${a.app} in ${a.environment}`, run: a => `Run a job of ${a.app} once more`,
   'go-on': a => `Let the release of ${a.app} go on`, retire: a => `End ${a.app} for good, with everything in it`,

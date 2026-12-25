@@ -74,15 +74,22 @@ ${hurry.people(world).map(t => `<h2>${safe(teamName(t.team))}</h2>\n<ul class="r
     return page('Block an image', `
 <h1>Which image?</h1>
 <p>Nothing happens yet.</p>
-<ul class="rows">${images.map(([image, at]) => row(`/hurry/block/${image.slice(7)}`, `${at[0]!.app} ${at[0]!.version}`, `in ${list(at.map(p => p.environment), 'and')}, ${image.slice(7, 19)}`, world.lists.blocked.includes(image) ? 'is blocked already' : '')).join('')}</ul>
+${images.length ? '' : '<p class="state no"><b>GitHub does not name our images now,</b> so there is no list. Blocking works all the same, with the digest.</p>\n'}<ul class="rows">${images.map(([image, at]) => row(`/hurry/block/${image.slice(7)}`, `${at[0]!.app} ${at[0]!.version}`, `in ${list(at.map(p => p.environment), 'and')}, ${image.slice(7, 19)}`, world.lists.blocked.includes(image) ? 'is blocked already' : '')).join('')}</ul>
 <h2>Another one</h2>
-<form class="other"><label for="digest">Its digest, sha256 and 64 letters after it</label><input id="digest" autocomplete="off" spellcheck="false"><button type="submit" class="quiet">Look at it</button><p id="say" role="status" aria-live="polite"></p></form>`, me)
+<form class="other" data-what="block"><label for="other">Its digest, sha256 and 64 letters after it</label><input id="other" autocomplete="off" spellcheck="false"><button type="submit" class="quiet">Look at it</button><p id="say" role="status" aria-live="polite"></p></form>`, me)
   }
-  const agents = await hurry.agents(), paused = (name: string): boolean => hurry.open('agent').some(e => e.about === name)
+  const agents = await hurry.agents(), paused = (name: string): boolean => hurry.open('agent').some(e => e.about === name), all = row('/hurry/agent/all', 'All of them', paused('all') ? 'are paused already' : 'every agent of ours')
+  if (!agents) return page('Pause an agent', `
+<h1>Which agent?</h1>
+<p>Nothing happens yet.</p>
+<p class="state no"><b>GitHub is silent,</b> so the agents can't be listed now. Pausing works all the same: all of them, or one by its name.</p>
+<ul class="rows">${all}</ul>
+<h2>One of them</h2>
+<form class="other" data-what="agent"><label for="other">Its name, like upkeep</label><input id="other" autocomplete="off" autocapitalize="none" spellcheck="false"><button type="submit" class="quiet">Look at it</button><p id="say" role="status" aria-live="polite"></p></form>`, me)
   return page('Pause an agent', `
 <h1>Which agent?</h1>
 <p>Nothing happens yet.</p>
-<ul class="rows">${agents.map(name => row(`/hurry/agent/${name}`, name, paused(name) ? 'is paused already' : 'an agent of ours')).join('')}${agents.length ? row('/hurry/agent/all', 'All of them', paused('all') ? 'are paused already' : 'every agent of ours') : '<li>There is no agent.</li>'}</ul>`, me)
+<ul class="rows">${agents.map(name => row(`/hurry/agent/${name}`, name, paused(name) ? 'is paused already' : 'an agent of ours')).join('')}${agents.length ? all : '<li>There is no agent.</li>'}</ul>`, me)
 }
 
 function one(choice: Choice, path: string, me: string, hurry: Hurry, { company }: World, alone: boolean): string {
@@ -131,12 +138,15 @@ ${lines([...(yes?.image ? ['If it is live, every call goes back to the version b
 }
 
 /** Do the clusters refuse it already? They read the list on main every minute, and only a person takes something back there. */
-function inClusters(e: Event, { listed }: World): { done: boolean, says: string } | undefined {
+function inClusters(hurry: Hurry, e: Event, { listed }: World): { done: boolean, says: string } | undefined {
   if (e.what !== 'block') return undefined
   if (e.standIn) return { done: true, says: 'this is a rehearsal, so they do not hear of it' }
   const on = listed.includes(e.about)
   if (e.ended) return { done: !on, says: on ? 'the line still stands on the list that they follow' : 'the line is off the list that they follow' }
-  return { done: on, says: on ? 'the line stands on the list that they read every minute' : 'the line is on its way to the list that they follow' }
+  if (on) return { done: on, says: 'the line stands on the list that they read every minute' }
+  // Pave writes that line. While it is silent nothing is on its way, and a dangerous image does not wait.
+  if (hurry.silent() && !hurry.steps(e.n).some(s => s.step === 'pave' && s.done)) return { done: false, says: `Pave is silent, so no line is on its way. Don't wait for it. Somebody from Platform blocks it at once on the machine of the clusters: <code>/srv/clusters/blocked/add ${safe(e.about)}</code>` }
+  return { done: false, says: 'the line is on its way to the list that they follow' }
 }
 
 /** Letting a real person in takes their line in org too. It went when they were put out, and Pave asks for it again. */
@@ -152,7 +162,7 @@ function theirLine(hurry: Hurry, e: Event, world: World): { done: boolean, says:
 }
 
 function happened(hurry: Hurry, e: Event, me: string, standIn: boolean, world: World): string {
-  const { company } = world, steps = hurry.steps(e.n), orders = hurry.orders(e.n), ends = hurry.ends(e.n), refusal = hurry.mayEnd(e, me, standIn, world), there = inClusters(e, world), line = theirLine(hurry, e, world), key = e.what === 'not-me' && !e.ended
+  const { company } = world, steps = hurry.steps(e.n), orders = hurry.orders(e.n), ends = hurry.ends(e.n), refusal = hurry.mayEnd(e, me, standIn, world), there = inClusters(hurry, e, world), line = theirLine(hurry, e, world), key = e.what === 'not-me' && !e.ended
   const waits = steps.some(s => !s.done) || there?.done === false || line?.done === false, item = (done: boolean, name: string, says: string): string => `<li class="${done ? 'fine' : 'missing'}"><b>${done ? 'Done' : 'Waits'}</b> ${name}: ${says}</li>`
   const say = (s: Step): string => /^https:\/\/github\.com\/pavedroads\/[\w.-]+\/issues\/\d+$/.test(s.says ?? '') ? `<a href="${safe(s.says)}">An issue calls ${e.what === 'not-me' ? 'Security' : 'whoever has to know'}</a>` : safe(s.says ?? 'On its way')
   const items = steps.flatMap(s => { const said = s.step.startsWith('sign-in') ? signIn(e, s, orders, line?.done) : []; return said.length ? said.map(one => item(one.done, STEP[s.step]!, safe(one.says))) : [item(Boolean(s.done), safe(STEP[s.step] ?? s.step), say(s))] })

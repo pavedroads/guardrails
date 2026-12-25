@@ -3,7 +3,7 @@
 // The rest is brought to Pave until Pave has taken it. Letting it go on again needs two.
 import { parse } from 'yaml'
 import { ORDER, type Pave } from './calls.ts'
-import { type Company, isSecurity, personOf, realCompany, same, shortName } from './company.ts'
+import { type Company, isSecurity, known, personOf, realCompany, same, shortName } from './company.ts'
 import { type Desk, quiet } from './desk.ts'
 import type { GitHub, Rights } from './github.ts'
 import { approvers, readers } from './judge.ts'
@@ -16,7 +16,7 @@ import type { Around, World } from './world.ts'
 
 export type What = 'out' | 'block' | 'agent' | 'not-me'
 /** Whatever we know about it beside its name. `accounts`: of the person who is out. `record`, `request`: the yes that was not theirs. `because`: the "not me" that blocked this image. */
-export type More = { accounts?: string[], team?: string, app?: string, version?: string, request?: string, record?: string, because?: number, image?: string, teams?: string[], name?: string }
+export type More = { accounts?: string[], team?: string, app?: string, version?: string, request?: string, record?: string, because?: number, image?: string, teams?: string[], leads?: string[], name?: string }
 export type Event = { n: number, what: What, about: string, more: More, by: string, standIn: boolean, reason: string, at: string, record?: string, ended?: string }
 export type Step = { step: string, done?: string, says?: string }
 /** One order for the sign-in, for one of their accounts. `since`: when it was given. `ends`: when this paper is over. `went`: what the sign-in said, and `at`, since when. `taken`: Pave has it and can't say more. */
@@ -111,8 +111,10 @@ export class Hurry {
     return cells.filter(c => DIGEST.test(String(c?.image)) && NAME.test(String(c.app))).map(c => ({ app: String(c.app), environment: plain(c.environment, 20), version: plain(c.version, 40), image: String(c.image) }))
       .sort((a, b) => a.app < b.app ? -1 : a.app > b.app ? 1 : order.indexOf(a.environment) - order.indexOf(b.environment))
   }
-  async agents(): Promise<string[]> {
-    const { json } = await this.#o.github.get('agents', 'git/trees/main?recursive=1', { missing: true })
+  /** Undefined: GitHub is silent, and nobody can list them now. Pausing one by its name works all the same. */
+  async agents(): Promise<string[] | undefined> {
+    let json: any
+    try { ({ json } = await this.#o.github.get('agents', 'git/trees/main?recursive=1', { missing: true })) } catch { return undefined }
     return (json?.tree ?? []).map((f: any) => /^([a-z0-9-]+)\/agent\.yaml$/.exec(String(f.path))?.[1]).filter(Boolean)
   }
 
@@ -143,12 +145,15 @@ export class Hurry {
       }
     }
     if (what === 'agent') {
-      const every = about === 'all', cards = (await Promise.all((every ? await this.agents() : NAME.test(about) ? [about] : []).map(name => this.#o.github.file('agents', `${name}/agent.yaml`, 'main')))).filter(card => card !== undefined)
-      if (!cards.length) return undefined
-      const teams = [...new Set(cards.flatMap(card => { try { return Object.values<any>(parse(card)?.levels ?? {}).flatMap(t => Object.keys(t ?? {})) } catch { return [] } }))].filter(t => company.teams.has(t))      // a card that can't be read stops nobody from stopping it
+      const every = about === 'all', names = every ? await this.agents() : NAME.test(about) ? [about] : []
+      // GitHub is silent: nobody can read the cards now, and stopping an agent can't wait for that.
+      const cards = names && await Promise.all(names.map(name => this.#o.github.file('agents', `${name}/agent.yaml`, 'main'))).then(all => all.filter(card => card !== undefined), () => undefined)
+      if (cards && !cards.length) return undefined
+      const read = (cards ?? []).map(card => { try { return parse(card) ?? {} } catch { return {} } }), each = (of: (card: any) => string[]): string[] => [...new Set(read.flatMap(card => { try { return of(card) } catch { return [] } }))]      // a card that can't be read stops nobody from stopping it
+      const teams = each(card => Object.values<any>(card.levels ?? {}).flatMap(t => Object.keys(t ?? {}))).filter(t => company.teams.has(t)), leads = each(card => [String(card.lead)]).filter(name => known(company, name))
       return {
-        what, about, heading: every ? 'Pause all agents' : `Pause the agent ${about}`, button: every ? 'Pause all agents' : `Pause ${about}`, why: every ? 'Why do all agents have to stop?' : `Why does ${about} have to stop?`, more: { teams },
-        now: [had ? 'It is paused already. Your reason stands beside the first one, and both have to be read before it starts again.' : 'It is written down here, with your name and your reason.', `An issue calls ${every ? 'whoever answers for them' : 'whoever answers for it'}.`],
+        what, about, heading: every ? 'Pause all agents' : `Pause the agent ${about}`, button: every ? 'Pause all agents' : `Pause ${about}`, why: every ? 'Why do all agents have to stop?' : `Why does ${about} have to stop?`, more: { teams, ...(leads.length ? { leads } : {}) },
+        now: [...(cards ? [] : [every ? 'GitHub is silent, so the agents can\'t be listed now. Every one of them stops all the same.' : `GitHub is silent, so nobody can look now whether there is an agent called ${about}. If there is one, it stops.`]), had ? 'It is paused already. Your reason stands beside the first one, and both have to be read before it starts again.' : 'It is written down here, with your name and your reason.', `An issue calls ${every ? 'whoever answers for them' : 'whoever answers for it'}.`],
         later: [`As soon as Pave has heard it, ${every ? 'no agent takes another step, and what they work on ends' : 'it takes no other step, and what it works on ends'}.`, ...(standIn ? ['This is a rehearsal, and the agent stops all the same.'] : [])],
       }
     }
@@ -370,7 +375,9 @@ export class Hurry {
 
   issue(e: Event, company: Company): { repository: string, title: string, body: string, assignees: string[] } {
     const { address, site = 'https://pavedroads.dev' } = this.#o, security = (company.teams.get('security')?.members ?? []).filter(m => !m.away && m.role === 'security').map(m => m.name)
-    const team = e.what === 'block' ? company.repositories.get(e.more.app ?? '') : e.more.team, lead = company.teams.get(team ?? '')?.lead, tell = e.what === 'not-me' || !lead ? [...security, ...company.owners] : [lead]
+    const team = e.what === 'block' ? company.repositories.get(e.more.app ?? '') : e.more.team, lead = company.teams.get(team ?? '')?.lead, leads = (e.more.leads ?? []).filter(name => ![...company.teams.values()].some(t => t.members.some(m => m.name === name && m.away)))
+    // Whoever answers for an agent is called for it, and Security beside them.
+    const tell = e.what === 'agent' && leads.length ? [...new Set([...leads, ...security])] : e.what === 'not-me' || !lead ? [...security, ...company.owners] : [lead]
     // A rehearsal calls no real person at night.
     const real = e.standIn ? [] : [...new Set(tell.flatMap(p => [...company.accounts].filter(([, person]) => person === p).map(([account]) => account)))], named = tell.filter(p => !company.accounts.has(p)).map(full)
     const { app, version } = e.more, all = e.about === 'all', ends = 'When all is well again, two people'

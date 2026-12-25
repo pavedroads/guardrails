@@ -81,6 +81,10 @@ function needFor(word: string, change: Change, team: string, c: Company, facts: 
       const own = approvers(c, team)
       return writers.some(w => own.some(a => same(c, w, a))) ? [reading(c, team, writers.slice(0, 1), 'reader lost')] : [{ ...agree('lost', own, writers), can: `can agree that ${about} goes, with everything in it`, did: `agreed that ${about} goes` }]
     }
+    case 'go on': {       // too few calls came, so nobody could see whether the version is good: two people, one of them an approver
+      const own = approvers(c, team)
+      return [agree('go on', writers.some(w => own.some(a => same(c, w, a))) ? readers(c, team) : own, writers)]
+    }
     case 'security':
       return [agree('security', security, writers)]
     case 'guard':         // two who did not write it, one of them from Security
@@ -135,7 +139,7 @@ export function isRehearsal(change: Change, c: Company): boolean {
 }
 
 export function judge(change: Change, company: Company, facts: Facts): Verdict {
-  const problems = [...change.problems ?? [], ...saidTwice(change)], rehearsal = isRehearsal(change, company)
+  const problems = [...(change.unknown ? ['GitHub does not say yet who sent this. We look again by ourselves'] : []), ...change.problems ?? [], ...saidTwice(change)], rehearsal = isRehearsal(change, company)
   const c = rehearsal ? company : realCompany(company, facts.real)
   let needs = [...needsOf(change, c, facts), ...(change.leavesOneAlone ? [{ id: 'fewer', count: 2, from: facts.real, not: [], can: 'have to say yes both, because afterwards one of them is alone', did: 'said yes both', word: 'and' as const }] : [])], note: Verdict['note'] = change.practice ? 'practice' : needs.length && rehearsal ? 'rehearsal' : undefined
   if (facts.touches === 2 && needs.length) needs.push(...change.writers.map(w => ({ id: `writer ${w}`, count: 1, from: [w], not: [], can: 'wrote it, and has to touch their key too', did: 'touched their key', word: 'and' as const })))
@@ -168,6 +172,7 @@ export const nameIn = (c: Company, team: string, account: string): string => {
 }
 
 function title(change: Change, c: Company, needs: Verdict['needs'], problems: string[], note?: Verdict['note']): string {
+  if (change.unknown) return `${problems.join('. ')}.`
   const short = (names: string[]): string[] => names.map(n => shortName(c, n))
   const done = needs.filter(n => n.by.length >= n.count), open = needs.filter(n => n.by.length < n.count)
   const begin = note === 'rehearsal' ? 'Rehearsal: ' : note === 'practice' ? 'Practice: ' : ''

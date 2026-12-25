@@ -45,6 +45,8 @@ export class Desk {
   async round(quick = false): Promise<void> {
     const { log = console.log } = this.#o, all: { repository: string, pull: Pull }[] = []
     if (!quick || !this.#repositories.length) await this.repositories()
+    // A repository that was deleted or archived takes its requests along. Nobody lists them any more, so nothing else would end them here.
+    for (const [id, { request }] of this.open) if (!request.ask && !this.#repositories.includes(request.repository)) this.open.delete(id)
     const waits = new Set(['deployments', 'org', ...[...this.open.values()].filter(s => s.request.change.byPave || s.state === 'passes').map(s => s.request.repository)])
     await each(quick ? this.#repositories.filter(r => waits.has(r)) : this.#repositories, async repository => {
       try { all.push(...(await this.#list(repository)).map(pull => ({ repository, pull }))) } catch (error) { log(`${repository}: ${(error as Error).message}`) }

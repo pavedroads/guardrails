@@ -336,6 +336,16 @@ describe('What was let in stays let in', () => {
   })
 })
 
+test('a repository that is gone takes its requests along', async t => {
+  const s = await begin(t, played()), { number } = s.change('an-owner'), sofia = await s.visitor('sofia-marques'), named = async (): Promise<boolean> => (await sofia.ask('GET', '/')).text.includes(`/requests/refunds/${number}`), now = Date.now
+  await s.approval.round()
+  assert.equal(await named(), true)
+  s.github.repos.delete('refunds')
+  t.mock.method(Date, 'now', () => now() + 61_000)             // our list of repositories is a minute old at most
+  await s.approval.round()
+  assert.equal(await named(), false)
+})
+
 describe('A file that changed on main meanwhile', () => {
   test('waits, because nobody has seen what would come out', async t => {
     const s = await begin(t, played()), line = 'sofia-marques: 12\n'

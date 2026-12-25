@@ -26,7 +26,7 @@ import { Around } from './world.ts'
 
 export type Settings = {
   organisation: string, app: number, address: string, issuer: string, listen: string, api: string, site?: string, store: string, keyService: string
-  data: string, secrets: string, everywhere?: boolean, tries?: Record<string, string>, lookTool?: string, github?: string, byHand?: string, metrics?: string
+  data: string, secrets: string, everywhere?: boolean, lookTool?: string, github?: string, byHand?: string, metrics?: string
 }
 class Stop extends Error { readonly status: number; constructor(status: number, say: string) { super(say); this.status = status } }
 /** A run record that we can't show. `last`: it may still come, so the page looks again by itself. After two minutes it says this. */
@@ -62,10 +62,10 @@ export class Approval {
     this.pave = parts.pave
     this.hurry = new Hurry({ keep: this.keep, passkeys: this.passkeys, github: this.github, address: settings.address, ...(parts.pave ? { pave: parts.pave } : {}), ...(settings.site ? { site: settings.site } : {}), ...(parts.log ? { log: parts.log } : {}) })
     this.newKeys = new NewKeys({ keep: this.keep, passkeys: this.passkeys, github: this.github, address: settings.address, ...(settings.site ? { site: settings.site } : {}), ...(parts.log ? { log: parts.log } : {}) })
-    this.around = new Around({ github: this.github, keep: this.keep, app: settings.app, decide: this.hurry.decide, tries: settings.tries ?? {}, hasKey: account => this.passkeys.keysOf(account).some(k => !k.stand_in) })
+    this.around = new Around({ github: this.github, keep: this.keep, app: settings.app, decide: this.hurry.decide, hasKey: account => this.passkeys.keysOf(account).some(k => !k.stand_in) })
     const production = parts.production?.(this)
     this.desk = new Desk({
-      github: this.github, keep: this.keep, around: this.around, organisation: settings.organisation, app: settings.app, address: settings.address, everywhere: settings.everywhere === true, tries: settings.tries ?? {}, hurry: this.hurry,
+      github: this.github, keep: this.keep, around: this.around, organisation: settings.organisation, app: settings.app, address: settings.address, everywhere: settings.everywhere === true, hurry: this.hurry,
       asker: record => this.keep.record(record)?.asked?.person, ...(production ? { production } : {}), ...(parts.log ? { log: parts.log } : {}),
     })
     Object.assign(this.hurry, { around: this.around, desk: this.desk })

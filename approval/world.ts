@@ -36,6 +36,8 @@ export class Around {
   async #look(): Promise<World> {
     const { github, keep, hasKey, tries = {}, now = () => new Date() } = this.#o, strangers: World['strangers'] = []
     const org = await this.#believed('org', strangers), guard = await this.#believed('guardrails', strangers)
+    // What stands in deployments runs, whoever put it there: the clusters follow it, and not us. So this only tells Security, and nothing here waits for the answer.
+    await this.#believed('deployments', strangers).catch(() => undefined)
     const { files, broken } = await this.#read('org', org, path => /^([a-z-]+|teams\/[a-z0-9-]+)\.yaml$/.test(path))
     const { files: lists, broken: more } = await this.#read('guardrails', guard, path => /^(build-versions|blocked|rules\/sec-03)\.yaml$/.test(path))
     const company = readCompany(files, now())

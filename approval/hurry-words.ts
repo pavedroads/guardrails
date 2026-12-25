@@ -22,7 +22,7 @@ function oneAccount(e: Event, first: Order, second: Order | undefined, silent: s
     return line === undefined ? `open since ${time(first.at)}` : line ? 'open, with their line in org' : `nothing keeps them out since ${time(first.at)}. It opens with their line in org`
   }
   if (!isDone(first)) return `still open. ${onItsWay(first, silent)}`
-  if (e.what !== 'not-me') return `closed since ${time(first.at)}. A pass that they still hold ends by itself within ten minutes`
+  if (e.what !== 'not-me') return `closed since ${time(first.at)}. A pass that they still hold ends by itself within five minutes`
   const ended = `every one of theirs ended at ${time(first.at)}.`
   return isDone(second) ? `${ended} They can sign in anew` : `${ended} They can't sign in anew yet. ${second ? onItsWay(second, silent) : 'The order for that follows'}`
 }

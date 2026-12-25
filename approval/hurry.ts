@@ -130,7 +130,7 @@ export class Hurry {
       return {
         what, about, heading: `Put ${name} out`, button: `Put ${name} out`, why: `Why does ${name} have to go?`, more: { ...(row.team === 'real accounts' ? {} : { team: row.team }), accounts, name }, ...(refusal ? { refusal } : {}),
         now: ['This page lets them in no more, and their passkeys are gone.', 'Every yes of theirs that nobody has used yet is asked again.'],
-        later: ['Their sign-in ends. A pass that they still hold ends by itself within ten minutes.', standIn ? 'This is a rehearsal, so their line in org stays.' : 'Their line leaves org.'],
+        later: ['Their sign-in ends. A pass that they still hold ends by itself within five minutes.', standIn ? 'This is a rehearsal, so their line in org stays.' : 'Their line leaves org.'],
       }
     }
     if (what === 'block') {

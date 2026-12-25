@@ -52,7 +52,7 @@ export class Visitors {
     return { to: begun.to, cookie: cookie('visit', visit, payload.exp! - Math.floor(Date.now() / 1000)) }
   }
 
-  // Undefined: send them to /sign-in. A visit lasts as long as its pass, ten minutes, and the next one needs no click while they are signed in.
+  // Undefined: send them to /sign-in. A visit lasts as long as its pass, four minutes, and the next one needs no click while they are signed in.
   who(cookies: string | undefined): string | undefined {
     const visit = this.#visits.get(read(cookies, 'visit') ?? '')
     return visit && visit.until > Date.now() ? visit.account : undefined

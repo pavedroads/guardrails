@@ -1,5 +1,5 @@
-// What Security has to hear at once and nobody else would see: somebody used the emergency key, or tried a key that is not one.
-// The program `by-hand` in production says it to everybody who asks. It names no secret, and it can't be asked to forget.
+// What Security has to hear at once and nobody else would see: somebody used the emergency key, or tried a key that is not one, and the alarms that ring for Security only.
+// The program `by-hand` in production says the first to everybody who asks. It names no secret, and it can't be asked to forget.
 import type { Trouble } from './outside.ts'
 import { clock } from './page.ts'
 import { plain } from './sheet.ts'
@@ -25,8 +25,23 @@ export async function byHand(address: string, now: Date): Promise<Trouble[]> {
   return usesOf(await answer.json() as Said, now)
 }
 
+/** One line for whoever of Security reads our page. `page`: what to do. */
+export type News = { says: string, page?: string }
 /** The same for whoever of Security reads our page: who, what and when. The public issue says only where to look. */
-export async function keyNews(address: string | undefined, now = new Date()): Promise<string[]> {
+export async function keyNews(address: string | undefined, now = new Date()): Promise<News[]> {
   if (!address) return []
-  try { return (await byHand(address, now)).map(t => `${t.says} That was at ${clock(t.since)}. Call them: was it really them?`) } catch { return ['Nobody can see now whether the emergency key was used: by-hand does not answer.'] }
+  try { return (await byHand(address, now)).map(t => ({ says: `${t.says} That was at ${clock(t.since)}. Call them: was it really them?` })) } catch { return [{ says: 'Nobody can see now whether the emergency key was used: by-hand does not answer.' }] }
+}
+/** The alarms that ring for Security now, with the name of the program and the cluster. Their public issue names nothing and sends Security to our page. */
+export async function alarmNews(address: string | undefined, site: string): Promise<News[]> {
+  if (!address) return []
+  try {
+    const answer = await fetch(`${address}/api/v1/alerts`, { redirect: 'manual', signal: AbortSignal.timeout(5_000), headers: { 'user-agent': 'pavedroads' } })
+    if (!answer.ok) throw new Error(`it answers ${answer.status}`)
+    const all = ((await answer.json()) as any).data.alerts.filter((a: any) => a.state === 'firing' && a.labels?.to === 'security')
+    return all.map(({ labels, annotations, activeAt }: any) => ({
+      says: `${plain(annotations?.says ?? labels.alertname, 400).replace(/\.$/, '')}. ${labels.cluster ? `Cluster: ${plain(labels.cluster, 30)}. ` : ''}${Number.isNaN(Date.parse(activeAt)) ? '' : `Since ${clock(activeAt)}.`}`.trim(),
+      ...(/^[a-z-]{3,60}$/.test(labels.alarm ?? '') ? { page: `${site}/alarms/${labels.alarm}/` } : {}),
+    }))
+  } catch { return [{ says: 'Nobody can see now which alarms ring for Security: the figures do not answer.' }] }
 }

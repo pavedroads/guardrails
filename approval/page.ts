@@ -2,6 +2,7 @@
 // Every word goes through `safe`. What comes from a pull request stands in a quotation, never as a heading, a label or a button.
 import type { Seen } from './desk.ts'
 import { shortName } from './company.ts'
+import type { News } from './from-outside.ts'
 import type { Earlier } from './keep.ts'
 import { type Fact, newSince } from './sheet.ts'
 import { full, team as teamName } from './words.ts'
@@ -75,12 +76,12 @@ function since({ request }: Seen, before: Earlier): string {
 }
 
 /** `looking`: the first round after a start has not ended, so nobody can say yet that nothing waits. */
-export function homePage(me: string, mine: Seen[], others: Seen[], news: string[], looking = false): string {
+export function homePage(me: string, mine: Seen[], others: Seen[], news: News[], looking = false): string {
   const row = (s: Seen): string => `<li><a href="/requests/${safe(s.request.id)}">${safe(s.request.sheet.heading)}</a><span>${safe(s.request.id)}. ${safe(s.title)}</span></li>`
   return shell('Paved Roads approvals', `
 <h1>${mine.length ? `${mine.length === 1 ? 'One request waits' : `${mine.length} requests wait`} for you` : looking ? 'We are still looking' : 'Nothing waits for you'}</h1>
 ${looking ? '<p>We have just started. In two minutes everything that waits for you stands here.</p>' : ''}
-${news.map(n => `<p class="state no">${safe(n)}</p>`).join('')}
+${news.map(n => `<p class="state no">${safe(n.says)}${n.page ? ` <a href="${safe(n.page)}">What to do now</a>` : ''}</p>`).join('')}
 <ul class="list">${mine.map(row).join('')}</ul>
 ${others.length ? `<h2>Open, and not yours to answer</h2>\n<ul class="list">${others.map(row).join('')}</ul>` : ''}`, me)
 }

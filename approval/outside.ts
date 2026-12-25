@@ -36,8 +36,12 @@ const RIGHTS: Rights = { issues: 'write' }, US = 'pavedroads-pave-approval[bot]'
 const PART = { portal: 'openriti-control-plane/backstage', signIn: 'sign-in/keycloak', pave: 'pave/pave-api' }
 const part = (cluster: string, name: string): string => `${cluster} ${name}`, component = (environment: string, name: string): string => `${environment} ${name}`
 
-type Page = [name: string, address: string, fine: (status: number, text: string) => boolean, repository: string, tier: 'critical' | 'standard', key: string, app?: string]
+/** `fine` may also give the reason: the page opens, and says itself what is wrong. */
+type Page = [name: string, address: string, fine: (status: number, text: string) => boolean | string, repository: string, tier: 'critical' | 'standard', key: string, app?: string]
 const open = (status: number): boolean => status < 400
+const forAYes = (status: number, text: string): boolean | string => {
+  try { const { ok, why } = JSON.parse(text); return (status === 200 && ok === true) || (typeof why === 'string' && why) } catch { return false }
+}
 
 export class Outside {
   readonly db: DatabaseSync
@@ -103,18 +107,19 @@ export class Outside {
   }
 
   /** Does it answer? Undefined: yes. */
-  async #answers(address: string, fine: (status: number, text: string) => boolean): Promise<string | undefined> {
+  async #answers(name: string, address: string, fine: Page[2]): Promise<string | undefined> {
+    const shut = (why: string): string => `Seen from outside, ${name} does not open: ${why}.`
     try {
-      const answer = await fetch(address, { redirect: 'manual', signal: AbortSignal.timeout(10_000), headers: { 'user-agent': 'pavedroads' } }), text = await answer.text()
-      return fine(answer.status, text) ? undefined : answer.ok ? 'it answers, and does nothing' : `it answers ${answer.status}`
-    } catch (error) { return (error as Error).name === 'TimeoutError' ? 'it does not answer within 10 seconds' : 'nobody answers there' }
+      const answer = await fetch(address, { redirect: 'manual', signal: AbortSignal.timeout(10_000), headers: { 'user-agent': 'pavedroads' } }), good = fine(answer.status, await answer.text())
+      return good === true ? undefined : good ? `${name[0]!.toUpperCase()}${name.slice(1)} opens, and nothing goes on there: ${quiet(good.slice(0, 200))}.` : shut(answer.ok ? 'it answers, and does nothing' : `it answers ${answer.status}`)
+    } catch (error) { return shut((error as Error).name === 'TimeoutError' ? 'it does not answer within 10 seconds' : 'nobody answers there') }
   }
 
   async #own(): Promise<Trouble[]> {
     const { look } = this.#o
     return this.#opens([
       ['the portal', look.at('portal'), open, 'clusters', 'standard', part('platform', PART.portal)], ['the sign-in', `${look.at('login')}/realms/pavedroads/.well-known/openid-configuration`, open, 'clusters', 'critical', part('platform', PART.signIn)],
-      ['the page for a yes', `${look.mine}/health`, (s, t) => s === 200 && t.includes('"ok":true'), 'guardrails', 'critical', 'the page for a yes'],
+      ['the page for a yes', `${look.mine}/health`, forAYes, 'guardrails', 'critical', 'the page for a yes'],
       ['our store of images', `${look.store}/v2/`, s => s === 200 || s === 401, 'clusters', 'critical', 'our store of images'],
       // The copies of every database lie there, those of the run records, and the files of the apps.
       ['the store of files', `${look.at('files')}/healthz`, open, 'clusters', 'critical', 'the store of files'],
@@ -138,8 +143,8 @@ export class Outside {
   async #opens(pages: Page[]): Promise<Trouble[]> {
     const out: Trouble[] = []
     for (const [name, address, fine, repository, tier, key, app] of pages) {
-      const why = await this.#answers(address, fine), since = this.#since(`page ${name}`, Boolean(why))
-      if (since) out.push({ key, word: 'page-does-not-open', says: `Seen from outside, ${name} does not open: ${why}.`, since, repository, tier, ...(app ? { app } : {}) })
+      const says = await this.#answers(name, address, fine), since = this.#since(`page ${name}`, Boolean(says))
+      if (since) out.push({ key, word: 'page-does-not-open', says: says!, since, repository, tier, ...(app ? { app } : {}) })
     }
     return out
   }

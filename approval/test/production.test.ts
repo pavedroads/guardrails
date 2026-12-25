@@ -107,6 +107,23 @@ describe('Any approver of the team puts it live', () => {
     assert.equal((await r.permits(r.two)).length, 1, 'one yes, one permit')
     assert.equal(r.github.check('deployments', head).details_url, `${ADDRESS}/requests/${id}`)
   })
+  for (const [what, broken, why] of [
+    ['our clock is wrong', () => { throw new Error('our clock is 10 minutes behind GitHub\'s, so nothing is signed until somebody has set it') }, 'our clock is 10 minutes behind GitHub\'s, so nothing is signed until somebody has set it'],
+    ['the key service is silent', () => { throw new TypeError('fetch failed') }, 'the key service or our store does not answer'],
+  ] as [string, () => never, string][]) test(`everybody said yes, and we can't sign: it says why, and goes on by itself. ${what}`, async t => {
+    const r = await release(t), { head, id } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077')), { sign } = key, says = `Everybody said yes. The permit is not signed yet: ${why}. It goes on by itself, and nobody has to say yes again.`
+    t.after(() => { key.sign = sign })
+    await r.approval.round()
+    const sofia = await r.visitor('sofia-marques'), plainly = (html: string): string => html.replaceAll('&#39;', "'")
+    key.sign = broken
+    assert.equal(await sofia.yes('R-1077', r.key('sofia-marques')), `Your yes is kept. ${says}`)
+    assert.deepEqual([r.check(head).state, r.check(head).title], ['in_progress', says])
+    assert.ok(plainly((await sofia.page('R-1077')).text).includes(`<b>Waits.</b> ${says}`))
+    assert.ok(plainly((await sofia.ask('GET', '/')).text).includes(`${id}. ${says}`))
+    key.sign = sign
+    await r.approval.round()
+    assert.deepEqual([r.check(head).state, (await r.permits(r.two)).length], ['neutral', 1])
+  })
   const BAD: [string, Parameters<typeof release>[1], RegExp][] = [
     ['"Ready" is too old', { ready: minutesAgo(60) }, /^(Error: No\. |)Porthos said "ready" at 13:00 UTC on 23 December, and that counts for 48 hours\. Porthos has to look again/],
     ['Porthos still has time to look', { staging: 12, ready: null }, /Porthos has not looked at it yet/],

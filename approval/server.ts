@@ -147,7 +147,10 @@ export class Approval {
     let me: string | undefined
     try {
       if (url.pathname === '/favicon.ico') return void a.writeHead(204).end()              // or a browser begins a second sign-in beside the first
-      if (url.pathname === '/health') return send(200, 'application/json', JSON.stringify({ ok: Date.now() - Math.max(this.lastRound, this.#started) < 300_000 && !this.github.clock.wrong(), lastRound: this.lastRound ? new Date(this.lastRound).toISOString() : null }))
+      if (url.pathname === '/health') {
+        const why = this.github.clock.wrong() ?? (Date.now() - Math.max(this.lastRound, this.#started) < 300_000 ? undefined : 'no round has ended for five minutes, so nobody\'s yes goes on')
+        return send(200, 'application/json', JSON.stringify({ ok: !why, ...(why ? { why } : {}), lastRound: this.lastRound ? new Date(this.lastRound).toISOString() : null }))
+      }
       if (q.headers.host !== new URL(this.settings.address).host) throw new Stop(421, `This page has one address: ${this.settings.address}`)
       if (wantsPage && files[url.pathname]) return send(200, files[url.pathname]![0], readFileSync(new URL(files[url.pathname]![1], here), 'utf8'))
       if (wantsPage && url.pathname === '/sign-in') { const start = this.visitors.start(url.searchParams.get('to') ?? '/'); return go(start.location, start.cookie) }

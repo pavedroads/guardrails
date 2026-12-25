@@ -14,8 +14,17 @@ export class FakeGitHub {
   repos = new Map<string, Repo>()
   asked: string[] = []
   down = false
+  /** How many milliseconds an answer takes, and how many questions were on their way at the same time. */
+  slow = 0
+  most = 0
+  #now = 0
   // It tells the time of its test, also where a test sets the clock: clock.ts compares the two.
-  #server = createServer((q, a) => { a.setHeader('date', new Date().toUTCString()); void this.#answer(q, a) })
+  #server = createServer(async (q, a) => {
+    this.most = Math.max(this.most, ++this.#now)
+    a.on('close', () => { this.#now-- }).setHeader('date', new Date().toUTCString())
+    if (this.slow) await new Promise(done => setTimeout(done, this.slow))
+    void this.#answer(q, a)
+  })
   address = ''
   #n = 0
 

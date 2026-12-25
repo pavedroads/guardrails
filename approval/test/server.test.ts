@@ -123,7 +123,7 @@ describe('Somebody else reads the last version of every change', () => {
     await sofia.yes(`refunds/${number}`, s.key('sofia-marques'))
     assert.equal(s.github.check('refunds', head).conclusion, 'neutral')
     s.github.repos.get('refunds')!.pulls[0].labels = [{ name: 'minor' }]
-    await s.approval.round()
+    await s.approval.round(true)                                 // a quick round is enough: GitHub would let it in until then
     assert.equal(s.github.check('refunds', head).status, 'in_progress')
     assert.match((await sofia.page(`refunds/${number}`)).text, /<p>Since then this is different:<\/p>\n<ul class="changes"><li><b>New<\/b> Size: minor<\/li><li><b>Gone<\/b> Size: major<\/li><\/ul>/)
     assert.match(s.github.check('refunds', head).output.summary, /\n- New since Sofia said yes: Size: minor; gone: Size: major\n/)
@@ -218,6 +218,17 @@ describe('These pass without a yes from anybody', () => {
 })
 
 describe('Nobody waits a whole minute for a robot', () => {
+  test('four things are looked at side by side, never more, and first what has its yes', async t => {
+    const s = await begin(t, played()), all = Array.from({ length: 9 }, (_, i) => s.change('an-owner', `branch-${i}`, { 'src/server.ts': `${i}\n` }))
+    await s.approval.round()
+    assert.deepEqual(all.map(({ head }) => s.github.check('refunds', head).status), all.map(() => 'in_progress'))
+    await (await s.visitor('sofia-marques')).yes(`refunds/${all[8]!.number}`, s.key('sofia-marques'))
+    for (const pull of s.github.repos.get('refunds')!.pulls) pull.labels = [{ name: 'minor' }]
+    s.github.most = 0; s.github.slow = 5; s.said.length = 0
+    await s.approval.round()
+    assert.equal(s.github.most, 4)
+    assert.match(s.said[0]!, /^refunds\/9 .*waits\. It has changed since Sofia said yes\./)
+  })
   test('a quick round looks at releases, at org, and wherever something of Pave is open. The others wait for the whole round', async t => {
     const s = await begin(t, played())
     const open = (repository: string, branch: string, files: Record<string, string>): string => { const head = s.github.push(repository, branch, PAVE, files); s.github.green(repository, head, repository === 'guardrails' ? 'tool' : 'repository'); s.github.pull(repository, branch, PAVE, { body: 'Run record: R-1' }); return head }

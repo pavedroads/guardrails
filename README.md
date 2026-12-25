@@ -34,7 +34,8 @@ This repository belongs to Security. It is one of several that make up [Paved Ro
 | `asks.ts`, `calls.ts` | asks that are no pull request, and the calls to Pave |
 | `server.ts`, `page.ts`, `page.js`, `page.css`, `sheet.ts` | the page |
 | `visitors.ts`, `passkeys.ts`, `first-key.ts`, `stand-in-key.ts`, `rehearse.ts` | sign-in, passkeys, and the played yes of an invented person |
-| `outside.ts` | once a minute: does everything open, which alarms ring, do figures and heartbeat arrive. Each trouble is one issue |
+| `outside.ts` | once a minute: does everything open, which alarms ring, do figures and heartbeat arrive. What is not well is one issue. It closes by itself when it is over, with the time it took |
+| `counter.ts` | where `outside.ts` asks for its token of GitHub. It runs as a user of its own without a password, and gets a token for the issues of one repository, and nothing else |
 | `key-service/` | OpenBao on that machine. It signs with three keys and gives none away |
 | `up`, `send` | bring it onto its machine |
 | `copies/`, `registry.ts`, `proofs.ts`, `trusted_root.json` | files that another repository of ours owns. `copies/COPIES` says which one, and a test compares them |

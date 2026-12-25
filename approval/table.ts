@@ -1,0 +1,122 @@
+// Who agrees to what, as data. The first row that fits a file counts for it. Each row has a test.
+// The words under `who` are explained in judge.ts. `reader` is the usual rule: somebody else reads the last version.
+import { parse } from 'yaml'
+import { appChange } from './app-file.ts'
+import { type Company, readTeam } from './company.ts'
+
+/** A file in a change. The text is there for the files that a row reads: lists, cards, app.yaml. */
+export type File = { path: string, before?: string, after?: string }
+export type Change = {
+  repository: string
+  writers: string[]            // the accounts behind the commits. For what Pave or an agent wrote: the person who asked for it
+  strangers?: boolean          // somebody outside wrote in it, or an agent that nobody asked, or a sender that can't be found out
+  robot?: string               // the name, when every commit comes from Dependabot or upkeep and only version lines changed
+  level3?: boolean             // and the team lets such small steps in without a person
+  byPave?: boolean             // the App pave opened it, from a branch of this repository
+  files: File[]
+  problems?: string[]          // what holds it up whatever anybody says: a red check, a proof that is missing
+  goesBack?: string            // production: the older healthy version that this brings back
+  practice?: boolean           // a name with practice-, and nothing in it that such a name may not do
+  copied?: boolean             // the one file is the copy of dependabot.yml that org has for this repository
+}
+export type Row = { what: string, repository: RegExp, path: RegExp, who: string[] | ((file: File, change: Change, company: Company) => string[]) }
+
+export const TOOLS = ['pave', 'golden-paths', 'workflows', 'clusters', 'guardrails', 'porthos', 'agents']
+export const PLAIN = ['.github', 'deployments', 'handbook', 'images', 'org', 'specs']
+/** Which of our own checks a repository has to run follows from its name, never from the change. */
+export const checkOf = (repository: string): 'app' | 'tool' | 'repository' => TOOLS.includes(repository) ? 'tool' : PLAIN.includes(repository) || repository.startsWith('team-') ? 'repository' : 'app'
+/** A robot's version line needs two readers here, because what they hold guards everybody. */
+export const GUARDED = ['org', 'workflows', 'guardrails', 'clusters', 'agents']
+
+export const TABLE: Row[] = [
+  { what: 'the copy of dependabot.yml', repository: /./, path: /^\.github\/dependabot\.yml$/, who: (_, c) => c.byPave && c.copied && c.files.length === 1 ? ['nobody'] : c.repository === 'org' ? ['security'] : ['reader'] },
+  { what: 'development and staging', repository: /^deployments$/, path: /^apps\/[a-z0-9-]+\/(development|staging)\.yaml$/, who: (_, c) => !c.byPave ? ['owners'] : c.files.length === 1 ? ['nobody'] : ['live'] },
+  { what: 'production', repository: /^deployments$/, path: /^apps\/[a-z0-9-]+\/production\.yaml$/, who: (_, c) => !c.byPave ? ['owners'] : c.files.length === 1 && (c.goesBack || c.practice) ? ['nobody'] : ['live'] },
+  { what: 'an old folder under deployments', repository: /^deployments$/, path: /^apps\//, who: (_, c) => c.byPave ? ['live'] : ['owners'] },
+  { what: 'the list of repositories', repository: /^org$/, path: /^repositories\.yaml$/, who: repositories },
+  { what: 'a team file', repository: /^org$/, path: /^teams\/[a-z0-9-]+\.yaml$/, who: teamFile },
+  { what: 'a number of a real account', repository: /^org$/, path: /^accounts\.yaml$/, who: accounts },
+  { what: 'who is on call', repository: /^org$/, path: /^rota\.yaml$/, who: rota },
+  { what: 'a guest', repository: /^org$/, path: /^guests\.yaml$/, who: ['two'] },
+  { what: 'the programs of org', repository: /^org$/, path: /^(programs\/|\.github\/|package(-lock)?\.json$)/, who: ['guard'] },
+  { what: 'the rest of org', repository: /^org$/, path: /./, who: ['security'] },
+  { what: 'blocked images', repository: /^guardrails$/, path: /^blocked\.yaml$/, who: file => onlyNewLines(file) ? ['block'] : ['lift'] },
+  { what: 'partner, exception, rule, accepted build version', repository: /^guardrails$/, path: /^(partners|exceptions|rules|tests)\/|^build-versions\.yaml$/, who: ['security'] },
+  { what: 'pave-approval and what it runs', repository: /^guardrails$/, path: /^(approval|check|\.github)\/|^package(-lock)?\.json$|^Dockerfile$/, who: ['guard'] },
+  { what: 'the shared build', repository: /^workflows$/, path: /^(?!docs\/|openspec\/|[^/]+\.md$)/, who: ['guard'] },
+  { what: 'the workflow that signs our copies', repository: /^images$/, path: /^(\.github|copy)\/|^package(-lock)?\.json$/, who: ['guard'] },
+  { what: 'an image file', repository: /^images$/, path: /^[a-z0-9-]+\.yaml$/, who: file => sameMaker(file) ? ['platform'] : ['security'] },
+  { what: 'a path', repository: /^golden-paths$/, path: /^paths\//, who: ['platform'] },
+  { what: 'trust for an agent', repository: /^agents$/, path: /^[a-z0-9-]+\/agent\.yaml$/, who: agent },
+  { what: 'app.yaml', repository: /./, path: /^app\.yaml$/, who: appFile },
+  { what: 'everything else', repository: /./, path: /./, who: ['reader'] },
+]
+
+const read = (text: string | undefined): any => text ? parse(text) ?? {} : {}
+const changed = (before: any, after: any): string[] => [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter(k => JSON.stringify(before?.[k]) !== JSON.stringify(after?.[k]))
+const onlyNewLines = (f: File): boolean => { const now = (f.after ?? '').split('\n'); return (f.before ?? '').split('\n').every(line => now.includes(line)) }
+
+function appFile(file: File): string[] {
+  const change = appChange(file.before, file.after)
+  return [...change.security.map(line => `line:${line}`), ...(change.lost.length ? [`lost:${change.lost.join(', ')}`] : []), ...(change.rest ? ['reader'] : [])]
+}
+
+function repositories(file: File, change: Change, company: Company): string[] {
+  const before = read(file.before), after = read(file.after), lines = changed(before, after)
+  const team = (line: any): string => String(line?.team ?? line)
+  const [name] = lines
+  if (change.byPave && change.files.length === 1 && lines.length === 1 && !(name! in before) && company.teams.has(team(after[name!])) && checkOf(name!) === 'app') return ['nobody']
+  return lines.flatMap(n => n in before && n in after && team(before[n]) !== team(after[n]) ? [`each:${team(before[n])},${team(after[n])}`] : ['security'])
+}
+
+function accounts(file: File, change: Change): string[] {
+  const before = read(file.before), after = read(file.after)
+  // Whoever leaves for good loses line and number with one request: the yes to the line is enough for both.
+  return changed(before, after).some(n => n in after || !change.files.some(f => f.path.startsWith('teams/') && f.before?.includes(n))) ? ['security'] : []
+}
+
+function rota(file: File, change: Change): string[] {
+  const places = (text?: string): Record<string, string> => Object.fromEntries(Object.entries<any>(read(text)).flatMap(([week, line]) => typeof line === 'object' && line ? [[`${week} first`, String(line.first)], [`${week} second`, String(line.second)]] : [[`${week} first`, String(line)]]))
+  const before = places(file.before), after = places(file.after), moved = changed(before, after)
+  const was = moved.map(p => before[p]).sort(), is = moved.map(p => after[p]).sort(), who = [...new Set(is)], [asker] = change.writers
+  // Two people swap: the same two names, in each other's places, and one of them asks.
+  const swap = who.length === 2 && JSON.stringify(was) === JSON.stringify(is) && who.includes(asker)
+  return swap ? [`person:${who.find(n => n !== asker)}`] : ['security']
+}
+
+function teamFile(file: File, change: Change): string[] {
+  const before = readTeam(file.before), after = readTeam(file.after)
+  const name = /teams\/([a-z0-9-]+)\.yaml/.exec(file.path)![1]!
+  if (!before) return ['security']                                       // a new team
+  if (!after) return [`buddy:${name}`]                                   // the end of a team
+  const old = read(file.before), now = read(file.after), who: string[] = []
+  const line = (team: typeof before, person: string) => team.members.find(m => m.name === person)
+  for (const person of changed(old.members, now.members).map(p => p.toLowerCase())) {
+    const was = line(before, person), is = line(after, person)
+    const from = is && !was && change.files.find(f => f.path !== file.path && readTeam(f.before)?.members.some(m => m.name === person) && !readTeam(f.after)?.members.some(m => m.name === person))
+    const to = was && !is && change.files.some(f => f.path !== file.path && readTeam(f.after)?.members.some(m => m.name === person) && !readTeam(f.before)?.members.some(m => m.name === person))
+    if (from) who.push(`each:${readTeam(from.before)!.name},${name}`)    // somebody changes team
+    else if (to) continue                                                // the other file says who agrees
+    else if (!was || !is) who.push(was ? `team:${name}` : 'security')    // somebody goes, or a new account
+    else if (was.role !== is.role || was.playedBy !== is.playedBy) who.push('security')
+    else who.push(change.byPave && change.files.length === 1 && change.writers.length === 1 && change.writers[0] === person ? 'nobody' : `team:${name}`)     // away
+  }
+  for (const key of changed(old, now)) {
+    if (key === 'members') continue
+    who.push(key === 'buddy' ? `each:${name},${after.buddy ?? 'platform'}` : key === 'invented' ? 'security' : `team:${name}`)
+  }
+  return who.length ? who : [`team:${name}`]                             // a comment, or another order
+}
+
+function sameMaker(file: File): boolean {
+  const before = read(file.before), after = read(file.after)
+  return file.before !== undefined && file.after !== undefined && ['signer', 'issuer', 'sameAs', 'use', 'comparedBy'].every(k => JSON.stringify(before[k]) === JSON.stringify(after[k])) && String(before.image).split(/[:@]/)[0] === String(after.image).split(/[:@]/)[0]
+}
+
+function agent(file: File): string[] {
+  const before = read(file.before), after = read(file.after), levels = (card: any): [string, number][] => Object.entries<any>(card.levels ?? {}).flatMap(([kind, teams]) => Object.entries<any>(teams ?? {}).map(([team, level]) => [`${kind} ${team}`, Number(level)] as [string, number]))
+  const old = new Map(levels(before)), now = new Map(levels(after))
+  const onlyLevels = changed(before, after).every(k => k === 'levels'), up = [...now].some(([k, level]) => level > (old.get(k) ?? 0))
+  if (!file.before || !file.after || !onlyLevels || up) return ['security']
+  return [`uses:${[...old].filter(([k, level]) => (now.get(k) ?? 0) < level).map(([k]) => k.split(' ')[1]).join(',')}`]
+}

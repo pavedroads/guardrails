@@ -438,16 +438,12 @@ describe('A practice app', () => {
 })
 
 describe('The first two minutes after a start', () => {
-  test('the page says that it is still looking, and not that nothing waits or that a request is gone', async t => {
+  test('the page says that it is still looking, and not that nothing waits', async t => {
     const s = await begin(t, played()), { number } = s.change('an-owner'), sofia = await s.visitor('sofia-marques')
     assert.match((await sofia.ask('GET', '/')).text, /<h1>We are still looking<\/h1>\n<p>We have just started\. In two minutes everything that waits for you stands here\.<\/p>/)
-    const early = await sofia.page('R-1077')
-    assert.equal(early.status, 503)
-    assert.match(early.text, /<h1>Not right now<\/h1>\s*<p>We have just started and are still looking\. Try again in two minutes\.<\/p>/)
     assert.equal((await sofia.page(`refunds/${number}`)).status, 200, 'a request that somebody names is looked up at once')
     await s.approval.round()
     assert.match((await sofia.ask('GET', '/')).text, /<h1>One request waits for you<\/h1>/)
-    assert.equal((await sofia.page('R-1077')).status, 404)
   })
 })
 

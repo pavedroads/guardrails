@@ -30,7 +30,7 @@ export async function hurryPage(hurry: Hurry, path: string, me: string, standIn:
   if (what !== 'out' && what !== 'block' && what !== 'agent') return undefined
   if (!about) return choose(hurry, what, me, world)
   const choice = await hurry.choice(what, what === 'block' ? `sha256:${about}` : about, me, standIn)
-  return choice && one(choice, path, me, hurry, world)
+  return choice && one(choice, path, me, hurry, world, world.alone && !standIn)
 }
 
 function start(hurry: Hurry, me: string): string {
@@ -76,7 +76,7 @@ ${hurry.people(world).map(t => `<h2>${safe(teamName(t.team))}</h2>\n<ul class="r
 <ul class="rows">${agents.map(name => row(`/hurry/agent/${name}`, name, paused(name) ? 'is paused already' : 'an agent of ours')).join('')}${agents.length ? row('/hurry/agent/all', 'All of them', paused('all') ? 'are paused already' : 'every agent of ours') : '<li>There is no agent.</li>'}</ul>`, me)
 }
 
-function one(choice: Choice, path: string, me: string, hurry: Hurry, { company }: World): string {
+function one(choice: Choice, path: string, me: string, hurry: Hurry, { company }: World, alone: boolean): string {
   const role = choice.what === 'out' ? company.teams.get(choice.more.team ?? '')?.members.find(m => m.name === choice.about)?.role : undefined
   const about = choice.what === 'out' ? `${choice.about}${role ? `, ${role} in ${teamName(choice.more.team!)}` : ', a real account'}` : choice.about
   return page(choice.heading, `
@@ -91,7 +91,7 @@ ${choice.refusal ? `<section class="answer"><p class="refusal">${safe(choice.ref
 ${lines(choice.now)}
 <h2>${hurry.silent() ? 'When Pave is back' : 'Within minutes'}</h2>
 ${lines(choice.later)}
-<p class="small">Ending it takes two people. <a href="/hurry${choice.what === 'out' ? '/out' : choice.what === 'block' ? '/block' : '/agent'}">No, somebody or something else</a></p>`, me)
+<p class="small">Ending it takes two people${alone ? '. While there is no second real person, you are enough' : ''}. <a href="/hurry${choice.what === 'out' ? '/out' : choice.what === 'block' ? '/block' : '/agent'}">No, somebody or something else</a></p>`, me)
 }
 
 function notMe(hurry: Hurry, me: string): string {
@@ -121,19 +121,29 @@ ${lines([...(yes?.image ? ['If it is live, every call goes back to the version b
 <p class="small"><a href="/not-me">No, another one</a></p>`, me)
 }
 
+/** Do the clusters refuse it already? They read the list on main every minute, and only a person takes something back there. */
+function inClusters(e: Event, { listed }: World): { done: boolean, says: string } | undefined {
+  if (e.what !== 'block') return undefined
+  if (e.standIn) return { done: true, says: 'this is a rehearsal, so they do not hear of it' }
+  const on = listed.includes(e.about)
+  if (e.ended) return { done: !on, says: on ? 'the line still stands on the list that they follow' : 'the line is off the list that they follow' }
+  return { done: on, says: on ? 'the line stands on the list that they read every minute' : 'the line is on its way to the list that they follow' }
+}
+
 function happened(hurry: Hurry, e: Event, me: string, standIn: boolean, world: World): string {
-  const { company } = world, steps = hurry.steps(e.n), ends = hurry.ends(e.n), refusal = hurry.mayEnd(e, me, standIn, world), waits = steps.some(s => !s.done), key = e.what === 'not-me' && !e.ended
+  const { company } = world, steps = hurry.steps(e.n), ends = hurry.ends(e.n), refusal = hurry.mayEnd(e, me, standIn, world), there = inClusters(e, world), waits = steps.some(s => !s.done) || there?.done === false, key = e.what === 'not-me' && !e.ended
   const say = (s: Step): string => /^https:\/\/github\.com\/pavedroads\/[\w.-]+\/issues\/\d+$/.test(s.says ?? '') ? `<a href="${safe(s.says)}">An issue calls ${e.what === 'not-me' ? 'Security' : 'whoever has to know'}</a>` : safe(s.says ?? 'On its way')
   return page((e.ended ? OVER : IS)[e.what](e), `
 <h1>${safe((e.ended ? OVER : IS)[e.what](e))}</h1>
 <p class="state ${e.ended ? 'passes' : 'no'}"><b>${clock(e.at)}.</b> ${safe(shortName(company, e.by))}: ${safe(e.reason)}${e.standIn ? ' (rehearsal)' : ''}</p>
-<ul class="proofs"${waits ? ' data-waits="yes"' : ''}><li class="fine"><b>Done</b> Here, at once</li>${steps.map(s => `<li class="${s.done ? 'fine' : 'missing'}"><b>${s.done ? 'Done' : 'Waits'}</b> ${safe(STEP[s.step] ?? s.step)}: ${say(s)}</li>`).join('')}</ul>
+<ul class="proofs"${waits ? ' data-waits="yes"' : ''}><li class="fine"><b>Done</b> Here, at once</li>${steps.map(s => `<li class="${s.done ? 'fine' : 'missing'}"><b>${s.done ? 'Done' : 'Waits'}</b> ${safe(STEP[s.step] ?? s.step)}: ${say(s)}</li>`).join('')}${there ? `<li class="${there.done ? 'fine' : 'missing'}"><b>${there.done ? 'Done' : 'Waits'}</b> Clusters: ${there.says}</li>` : ''}</ul>
+${there && e.ended && !e.standIn ? `<p>The clusters go on refusing it until somebody from Platform takes it back on their machine:</p>\n<p class="exactly">blocked/lift ${safe(e.about)}</p>` : ''}
 ${!e.ended && hurry.silent() && waits ? `<p>Pave is silent. ${e.what === 'not-me' && e.more.record ? `Is that version live? <a href="${HAND}">Go back by hand</a>. ` : ''}What waits goes out by itself when Pave is back.</p>` : ''}
 ${ends.length ? `<h2>Who agrees to end it</h2>\n${lines(ends.map(y => `${shortName(company, y.account)} at ${clock(y.at)}${y.standIn ? ' (rehearsal)' : ''}`))}` : ''}
 ${key ? `<p>Their key counts again when somebody from Security has confirmed it, <a href="/keys">on the page of the passkeys</a>. Talk to them first.</p>` : ''}
 ${e.ended || key ? '' : `<details${ends.length ? ' open' : ''}><summary>${safe(ENDS[e.what as 'out'](e))}</summary>
 <section class="answer hurry" data-path="/hurry/${e.n}">
-${refusal ? `<p class="refusal">${safe(refusal)}</p>` : `<p>That takes two people, one of them from Security${e.what === 'agent' ? ' or a team that uses it' : ''}. ${ends.length ? 'You are the second one.' : 'You are the first one.'}</p>\n<button type="button" id="go">${safe(ENDS[e.what as 'out'](e))}</button>`}
+${refusal ? `<p class="refusal">${safe(refusal)}</p>` : `<p>That takes two people, one of them from Security${e.what === 'agent' ? ' or a team that uses it' : ''}. ${ends.length ? 'You are the second one.' : world.alone && !standIn ? 'There is no second real person yet, so you are enough.' : 'You are the first one.'}</p>\n<button type="button" id="go">${safe(ENDS[e.what as 'out'](e))}</button>`}
 <p id="say" role="status" aria-live="polite"></p>
 </section></details>`}`, me)
 }
@@ -150,7 +160,8 @@ export async function hurryAnswer(hurry: Hurry, passkeys: Passkeys, path: string
     if (step === 'ask') return passkeys.askYes(me, text)
     const yes = await passkeys.yes(me, said.key)
     if (yes.what !== text) throw new Refused('This yes was for something else.')
-    return { say: await hurry.end(e, me, yes.standIn, text, yes.proof) ? 'It is over. The rest goes its way.' : 'Your yes is kept. One more has to say it.', to: `/hurry/${n}` }
+    const over = await hurry.end(e, me, yes.standIn, text, yes.proof)
+    return { say: !over ? 'Your yes is kept. One more has to say it.' : e.what === 'block' && !e.standIn ? 'It is over here. The clusters need one more step, by hand.' : 'It is over. The rest goes its way.', to: `/hurry/${n}` }
   }
   const [, what, about, then] = /^\/hurry\/(out|block|agent)\/([a-z0-9-]+)\/(ask|do)$/.exec(path) ?? []
   if (!what) return undefined

@@ -17,6 +17,11 @@ Every yes SHALL be given on the page of `pave-approval`, with the second factor 
 - **THEN** it is refused, because neither Sofia's old key nor Security has confirmed it
 - **AND** Sofia is told at once
 
+#### Scenario: Quicker than the machine
+- **WHEN** Pave gives Leila the address of her ask, and Sofia opens it in the same second
+- **THEN** the page asks Pave at once and shows the ask, or says that it is not here yet and looks again by itself
+- **AND** it calls only that over what has ended
+
 ### Requirement: One touch is for one change
 A touch SHALL count once, and for nothing but what the page shows. The page SHALL ask for a finger, a face or a PIN each time, and never open inside another page. The second factor SHALL answer this one page, and no other of ours.
 

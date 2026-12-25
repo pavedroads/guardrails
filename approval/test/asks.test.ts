@@ -54,6 +54,51 @@ async function ending(t: any, app: string, more: { agreed?: boolean, files?: Rec
   return { ...s, files: says('deployments', files), line: says('org', lines) }
 }
 
+describe('Somebody opens the page of a run record that no round has met yet', () => {
+  /** What stands there, without its tags. `next`: where it goes by itself. */
+  const open = async (v: any, record: string, looked = ''): Promise<{ status: number, says: string, next?: string }> => {
+    const { status, text } = await v.ask('GET', `/requests/${record}${looked}`), [, next] = /<meta http-equiv="refresh" content="5;url=([^"]+)">/.exec(text) ?? []
+    return { status, says: text.replace(/^[\s\S]*<main>|<\/main>[\s\S]*$|<[^>]+>/g, ' ').replace(/&#(\d+);/g, (_: string, n: string) => String.fromCharCode(Number(n))).replace(/\s+/g, ' ').trim(), ...(next ? { next } : {}) }
+  }
+  const about = (record: string, state: string, more = {}) => ({ record, state, asked: { person: 'leila-haddad', at: '2026-12-25T10:00:00Z' }, ...more })
+
+  test('Pave asked a second ago: the page shows it at once, and it takes the yes', async t => {
+    const s = await pave(t, []), sofia = await s.visitor('sofia-marques')
+    s.it.list = [asks.goOn]
+    assert.match((await sofia.page('R-1077')).text, /Let the release of refunds go on/)
+    assert.equal(await sofia.yes('R-1077', s.key('sofia-marques')), 'Yes. It goes on now, and you can close this page.')
+    assert.equal(s.it.answers[0].answer, 'yes')
+  })
+  test('its pull request came a second ago: the page shows it at once', async t => {
+    const s = await pave(t, []), sofia = await s.visitor('sofia-marques')
+    s.it.records.push(about('R-1060', 'open', { app: 'refunds' }))
+    const head = s.github.push('deployments', 'pave/R-1060', PAVE, { 'apps/refunds/staging.yaml': cell('staging', { record: 'R-1060' }) })
+    s.github.pull('deployments', 'pave/R-1060', PAVE, { body: 'Run record: R-1060' })
+    assert.match((await sofia.page('R-1060')).text, /Our own check/)
+    s.github.green('deployments', head, 'repository'); s.github.merge('deployments', 1); s.github.drop('deployments', 'pave/R-1060', PAVE)
+    assert.deepEqual(await open(sofia, 'R-1060'), { status: 404, says: 'It goes on Nobody has to say yes to R-1060 any more. "pave why R-1060" says where it stands.' })
+  })
+  test('nobody has heard of it: the page looks again by itself, for two minutes', async t => {
+    const s = await pave(t, []), sofia = await s.visitor('sofia-marques')
+    assert.deepEqual(await open(sofia, 'R-1999'), { status: 404, says: 'Not here yet We have not heard of R-1999 yet. This page looks again by itself.', next: '/requests/R-1999?looked=1' })
+    assert.equal((await open(sofia, 'R-1999', '?looked=23')).next, '/requests/R-1999?looked=24')
+    assert.deepEqual(await open(sofia, 'R-1999', '?looked=24'), { status: 404, says: 'Not here yet Nobody here knows R-1999, and Pave does not either. Look at the number once more.' })
+    s.it.records.push(about('R-1998', 'open'))
+    assert.match((await open(sofia, 'R-1998')).says, /We have not heard of R-1998 yet/, 'whoever waits shares one question for three seconds')
+  })
+  test('it is over, or Pave still works on it, or Pave is silent: each has its own words', async t => {
+    const s = await pave(t, []), sofia = await s.visitor('sofia-marques')
+    s.it.records.push(about('R-1201', 'done'), about('R-1202', 'refused'), about('R-1203', 'taken-back'), about('R-1204', 'failed'), about('R-1205', 'open'))
+    const says = async (record: string): Promise<string> => (await open(sofia, record)).says
+    assert.equal(await says('R-1201'), 'This is over R-1201 is done, so nobody has to say yes any more. "pave why R-1201" tells the whole story.')
+    assert.match(`${await says('R-1202')} ${await says('R-1203')} ${await says('R-1204')}`, /R-1202 was refused, .* R-1203 was taken back, .* R-1204 ended without a result, /)
+    assert.equal(await says('R-1205'), 'Not here yet Pave is working on R-1205, and nobody has to say yes to it yet. This page looks again by itself.')
+    s.it.silent = true; t.mock.method(Date, 'now', ((now: () => number) => () => now() + 4_000)(Date.now.bind(Date)))
+    assert.equal(await says('R-1999'), "Not here yet Pave does not answer right now, so we can't look R-1999 up. This page looks again by itself.")
+    assert.match(await says('R-1201'), /^This is over R-1201 is done/, 'what we have heard once we still know')
+  })
+})
+
 describe('The end of an app is asked once', () => {
   test('after that yes, its files go and its line changes without another', async t => {
     const s = await ending(t, 'refunds')

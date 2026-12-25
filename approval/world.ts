@@ -5,7 +5,8 @@ import type { GitHub } from './github.ts'
 import type { Keep } from './keep.ts'
 import type { Lists } from './requests.ts'
 
-export type World = { company: Company, lists: Lists, real: string[], alone: boolean, strangers: { repository: string, commit: string }[], unreadable: { repository: string, path: string }[], at: number }
+/** `listed`: the images whose line stands on main. `lists.blocked` also has what was blocked here a moment ago. */
+export type World = { company: Company, lists: Lists, listed: string[], real: string[], alone: boolean, strangers: { repository: string, commit: string }[], unreadable: { repository: string, path: string }[], at: number }
 type Options = { github: GitHub, keep: Keep, hasKey: (account: string) => boolean, app: number, tries?: Record<string, string>, now?: () => Date, decide?: (company: Company, lists: Lists) => void }
 
 export class Around {
@@ -46,12 +47,13 @@ export class Around {
     if (!keep.fact('begun')) { keep.setFact('begun', new Date().toISOString()); if (named.length > 1) keep.setFact('second person', 'the files named two when this service began') }
     if (real.length > 1) keep.setFact('second person', real.join(', '))
     const sec03 = parse(lists.get('rules/sec-03.yaml') ?? '{}')?.limits ?? {}
-    const decided = { versions: parse(lists.get('build-versions.yaml') ?? '{}') ?? {}, blocked: (parse(lists.get('blocked.yaml') ?? '[]') ?? []).map(String), people: Number(sec03.people ?? 2), touches: Number(sec03.touches ?? 1) }
+    const listed: string[] = (parse(lists.get('blocked.yaml') ?? '[]') ?? []).map(String)
+    const decided = { versions: parse(lists.get('build-versions.yaml') ?? '{}') ?? {}, blocked: [...listed], people: Number(sec03.people ?? 2), touches: Number(sec03.touches ?? 1) }
     this.#o.decide?.(company, decided)                            // whom Security has put out, and what it has blocked, a minute ago (hurry.ts)
     return {
       company, real, alone: !keep.fact('second person') && real.length < 2, strangers, at: Date.now(),
       unreadable: [...broken.map(path => ({ repository: 'org', path })), ...more.map(path => ({ repository: 'guardrails', path }))],
-      lists: decided,
+      lists: decided, listed,
     }
   }
 

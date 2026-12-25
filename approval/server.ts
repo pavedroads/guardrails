@@ -26,8 +26,11 @@ export type Settings = {
   organisation: string, app: number, address: string, issuer: string, listen: string, api: string, site?: string, store: string, keyService: string
   data: string, secrets: string, everywhere?: boolean, tries?: Record<string, string>, lookTool?: string, github?: string, byHand?: string
 }
-const STARTED = 'We have just started and are still looking. Try again in two minutes.'
 class Stop extends Error { readonly status: number; constructor(status: number, say: string) { super(say); this.status = status } }
+/** A run record that we can't show. `last`: it may still come, so the page looks again by itself. After two minutes it says this. */
+class NotHere extends Stop { readonly title: string; readonly last?: string; constructor(title: string, say: string, last?: string) { super(404, say); this.title = title; if (last) this.last = last } }
+const OVER: Record<string, string> = { done: 'is done', refused: 'was refused', 'taken-back': 'was taken back', failed: 'ended without a result' }
+const LOOKS = 24                          // one every five seconds
 const here = new URL('.', import.meta.url)
 const files: Record<string, [string, string]> = { '/page.js': ['text/javascript', 'page.js'], '/page.css': ['text/css', 'page.css'], '/hurry.js': ['text/javascript', 'hurry.js'], '/hurry.css': ['text/css', 'hurry.css'] }
 
@@ -90,7 +93,13 @@ export class Approval {
 
   /** What people ask through Pave, and who asked for which run record. */
   async fromPave(): Promise<void> {
-    if (!this.pave) return
+    const asks = await this.#heard()
+    if (asks) await this.desk.asks(asks)
+  }
+
+  /** Undefined: Pave does not say what it asks now. */
+  async #heard(): Promise<unknown[] | undefined> {
+    if (!this.pave) return undefined
     const since = this.keep.fact('records since') ?? new Date(Date.now() - 7 * 86_400_000).toISOString(), begun = new Date(Date.now() - 60_000).toISOString()
     const records = await this.pave.call('GET', `/v1/approval/records?since=${encodeURIComponent(since)}`)
     if (records.ok) {
@@ -99,7 +108,23 @@ export class Approval {
       this.keep.setFact('records since', begun)
     }
     const asks = await this.pave.call('GET', '/v1/approval/asks')
-    if (asks.ok) await this.desk.asks(await asks.json() as unknown[])
+    return asks.ok ? await asks.json() as unknown[] : undefined
+  }
+
+  #news?: { at: number, asks: Promise<unknown[] | undefined> }
+  /** Pave writes our address into its answer, and people are quicker than the next round. So a page that does not know its run record asks at once. Everybody who waits shares one question every three seconds. */
+  async #byRecord(record: string): Promise<Seen> {
+    if (!this.#news || Date.now() - this.#news.at > 3_000) this.#news = { at: Date.now(), asks: this.#heard().catch(() => undefined) }
+    const asks = await this.#news.asks, raw = asks?.find((one: any) => one?.record === record), ask = raw === undefined ? undefined : await this.desk.ask(raw)
+    if (ask) return ask
+    const known = this.keep.record(record), why = `"pave why ${record}"`
+    if (OVER[known?.state]) throw new NotHere('This is over', `${record} ${OVER[known.state]}, so nobody has to say yes any more. ${why} tells the whole story.`)
+    const pull = known && await this.desk.byRecord(record, known.app)
+    if (pull === 'merged' || this.keep.fact(`answered ${record}`)) throw new NotHere('It goes on', `Nobody has to say yes to ${record} any more. ${why} says where it stands.`)
+    if (pull) return pull
+    if (!asks) throw new NotHere('Not here yet', `Pave does not answer right now, so we can't look ${record} up.`, `Pave does not answer, so we can't look ${record} up. Nothing is lost: what waits comes here when Pave is back.`)
+    if (!known) throw new NotHere('Not here yet', `We have not heard of ${record} yet.`, `Nobody here knows ${record}, and Pave does not either. Look at the number once more.`)
+    throw new NotHere('Not here yet', `Pave is working on ${record}, and nobody has to say yes to it yet.`, `Pave is working on ${record}, and nobody has to say yes to it now. ${why} says where it stands.`)
   }
 
   /** What Pave has to hear, until it has heard it. */
@@ -135,10 +160,12 @@ export class Approval {
       return send(200, 'application/json', JSON.stringify(await this.#answer(url.pathname, me, await body(q))))
     } catch (error) {
       const status = error instanceof Stop ? error.status : error instanceof Refused ? 403 : wantsPage && url.pathname === '/signed-in' ? 400 : /Sign in first|sign-in has ended/.test((error as Error).message) ? 401 : 503
-      const ours = status !== 503 || error instanceof Stop
-      if (!ours) console.error(`${q.method} ${url.pathname}: ${(error as Error).message}`)
-      const say = ours ? (error as Error).message : 'We can\'t look at this right now. It is not you, and nothing is lost. Try again in a minute.'
-      if (wantsPage) send(status, 'text/html', wordPage(status === 503 ? 'Not right now' : status === 404 ? 'Nothing here' : 'No', say, me, status === 400 ? { to: '/', says: 'Start again' } : undefined))
+      if (status === 503) console.error(`${q.method} ${url.pathname}: ${(error as Error).message}`)
+      const say = status === 503 ? 'We can\'t look at this right now. It is not you, and nothing is lost. Try again in a minute.' : (error as Error).message
+      if (wantsPage && error instanceof NotHere) {
+        const looked = Number(url.searchParams.get('looked')) || 0, again = error.last !== undefined && looked < LOOKS
+        send(status, 'text/html', wordPage(error.title, again ? `${say} This page looks again by itself.` : error.last ?? say, me, undefined, again ? `${url.pathname}?looked=${looked + 1}` : undefined))
+      } else if (wantsPage) send(status, 'text/html', wordPage(status === 503 ? 'Not right now' : status === 404 ? 'Nothing here' : 'No', say, me, status === 400 ? { to: '/', says: 'Start again' } : undefined))
       else send(status, 'application/json', JSON.stringify({ say }))
     }
   }
@@ -146,8 +173,9 @@ export class Approval {
   async #seen(path: string): Promise<Seen> {
     const [, one = '', two] = /^\/requests\/([A-Za-z0-9._-]+)(?:\/([0-9a-f]{40}|\d+)(?![0-9a-f]))?/.exec(path) ?? []
     const known = two ? undefined : this.desk.record(one)
-    const seen = known?.request.ask ? await this.desk.askAgain(one) : known ? await this.desk.one(known.request.repository, known.request.number) : two?.length === 40 ? await this.desk.afterwards(one, two) : two ? await this.desk.one(one, Number(two)) : undefined
-    if (!seen) throw this.lastRound ? new Stop(404, 'No open request has this name. It may be merged or closed already.') : new Stop(503, STARTED)
+    const seen = known?.request.ask ? await this.desk.ask(known.request.ask) : known ? await this.desk.one(known.request.repository, known.request.number) : two?.length === 40 ? await this.desk.afterwards(one, two) : two ? await this.desk.one(one, Number(two)) : undefined
+    if (!seen && !two && /^[RPE]-\d{1,9}$/.test(one)) return this.#byRecord(one)
+    if (!seen) throw new Stop(404, 'No open request has this name. It may be merged or closed already.')
     return seen
   }
 
@@ -213,7 +241,7 @@ export class Approval {
 
   /** The yes is kept already. When GitHub does not answer now, the next round does the rest. */
   async #settle(request: Seen['request']): Promise<Seen | undefined> {
-    try { const seen = request.ask ? await this.desk.askAgain(request.id) : request.afterwards ? await this.desk.afterwards(request.repository, request.head) : await this.desk.one(request.repository, request.number); if (seen) await this.desk.settle(seen); void this.letters(); return seen } catch (error) { console.error(`${request.id}: ${(error as Error).message}`); return undefined }
+    try { const seen = request.ask ? await this.desk.ask(request.ask) : request.afterwards ? await this.desk.afterwards(request.repository, request.head) : await this.desk.one(request.repository, request.number); if (seen) await this.desk.settle(seen); void this.letters(); return seen } catch (error) { console.error(`${request.id}: ${(error as Error).message}`); return undefined }
   }
 
   listen(): Promise<ReturnType<typeof createServer>> {

@@ -11,19 +11,20 @@ import { files } from './people.ts'
 const USE = { app: 'refunds', do: 'back to v1.0.0', who: 'amara-mensah', at: '2026-12-25T03:12:00.000Z', state: 'back at the version before' }
 /** by-hand in production, and everything else that the look asks for, all well. */
 async function outside(t: any) {
-  const github = await new FakeGitHub().start(t), it = { uses: [] as object[], refused: [] as object[], down: false }, log: string[] = []
+  const github = await new FakeGitHub().start(t), it = { uses: [] as object[], refused: [] as object[], alarms: [] as object[], down: false }, log: string[] = []
   let now = new Date('2026-12-25T03:13:00Z')
   github.repo('clusters'); github.repo('guardrails'); github.repo('deployments', {}); github.repo('org'); github.push('org', 'main', 'x', Object.fromEntries(files({ 'accounts.yaml': 'an-owner: 11\n' })))
   const server = createServer((q, a) => {
     if (q.url!.endsWith('/v1/uses')) return it.down ? a.writeHead(503).end() : a.end(JSON.stringify({ uses: it.uses, refused: it.refused }))
-    a.end(q.url!.endsWith('/api/v1/alerts') ? JSON.stringify({ data: { alerts: [{ state: 'firing', labels: { alertname: 'FiguresArrive', cluster: 'production' } }] } }) : '{"ok":true}')
+    if (q.url!.endsWith('/api/v1/alerts') && it.down) return a.writeHead(502).end()
+    a.end(q.url!.endsWith('/api/v1/alerts') ? JSON.stringify({ data: { alerts: [...it.alarms, { state: 'firing', labels: { alertname: 'FiguresArrive', cluster: 'production' } }] } }) : '{"ok":true}')
   })
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
   t.after(() => { server.close(); server.closeAllConnections() })
   const at = (name: string): string => `http://127.0.0.1:${(server.address() as any).port}/${name}`
   const look = new Outside(':memory:', { github: new GitHub({ address: github.address, organisation: 'pavedroads', jwt: async () => 'test' }), now: () => now, log: line => log.push(line), look: { site: 'https://pavedroads.dev', approve: 'http://approve', mine: at('mine'), store: at('store'), clusters: ['production'], timed: [], at } })
   const minutes = async (n: number): Promise<void> => { for (let i = 0; i < n; i++) { now = new Date(now.getTime() + 60_000); await look.run() } }
-  return { it, log, minutes, address: at('by-hand.production'), issues: (): any[] => github.repos.get('clusters')!.issues, whole: (): any[] => github.repos.get('guardrails')!.issues, later: (hours: number) => { now = new Date(now.getTime() + hours * 3_600_000) } }
+  return { it, log, minutes, address: at('by-hand.production'), metrics: at('metrics'), issues: (): any[] => github.repos.get('clusters')!.issues, whole: (): any[] => github.repos.get('guardrails')!.issues, later: (hours: number) => { now = new Date(now.getTime() + hours * 3_600_000) } }
 }
 
 describe('Each use of the emergency key calls Security', () => {
@@ -68,6 +69,21 @@ describe('Each use of the emergency key calls Security', () => {
     assert.match(await home('amara-mensah'), /amara-mensah used the emergency key on refunds: back to v1\.0\.0\. That was at \d\d:\d\d UTC on [^.]+\. Call them: was it really them\?/)
     assert.doesNotMatch(await home('leila-haddad'), /emergency key/)
     s.it.down = true
-    assert.deepEqual(await keyNews(s.address), ['Nobody can see now whether the emergency key was used: by-hand does not answer.'])
+    assert.deepEqual(await keyNews(s.address), [{ says: 'Nobody can see now whether the emergency key was used: by-hand does not answer.' }])
+  })
+  test('an alarm for Security names nobody in public, and on the page it says which program, where, since when and what to do', async t => {
+    const s = await outside(t), alarm = (to: string, says: string) => ({ state: 'firing', activeAt: '2026-12-25T03:10:00Z', labels: { alertname: 'BlockedImageRuns', alarm: 'blocked-image-runs', tier: 'critical', cluster: 'production', component: 'payouts-api', ...(to ? { to } : {}) }, annotations: { says } })
+    s.it.alarms = [alarm('security', 'payouts-api still runs an image that Security blocked: sha256:aaaa.'), { ...alarm('security', 'not yet'), state: 'pending' }, alarm('', 'calls fail')]
+    await s.minutes(3)
+    const issue = s.issues().find(i => i.title === 'Alarm: something for Security')
+    assert.doesNotMatch(issue.body, /payouts|sha256/)
+    const p = await begin(t, played()), home = async (name: string): Promise<string> => (await (await p.visitor(name)).ask('GET', '/')).text
+    p.approval.settings.metrics = s.metrics; p.approval.settings.site = 'https://handbook'
+    const page = await home('amara-mensah')
+    assert.match(page, /<p class="state no">payouts-api still runs an image that Security blocked: sha256:aaaa\. Cluster: production\. Since 03:10 UTC on 25 December\. <a href="https:\/\/handbook\/alarms\/blocked-image-runs\/">What to do now<\/a><\/p>/)
+    assert.doesNotMatch(page, /not yet|calls fail/)
+    assert.doesNotMatch(await home('leila-haddad'), /payouts-api/)
+    s.it.down = true
+    assert.match(await home('amara-mensah'), /Nobody can see now which alarms ring for Security: the figures do not answer\./)
   })
 })

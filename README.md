@@ -1,10 +1,10 @@
 # guardrails
 
-Ten rules with a test each, and the service that asks for a yes.
+Ten rules with a test each, and the service that asks for a yes. What it promises, and how far it is: [the spec](openspec/changes/guard-production/proposal.md), [how it is built](openspec/changes/guard-production/design.md), and [what is done and what is not](openspec/changes/guard-production/tasks.md).
 
 The rules are files. The yes is given by a person, with a second factor, on a machine of its own.
 
-**Start with the spec.** [Why and what](openspec/changes/guard-production/proposal.md), [how](openspec/changes/guard-production/design.md), [what is done and what is not](openspec/changes/guard-production/tasks.md). It was written first, and it is what we build against.
+**Not there yet:** the yes of a real person. So far invented people say it, with keys for trying, and each of them is called a rehearsal. GitHub asks for our check in the five apps and in `deployments`, and not yet in the other repositories. There is no signed package for the clusters either: they read `blocked.yaml` from `main`.
 
 This repository belongs to Security. It is one of several that make up [Paved Roads](https://github.com/pavedroads), a small and complete example of a developer platform. Licence: [MIT](LICENSE).
 

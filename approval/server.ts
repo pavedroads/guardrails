@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { openPave, type Pave } from './calls.ts'
+import { inTime } from './clock.ts'
 import { isSecurity, known, type Company } from './company.ts'
 import { Desk, type Production, type Seen } from './desk.ts'
 import { keyNews } from './from-outside.ts'
@@ -115,7 +116,7 @@ export class Approval {
     let me: string | undefined
     try {
       if (url.pathname === '/favicon.ico') return void a.writeHead(204).end()              // or a browser begins a second sign-in beside the first
-      if (url.pathname === '/health') return send(200, 'application/json', JSON.stringify({ ok: Date.now() - Math.max(this.lastRound, this.#started) < 300_000, lastRound: this.lastRound ? new Date(this.lastRound).toISOString() : null }))
+      if (url.pathname === '/health') return send(200, 'application/json', JSON.stringify({ ok: Date.now() - Math.max(this.lastRound, this.#started) < 300_000 && !this.github.clock.wrong(), lastRound: this.lastRound ? new Date(this.lastRound).toISOString() : null }))
       if (q.headers.host !== new URL(this.settings.address).host) throw new Stop(421, `This page has one address: ${this.settings.address}`)
       if (wantsPage && files[url.pathname]) return send(200, files[url.pathname]![0], readFileSync(new URL(files[url.pathname]![1], here), 'utf8'))
       if (wantsPage && url.pathname === '/sign-in') { const start = this.visitors.start(url.searchParams.get('to') ?? '/'); return go(start.location, start.cookie) }
@@ -234,7 +235,7 @@ if (import.meta.main) {
   const check = proofChecker({ trust: new URL('trusted_root.json', here).pathname, gh: '/opt/gh/bin/gh' })
   const approval = new Approval(settings, {
     github, seed: readFileSync(`${settings.secrets}/stand-in.seed`, 'utf8').trim(), pave: openPave(settings.api, signCall(keys)),
-    production: a => production({ github, keep: a.keep, address: settings.address, store, key: openBao(settings.keyService, 'permit', keys.token), check, organisation: settings.organisation, app: settings.app, ...(settings.lookTool ? { lookTool: settings.lookTool } : {}) }),
+    production: a => production({ github, keep: a.keep, address: settings.address, store, key: inTime(openBao(settings.keyService, 'permit', keys.token), github.clock), check, organisation: settings.organisation, app: settings.app, ...(settings.lookTool ? { lookTool: settings.lookTool } : {}) }),
   })
   await approval.listen()
   console.log(`pave-approval listens on ${settings.listen}`)

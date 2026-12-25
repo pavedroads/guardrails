@@ -14,7 +14,8 @@ export class FakeGitHub {
   repos = new Map<string, Repo>()
   asked: string[] = []
   down = false
-  #server = createServer((q, a) => void this.#answer(q, a))
+  // It tells the time of its test, also where a test sets the clock: clock.ts compares the two.
+  #server = createServer((q, a) => { a.setHeader('date', new Date().toUTCString()); void this.#answer(q, a) })
   address = ''
   #n = 0
 

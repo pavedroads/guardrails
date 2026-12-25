@@ -33,6 +33,7 @@ This repository belongs to Security. It is one of several that make up [Paved Ro
 | `production.ts`, `proofs.ts`, `permit.ts`, `statement.ts` | what we look at before production, and the signed permit |
 | `asks.ts`, `calls.ts` | asks that are no pull request, and the calls to Pave |
 | `server.ts`, `page.ts`, `page.js`, `page.css`, `sheet.ts` | the page |
+| `clock.ts` | no permit is signed while our clock and GitHub's stand two minutes apart |
 | `visitors.ts`, `passkeys.ts`, `first-key.ts`, `stand-in-key.ts`, `rehearse.ts` | sign-in, passkeys, and the played yes of an invented person |
 | `outside.ts` | once a minute: does everything open, which alarms ring, do figures and heartbeat arrive. What is not well is one issue. It closes by itself when it is over, with the time it took |
 | `counter.ts` | where `outside.ts` asks for its token of GitHub. It runs as a user of its own without a password, and gets a token for the issues of one repository, and nothing else |

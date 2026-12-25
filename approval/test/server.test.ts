@@ -172,6 +172,24 @@ describe('These pass without a yes from anybody', () => {
   })
 })
 
+describe('Nobody waits a whole minute for a robot', () => {
+  test('a quick round looks at releases, at org, and wherever something of Pave is open. The others wait for the whole round', async t => {
+    const s = await begin(t, played())
+    const open = (repository: string, branch: string, files: Record<string, string>): string => { const head = s.github.push(repository, branch, PAVE, files); s.github.green(repository, head, repository === 'guardrails' ? 'tool' : 'repository'); s.github.pull(repository, branch, PAVE, { body: 'Run record: R-1' }); return head }
+    const partner = open('guardrails', 'pave/P-1', { 'partners/bank.yaml': 'name: bank\n' })
+    await s.approval.round()
+    const line = open('org', 'pave/R-1', { 'repositories.yaml': `${files().get('repositories.yaml')}fees: settlement\n` }), more = s.github.push('guardrails', 'pave/P-1', PAVE, { 'partners/bank.yaml': 'name: bank\nowner: security\n' }), code = s.change('an-owner')
+    s.github.green('guardrails', more, 'tool'); s.github.repos.get('guardrails')!.pulls[0].head.sha = more
+    await s.approval.round(true)
+    assert.equal(s.github.check('org', line).conclusion, 'success')
+    assert.notEqual(partner, more)
+    assert.equal(s.github.check('guardrails', more).status, 'in_progress')
+    assert.equal(s.github.check('refunds', code.head), undefined)
+    await s.approval.round()
+    assert.equal(s.github.check('refunds', code.head).status, 'in_progress')
+  })
+})
+
 describe('What was let in stays let in', () => {
   const letIn = async (t: any) => {
     const s = await begin(t, played()), { number, head } = s.change('an-owner')

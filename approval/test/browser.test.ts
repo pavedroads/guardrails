@@ -98,7 +98,7 @@ test('in a hurry, on a phone, with the keyboard alone: one page after the other,
   assert.deepEqual(await page.run('[document.activeElement.id, document.querySelector("label").textContent, document.querySelector("#go").textContent]'), ['reason', 'Why does Owen Price have to go? One sentence.', 'Put Owen Price out'])
   await page.send('Input.insertText', { text: 'The laptop was stolen' })
   await press('Tab', 9); await press('Enter', 13, '\r')
-  assert.equal(await page.said(), 'Owen Price is out.')
+  assert.equal(await page.said(), 'Owen Price is out here. The next page says when their sign-in has closed.')
   await again('the page of what happened', () => page.run('location.pathname === "/hurry/1" && document.readyState === "complete"'))
   assert.match(await page.run('document.querySelector("main")?.innerText ?? document.body.innerText'), /Owen Price is out[\s\S]*The laptop was stolen/)
   await page.go(`${ADDRESS}/not-me`, '/not-me'); await open('I said no yes here', '/not-me/key')

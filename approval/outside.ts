@@ -275,13 +275,13 @@ export class Outside {
     log(`alarm ${trouble.key}: ${trouble.repository}/${number}`)
   }
 
-  /** What went out last. Most troubles begin with it. */
+  /** What went out last. Most troubles begin with it. A pause changes the same file, and it is no release: then both stand there, in the words of Pave. */
   async #released(app?: string): Promise<string> {
-    const { github } = this.#o, path = `apps/${app}/production.yaml`
     if (!app) return ''
     try {
-      const { json } = await github.get('deployments', `commits?path=${path}&per_page=1`), { version } = parse(await github.file('deployments', path, 'main') ?? '{}')
-      return json[0] && version ? `Last release: ${quiet(String(version))}, at ${clock(json[0].commit.committer.date)}.\n` : ''
+      const { json } = await this.#o.github.get('deployments', `commits?path=apps/${app}/production.yaml&per_page=30`), all = (json as any[]).map(({ commit }) => ({ at: clock(commit.committer.date), title: String(commit.message).split('\n')[0]!.replace(/ \(#\d+\)$/, '') }))
+      const versions = all.map(({ at, title }) => ({ at, title, version: /^(?:Release|Go back to) \S+ (v\S+)/.exec(title)?.[1] })), last = versions[0], out = versions.find(one => one.version)
+      return [last && last !== out ? `Last change: ${quiet(last.title)}, at ${last.at}.\n` : '', out ? `Last release: ${quiet(out.version!)}, at ${out.at}.\n` : ''].join('')
     } catch { return '' }
   }
 

@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { checkOf } from '../table.ts'
 
 type Tree = Record<string, string>
-type Commit = { sha: string, tree: Tree, parent?: string, date: string }
+type Commit = { sha: string, tree: Tree, parent?: string, date: string, message?: string }
 export type Repo = { commits: Map<string, Commit>, branches: Record<string, string>, activity: any[], pulls: any[], runs: any[], checks: any[], issues: any[], proofs: Record<string, any[]>, events: Record<number, any[]>, private?: boolean, born?: Record<string, string> }
 /** The file with our own check, as every repository has it. */
 export const ci = (file: string, beside = ''): string => `on: {pull_request: {}}\njobs:\n  ours: {uses: pavedroads/workflows/.github/workflows/${file}.yml@v1.0.0${beside}}\n`
@@ -43,12 +43,12 @@ export class FakeGitHub {
     return repo
   }
   /** A commit on a branch, sent by this account. A file that is undefined goes. */
-  push(name: string, branch: string, actor: string, change: Record<string, string | undefined>, at = new Date()): string {
+  push(name: string, branch: string, actor: string, change: Record<string, string | undefined>, at = new Date(), message?: string): string {
     const repo = this.repos.get(name)!, before = repo.branches[branch], parent = before ?? repo.branches.main
     const tree: Tree = { ...(parent ? repo.commits.get(parent)!.tree : {}) }
     for (const [path, text] of Object.entries(change)) if (text === undefined) delete tree[path]; else tree[path] = text
     const id = sha(`${name} ${this.#n++} ${JSON.stringify(tree)}`)
-    repo.commits.set(id, { sha: id, tree, ...(parent ? { parent } : {}), date: at.toISOString() })
+    repo.commits.set(id, { sha: id, tree, ...(parent ? { parent } : {}), date: at.toISOString(), ...(message ? { message } : {}) })
     repo.branches[branch] = id
     repo.activity.unshift({ activity_type: before ? 'push' : 'branch_creation', actor: { login: actor }, before: before ?? '0'.repeat(40), after: id, ref: `refs/heads/${branch}`, timestamp: at.toISOString() })
     for (const p of repo.pulls) if (p.head.ref === branch && p.state === 'open') p.head.sha = id
@@ -93,7 +93,7 @@ export class FakeGitHub {
     const find = (ref: string): Commit | undefined => repo.commits.get(repo.branches[ref] ?? ref)
     const line = (ref: string): Commit[] => { const out: Commit[] = []; for (let c = find(ref); c; c = c.parent ? repo.commits.get(c.parent) : undefined) out.push(c); return out }
     const by = (c: Commit): string => repo.activity.find(x => x.after === c.sha)?.actor.login ?? ''
-    const show = (c: Commit): any => ({ sha: c.sha, commit: { message: `Change ${c.sha.slice(0, 4)}`, committer: { date: c.date }, verification: { verified: true } }, author: { login: by(c) }, committer: { login: by(c).endsWith('[bot]') ? 'web-flow' : by(c) }, parents: c.parent ? [{ sha: c.parent }] : [] })
+    const show = (c: Commit): any => ({ sha: c.sha, commit: { message: c.message ?? `Change ${c.sha.slice(0, 4)}`, committer: { date: c.date }, verification: { verified: true } }, author: { login: by(c) }, committer: { login: by(c).endsWith('[bot]') ? 'web-flow' : by(c) }, parents: c.parent ? [{ sha: c.parent }] : [] })
     let m: RegExpExecArray | null
     if (rest === 'pulls') return send(200, page(repo.pulls.filter(p => (query.get('state') === 'all' || p.state === (query.get('state') ?? 'open')) && (!query.get('head') || query.get('head') === `${p.head.repo?.full_name.split('/')[0]}:${p.head.ref}`))))
     if ((m = /^pulls\/(\d+)$/.exec(rest))) return repo.pulls[Number(m[1]) - 1] ? send(200, repo.pulls[Number(m[1]) - 1]) : send(404, {})

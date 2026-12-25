@@ -149,6 +149,7 @@ describe('The end of an app is asked once', () => {
   test('nothing else comes in with it', async t => {
     const some = await ending(t, 'refunds', { files: { 'apps/refunds/staging.yaml': undefined }, line: 'refunds: {team: settlement, retired: 2027-03-01}\n' })
     assert.match(some.line, /^waits: /, 'another team is another question')
+    assert.equal(some.files, 'success: Pave asked for it. No yes is needed.', 'two of its files stay, so staging stops, and the app has not ended')
     const beside = await ending(t, 'refunds', { files: { 'apps/refunds/staging.yaml': undefined, 'apps/refunds/production.yaml': undefined, 'apps/payments/production.yaml': cell('production', { app: 'payments' }) }, line: '' })
     assert.match(beside.files, /^waits: It changes 3 files at once\./)
     assert.match(beside.line, /^waits: /, 'a line that goes away is no end')

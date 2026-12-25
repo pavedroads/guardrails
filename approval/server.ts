@@ -51,7 +51,7 @@ export class Approval {
     const production = parts.production?.(this)
     this.desk = new Desk({
       github: this.github, keep: this.keep, around: this.around, organisation: settings.organisation, app: settings.app, address: settings.address, everywhere: settings.everywhere === true, tries: settings.tries ?? {},
-      asker: record => this.keep.record(record)?.person, ...(production ? { production } : {}), ...(parts.log ? { log: parts.log } : {}),
+      asker: record => this.keep.record(record)?.asked?.person, ...(production ? { production } : {}), ...(parts.log ? { log: parts.log } : {}),
     })
   }
 

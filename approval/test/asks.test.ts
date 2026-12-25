@@ -25,7 +25,7 @@ async function pave(t: any, list: unknown[]) {
     async call(method, path, body) {
       if (it.silent) throw new Error('nobody there')
       if (path === '/v1/approval/asks') return Response.json(it.list)
-      if (path.startsWith('/v1/approval/records')) return Response.json([{ record: 'R-1077', person: 'leila-haddad' }])
+      if (path.startsWith('/v1/approval/records')) return Response.json([{ record: 'R-1077', asked: { person: 'leila-haddad', at: '2026-12-25T10:00:00Z' } }])
       if (method === 'POST' && path === '/v1/approval/answers') { answers.push(body); return Response.json({}) }
       return new Response('', { status: 404 })
     },

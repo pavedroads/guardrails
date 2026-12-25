@@ -25,7 +25,7 @@ export type Change = {
 export type Row = { what: string, repository: RegExp, path: RegExp, who: string[] | ((file: File, change: Change, company: Company) => string[]) }
 
 export const TOOLS = ['pave', 'golden-paths', 'workflows', 'clusters', 'guardrails', 'porthos', 'agents']
-export const PLAIN = ['.github', 'deployments', 'handbook', 'images', 'org', 'specs']
+export const PLAIN = ['.github', 'deployments', 'handbook', 'images', 'org', 'specs', 'porthos-results']
 /** Which of our own checks a repository has to run follows from its name, never from the change. */
 export const checkOf = (repository: string): 'app' | 'tool' | 'repository' => TOOLS.includes(repository) ? 'tool' : PLAIN.includes(repository) || repository.startsWith('team-') ? 'repository' : 'app'
 /** A robot's version line needs two readers here, because what they hold guards everybody. */

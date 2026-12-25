@@ -23,7 +23,7 @@ This repository belongs to Security. It is one of several that make up [Paved Ro
 
 ## Who says yes
 
-`pave-approval` runs on a machine of its own. It reads each open pull request from GitHub, works out who has to say yes, and sets the check `approval`. The link in the check leads to its page. There a person sees what will change, and answers with a passkey. The key signs exactly the lines on the page. "Approve" on GitHub counts as a comment.
+`pave-approval` runs on a machine of its own. It reads each open pull request from GitHub, works out who has to say yes, and sets the check `approval`. The link in the check leads to its page. There a person sees what will change, and answers with a passkey. The key signs exactly the lines on the page. "Approve" on GitHub counts as a comment. Whoever comes back later finds at the same address what a yes was given to, who gave it and when.
 
 An app keeps one name for good, such as `refunds`. Its repository is called `app-<type>-<app>`, such as `app-api-refunds`, or still like the app itself. `repositories.yaml` in `org` says which belongs to which. When a repository gets its new name, every yes counts on, and an address with the old name leads on.
 
@@ -36,7 +36,7 @@ An app keeps one name for good, such as `refunds`. Its repository is called `app
 | `keep.ts` | what this machine remembers: every yes with the text that was signed, and what it let in. An app stands there under its one name |
 | `asks.ts`, `look-answer.ts`, `calls.ts` | asks that are no pull request, and the calls to Pave |
 | `hurry.ts`, `hurry-page.ts`, `hurry-words.ts`, `hurry.js`, `hurry.css` | a bad hour: "that was not me", put somebody out, block an image, pause an agent |
-| `server.ts`, `page.ts`, `page.js`, `page.css`, `sheet.ts` | the page |
+| `server.ts`, `page.ts`, `page.js`, `page.css`, `sheet.ts`, `partner-file.ts` | the page, and the lines that a key signs |
 | `clock.ts` | no permit is signed while our clock and GitHub's stand two minutes apart |
 | `visitors.ts`, `passkeys.ts`, `first-key.ts`, `stand-in-key.ts`, `rehearse.ts` | sign-in, passkeys, and the played yes of an invented person |
 | `new-keys.ts` | tells the owner of an account at once when somebody made a new passkey for it |

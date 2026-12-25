@@ -8,13 +8,13 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { parse } from 'yaml'
-import { type Company, onGitHub, readCompany } from './company.ts'
+import { type Company, isInvented, onGitHub, readCompany } from './company.ts'
 import { ask, type OpenLook } from './counter.ts'
 import { flat, quiet } from './desk.ts'
 import { byHand } from './from-outside.ts'
 import { GitHub, type Rights } from './github.ts'
 import { clock } from './page.ts'
-import { full, list } from './words.ts'
+import { full, inPublic, list } from './words.ts'
 
 export type Trouble = {
   key: string                                 // what is not well: one component of an app, one part of ours. One issue for each, whatever rings about it
@@ -298,8 +298,8 @@ export class Outside {
     const { look, now } = this.#o, today = now().toISOString().slice(0, 10), week = [...company?.rota ?? []].filter(([from]) => from <= today).sort(([a], [b]) => a < b ? 1 : -1)[0]?.[1]
     const people = trouble.security ? (company?.teams.get('security')?.members ?? []).filter(m => m.role === 'security' && !m.away).map(m => m.name) : [week?.first, week?.second].filter((n): n is string => Boolean(n) && ![...company?.teams.values() ?? []].some(t => t.members.some(m => m.name === n && m.away)))
     // A name with an at sign rings a bell at GitHub, and there an invented name can belong to a stranger.
-    const real = people.filter(p => company?.accounts.has(p)), named = people.map(p => real.includes(p) ? `@${p}` : quiet(full(p)))
-    const who = !named.length ? `${week && !trouble.security ? 'Everybody who is on call this week is away.' : 'Nobody stands in the list of who is on call.'} Whoever reads this first, takes it.` : trouble.security ? `For Security: ${list(named, 'or')}.` : `On call: ${named.join(', then ')}.${named.length > 1 ? ' No answer within ten minutes? Call the second one yourself.' : ''}`
+    const real = people.filter(p => company?.accounts.has(p)), say = (p: string): string => real.includes(p) ? `@${p}` : quiet(full(p)), named = people.map(say), invented = people.filter(p => company && isInvented(company, p)).map(say)
+    const who = !named.length ? `${week && !trouble.security ? 'Everybody who is on call this week is away.' : 'Nobody stands in the list of who is on call.'} Whoever reads this first, takes it.` : trouble.security ? `For Security: ${inPublic(named, invented, n => list(n, 'or'))}.` : `On call: ${inPublic(named, invented, n => n.join(', then '))}.${named[1] && !invented.includes(named[1]) ? ' No answer within ten minutes? Call the second one yourself.' : ''}`
     const says = trouble.security ? `Something for Security to look at. It is told behind our sign-in only: ${look.approve}` : quiet(trouble.says)
     if (trouble.record) return {
       title: flat(trouble.says).replace(/\.$/, ''), assignees: real,

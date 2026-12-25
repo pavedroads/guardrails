@@ -20,6 +20,12 @@ export function makeSheet(heading: string, facts: Fact[], changes: string[]): Sh
   return { ...clean, text, digest: createHash('sha256').update(text).digest('hex') }
 }
 
+/** The same lines, read back from a text that somebody signed. A value has no line end (`plain`), so each line is what it was. */
+export function sheetOf(text: string): Omit<Sheet, 'text' | 'digest'> {
+  const [heading = '', ...rest] = text.split('\n'), at = rest.indexOf('What changes:'), end = at < 0 ? rest.length : at
+  return { heading, facts: rest.slice(0, end).map(line => { const colon = line.indexOf(': '); return { label: line.slice(0, colon), value: line.slice(colon + 2) } }), changes: rest.slice(end + 1).map(line => line.slice(2)) }
+}
+
 /** What stands here and did not stand in the text that somebody signed before, and what has gone. The commit is another one each time, so it is no news.
  *  Of two sheets for the same thing, the one that is nearer to what they signed counts: another name for the repository is no news either. */
 export function newSince(was: string, ...sheets: Sheet[]): { now: string[], gone: string[] } {

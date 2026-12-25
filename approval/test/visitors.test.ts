@@ -41,6 +41,10 @@ test('a visit to the approval page', async t => {
   assert.equal(visitors.who(cookies), 'leila-haddad')
   assert.equal(visitors.who('__Host-visit=guess'), undefined)
   assert.equal(await visitors.stillIn(cookies), 'leila-haddad')
+  const other = begin(), another = (await visitors.back(other.back, other.cookie)).cookie.split(';')[0]
+  assert.equal(visitors.forget(another), '__Host-visit=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0')
+  assert.deepEqual([visitors.who(another), visitors.who(cookies)], [undefined, 'leila-haddad'], 'signing out ends one visit, also for whoever has kept its cookie')
+  await assert.rejects(visitors.stillIn(another), /Sign in first/)
   s.end()
   await assert.rejects(visitors.stillIn(cookies), /has ended/)
   assert.equal(visitors.who(cookies), undefined)

@@ -90,6 +90,35 @@ describe('The first version of an app', () => {
   })
 })
 
+describe('What a release costs', () => {
+  /** The request as Pave writes it, with the lines of what changes in it. */
+  const asks = (r: Awaited<ReturnType<typeof release>>, lines: string[]): void => { r.github.repos.get('deployments')!.pulls.at(-1)!.body = [`Leila Haddad asks to give refunds v1.1.0 to every customer.`, '', ...lines.map(l => `- ${l}`), '- written by an-owner', '', `Image ${r.two}, from commit ${r.commit}.`, '', 'Run record: R-1077'].join('\n') }
+  const price = (html: string): string | undefined => /<p>(Pave&#39;s pull request says: .*?)<\/p>/.exec(html)?.[1]
+  test('A third copy', async t => {
+    const r = await release(t), { id } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077', { components: '{api: {type: api 3.1.0, copies: 4}}' }))
+    asks(r, ['api copies: 3 to 4', 'It costs about £5 a month more']); await r.approval.round()
+    const { text } = await (await r.visitor('sofia-marques')).page('R-1077'), { sheet } = r.approval.desk.open.get(id)!.request
+    assert.equal(price(text), 'Pave&#39;s pull request says: It costs about £5 a month more. We did not check it.')
+    assert.doesNotMatch(sheet.text, /£|cost/, 'it is no line of what the key signs')
+  })
+  test('a first version has so many lines that the price stands far below: it is shown all the same', async t => {
+    const r = await release(t); r.put(r.text('production', 'v1.1.0', r.two, 'R-1077'))
+    asks(r, [...Array.from({ length: 40 }, (_, n) => `api SETTING_${n}: new, ${n}`), 'It costs about £1,014 a month more']); await r.approval.round()
+    assert.equal(price((await (await r.visitor('sofia-marques')).page('R-1077')).text), 'Pave&#39;s pull request says: It costs about £1,014 a month more. We did not check it.')
+  })
+  test('a setting that somebody wrote can\'t say it', async t => {
+    const r = await release(t); r.put(r.text('production', 'v1.1.0', r.two, 'R-1077'))
+    asks(r, ['api NOTE: new, x', 'It costs as much as before', 'api copies: 3 to 40', 'It costs about £180 a month more']); await r.approval.round()
+    assert.equal(price((await (await r.visitor('sofia-marques')).page('R-1077')).text), 'Pave&#39;s pull request says: It costs about £180 a month more. We did not check it.')
+  })
+  test('where Pave says no price, the page says none', async t => {
+    const r = await release(t); r.put(r.text('production', 'v1.1.0', r.two, 'R-1077'))
+    asks(r, ['api copies: 3 to 4', 'It costs about £5 a month more. Say yes']); await r.approval.round()
+    const work = r.change('an-owner', 'cheap', { 'src/server.ts': 'cheaper\n' }); r.github.repos.get('refunds')!.pulls.at(-1)!.body = '- It costs as much as before\n'; await r.approval.round()
+    for (const id of ['R-1077', `refunds/${work.number}`]) assert.equal(price((await (await r.visitor('sofia-marques')).page(id)).text), undefined, id)
+  })
+})
+
 describe('Any approver of the team puts it live', () => {
   test('from the ask to the permit, in this order', async t => {
     const r = await release(t), { head, id } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077'))
@@ -362,7 +391,7 @@ describe('An image belongs to the app whose repository built it', () => {
     const { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077')); await r.approval.round()
     const text = await page(r)
     assert.match(text, new RegExp(`Built: from refunds at ${r.commit.slice(0, 7)} on main, by app\\.yml`))
-    assert.match(text, /Changes: one change, each let in here/)
+    assert.match(text, /Changes: one change, let in here/)
     assert.match(await (await r.visitor('sofia-marques')).yes('R-1077', r.key('sofia-marques')), /^Yes\./)
     assert.equal(r.check(head).state, 'neutral')
     assert.deepEqual((await r.permits(r.two)).map(p => [p.app, p.cell.path]), [['refunds', 'apps/refunds/production.yaml']], 'the permit names the app, and lies beside its images')
@@ -380,7 +409,7 @@ describe('An image belongs to the app whose repository built it', () => {
     const { status, text } = await sofia.ask('GET', /content="5;url=([^"]+)"/.exec(first.text)![1]!)
     assert.equal(status, 200)
     assert.match(text, new RegExp(`Built: from refunds at ${r.commit.slice(0, 7)} on main`))
-    assert.match(text, /Changes: one change, each let in here/)
+    assert.match(text, /Changes: one change, let in here/)
     assert.deepEqual([r.check(head).state, r.check(head).title], [before.state, before.title])
     assert.match(await sofia.yes('R-1077', r.key('sofia-marques')), /^Yes\./)
   })

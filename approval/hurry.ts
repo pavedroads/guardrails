@@ -3,7 +3,7 @@
 // The rest is brought to Pave until Pave has taken it. Letting it go on again needs two.
 import { parse } from 'yaml'
 import { ORDER, type Pave } from './calls.ts'
-import { type Company, isSecurity, known, personOf, realCompany, same, shortName } from './company.ts'
+import { type Company, isInvented, isSecurity, known, personOf, realCompany, same, shortName } from './company.ts'
 import { type Desk, quiet } from './desk.ts'
 import type { GitHub, Rights } from './github.ts'
 import { approvers, readers } from './judge.ts'
@@ -11,7 +11,7 @@ import type { Keep } from './keep.ts'
 import { type Passkeys, Refused } from './passkeys.ts'
 import { digestsOf, type Lists, type Request } from './requests.ts'
 import { makeSheet, plain, type Sheet } from './sheet.ts'
-import { full, list } from './words.ts'
+import { full, inPublic, list } from './words.ts'
 import type { Around, World } from './world.ts'
 
 export type What = 'out' | 'block' | 'agent' | 'not-me'
@@ -391,7 +391,7 @@ export class Hurry {
     } as const)[e.what]
     return {
       repository: { out: 'org', block: blocked?.repository ?? 'guardrails', agent: 'agents', 'not-me': 'guardrails' }[e.what], title: `${title}${e.standIn ? ' (rehearsal)' : ''}`, assignees: real,
-      body: `${says} Who and why is told behind our sign-in only: ${address}/hurry/${e.n}\n\n**What to do now:** ${now} More: ${site}/${page}/\n\nFor: ${list([...named, ...real.map(a => `@${a}`)], 'and') || 'Security'}. It closes by itself when it is over.\n\n<!-- in a hurry ${e.n} ${e.at} -->`,
+      body: `${says} Who and why is told behind our sign-in only: ${address}/hurry/${e.n}\n\n**What to do now:** ${now} More: ${site}/${page}/\n\nFor: ${inPublic([...named, ...real.map(a => `@${a}`)], tell.filter(p => isInvented(company, p)).map(full), n => list(n, 'and')) || 'Security'}. It closes by itself when it is over.\n\n<!-- in a hurry ${e.n} ${e.at} -->`,
     }
   }
 }

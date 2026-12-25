@@ -36,7 +36,7 @@ describe('Each use of the emergency key calls Security', () => {
     await s.minutes(3)
     const [issue, ...more] = s.issues()
     assert.deepEqual([more.length, issue.title], [0, 'Alarm: something for Security'])
-    assert.match(issue.body, /For Security: Amara Mensah or Daniel Cho\.|For Security: Daniel Cho or Amara Mensah\./)
+    assert.match(issue.body, /For Security: (Amara Mensah or Daniel Cho|Daniel Cho or Amara Mensah) \(both invented, the owner reads this\)\./)
     assert.match(issue.body, /https:\/\/pavedroads\.dev\/alarms\/strong-account-used\//)
     assert.doesNotMatch(issue.body, /refunds|v1\.0\.0|used the emergency/)
   })

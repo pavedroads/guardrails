@@ -54,7 +54,7 @@ export function versionLooks({ github, keep, address, store, check, organisation
         const open: string[] = [], many = json.commits.length
         for (const { sha } of json.commits) if (!await cameThrough(github, keep, app, ask.app, sha)) open.push(String(sha))
         const count = open.length === many ? (many === 1 ? 'the change in it' : `any of the ${many} changes in it`) : `${open.length} of the ${many} changes in it`, where = `${address}/requests/${ask.app}/${open[0]}`
-        if (!open.length) fine('Changes', `${many === 1 ? 'one' : many} since ${since}, each let in here`)
+        if (!open.length) fine('Changes', `${many === 1 ? 'one' : many} since ${since}, ${many === 1 ? '' : 'each '}let in here`)
         else if (world.alone) only('Changes', `Nobody else has read ${count}. You are the only real person here, so your yes counts for that too. The first one: ${where}`)
         else holds('Changes', `Nobody else has read ${count}. The first one can still be read at ${where}`)
       }

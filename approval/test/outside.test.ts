@@ -15,7 +15,7 @@ const FAIL = { state: 'firing', activeAt: '2026-12-28T09:58:00.477107104Z', labe
 async function begin(t: any, org: Record<string, string> = {}) {
   const github = await new FakeGitHub().start(t), said: string[] = [], down = new Set<string>()
   let now = new Date('2026-12-28T10:00:00Z')                                              // a Monday, with Yuki on call
-  const it = { alerts: [...arrive] as any[], late: '', never: false, past: [] as { repository: string, commit: string }[], broken: false }
+  const it = { alerts: [...arrive] as any[], late: '', never: false, past: [] as { repository: string, commit: string }[], broken: false, why: '' }
   for (const name of ['clusters', 'guardrails', 'refunds', 'org', 'porthos']) github.repo(name)
   github.push('org', 'main', 'x', Object.fromEntries(files(org)))
   github.repo('deployments', { 'apps/refunds/production.yaml': cell('production', { components: '{api: {type: api 3.1.0, openTo: {public: [read]}}}' }), 'apps/payouts/production.yaml': cell('production', { app: 'payouts' }) })
@@ -26,7 +26,7 @@ async function begin(t: any, org: Record<string, string> = {}) {
     if (down.has(name)) return a.writeHead(502).end()
     if (rest === '/api/v1/alerts') return a.end(JSON.stringify({ status: 'success', data: { alerts: it.alerts } }))
     if (rest === '/v1/heartbeat') return a.end(JSON.stringify({ api: now.toISOString(), clock: it.late || now.toISOString(), outside: it.never ? null : now.toISOString() }))
-    a.end('{"ok":true}')
+    a.end(JSON.stringify({ ok: !it.why || name !== 'mine', ...(it.why ? { why: it.why } : {}) }))
   })
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
   t.after(() => { server.close(); server.closeAllConnections() })
@@ -237,6 +237,12 @@ describe('The check from outside', () => {
     s.it.never = false
     assert.deepEqual(await s.minutes(6), [])
     assert.equal(s.issues('clusters')[0].state, 'closed')
+  })
+  test('the page for a yes opens, and nothing goes on there: the alarm says what the page says about itself', async t => {
+    const s = await begin(t)
+    s.it.why = "our clock is 10 minutes behind GitHub's, so nothing is signed until somebody has set it"
+    assert.deepEqual(await s.minutes(2), ['the page for a yes'], 'an app that says such a thing about itself is no trouble, as long as it answers')
+    assert.equal(s.issues('guardrails').find(i => i.labels[0].name === 'alarm').title, `Alarm: The page for a yes opens, and nothing goes on there: ${s.it.why}`)
   })
   test('a page that does not open is an alarm the second time', async t => {
     const s = await begin(t)

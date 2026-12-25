@@ -38,6 +38,8 @@ export class Desk {
   readonly open = new Map<string, Seen>()
   #repositories: string[] = []
   #listed = 0
+  /** Requests that have every yes and no signature of ours yet, and why, in a sentence. */
+  readonly #unsigned = new Map<string, string>()
   constructor(options: Options) { this.#o = options }
 
   /** One round. `quick`: only where Pave may wait for us (a release, a line in org for a new app, whatever else it has open), and where a yes stands on GitHub that a new commit or another size would take back. */
@@ -119,10 +121,11 @@ export class Desk {
     const verdict = judge(request.change, world.company, this.facts(world, answers))
     const no = answers.filter(a => a.answer === 'no')
     // What was let in once stays let in, for exactly this commit: the merge may take a minute.
+    const unsigned = verdict.state === 'passes' ? this.#unsigned.get(`${request.id} ${request.sheet.digest}`) : undefined
     const again = verdict.needs.some(n => n.by.length < n.count) ? this.#o.keep.earlier(request.id, request.sheet.digest).filter(e => !e.taken) : []
     const seen: Seen = {
-      request, verdict, answers, world, proofs, at: Date.now(), state: no.length ? 'no' : verdict.state, again,
-      title: no.length ? `${list(no.map(a => shortName(world.company, a.account)), 'and')} said no: ${no.at(-1)!.reason}` : `${again.length ? `It has changed since ${list(again.map(e => shortName(world.company, e.account)), 'and')} said yes. ` : ''}${verdict.title}`,
+      request, verdict, answers, world, proofs, at: Date.now(), state: no.length ? 'no' : unsigned ? 'waits' : verdict.state, again,
+      title: no.length ? `${list(no.map(a => shortName(world.company, a.account)), 'and')} said no: ${no.at(-1)!.reason}` : unsigned ?? `${again.length ? `It has changed since ${list(again.map(e => shortName(world.company, e.account)), 'and')} said yes. ` : ''}${verdict.title}`,
     }
     this.open.set(request.id, seen)
     return seen
@@ -170,6 +173,7 @@ export class Desk {
 
   async settle(seen: Seen): Promise<void> {
     const { request, verdict } = seen, { keep, production } = this.#o
+    if (seen.state === 'waits' && verdict.state === 'passes') Object.assign(seen, { state: 'passes', title: verdict.title })          // only our signature was missing. Now it is tried once more
     if (request.afterwards) {
       this.open.delete(request.id)
       if (seen.state === 'passes') { keep.setFact(`agreed ${request.repository} ${request.head}`, seen.title); this.#o.around.forget() }
@@ -177,19 +181,35 @@ export class Desk {
     }
     if (request.ask) {
       if (seen.state === 'waits' || keep.fact(`answered ${request.id}`)) return
-      const more = seen.state === 'passes' && production ? await production.answer(seen) : {}
+      const more = seen.state === 'passes' && production ? await this.#signed(seen, () => production.answer(seen)) : {}
+      if (!more) return
       this.#tell(seen, more)
       if (seen.state === 'passes' && request.ask.kind === 'retire') keep.setFact(`ends ${request.id}`, request.ask.app)       // Pave now takes its files out, and marks its line. Nobody is asked again
       keep.setFact(`answered ${request.id}`, seen.state)
       ;(this.#o.log ?? console.log)(`${request.id}: ${seen.title}`)
       return
     }
-    if (seen.state === 'passes' && request.cell?.environment === 'production' && production && !keep.permit(request.id, request.sheet.digest) && !request.change.goesBack && !request.change.pause && !request.change.practice)
-      keep.setPermit(request.id, request.sheet.digest, await production.permit(seen))
+    if (seen.state === 'passes' && request.cell?.environment === 'production' && production && !keep.permit(request.id, request.sheet.digest) && !request.change.goesBack && !request.change.pause && !request.change.practice) {
+      const permit = await this.#signed(seen, () => production.permit(seen))
+      if (permit) keep.setPermit(request.id, request.sheet.digest, permit)
+    }
     const conclusion = seen.state === 'no' ? 'failure' : seen.state === 'waits' ? undefined : verdict.note ? 'neutral' : 'success'
     if (!await this.#check(request, conclusion, seen.title, this.#summary(seen)) || seen.state === 'waits') return
     if (seen.state === 'passes') keep.letIn(request.repository, request.number, request.head, seen.title)
     this.#tell(seen)
+  }
+
+  /** Everybody said yes, and we can't sign: our clock is wrong, the key service or our store is silent. Then it waits and says why, and each round tries again. Nobody touches twice for that. */
+  async #signed<T>(seen: Seen, sign: () => Promise<T>): Promise<T | undefined> {
+    const key = `${seen.request.id} ${seen.request.sheet.digest}`
+    try { const out = await sign(); this.#unsigned.delete(key); return out } catch (error) {
+      const said = plain((error as Error).message, 160).replace(/[.\s]+$/, ''), why = /fetch failed|abort|timeout|timed out|ECONN|socket|terminated/i.test(said) ? 'the key service or our store does not answer' : said
+      seen.state = 'waits'
+      seen.title = `Everybody said yes. The permit is not signed yet: ${why}. It goes on by itself, and nobody has to say yes again.`
+      this.#unsigned.set(key, seen.title)
+      ;(this.#o.log ?? console.log)(`${seen.request.id}: no permit. ${said}`)
+      return undefined
+    }
   }
 
   #tell(seen: Seen, more: object = {}): void {

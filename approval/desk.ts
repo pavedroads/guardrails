@@ -14,7 +14,7 @@ import { list } from './words.ts'
 export type Seen = { request: Request, verdict: Verdict, answers: Answer[], world: World, proofs: Proof[], state: 'waits' | 'passes' | 'no', title: string, at: number }
 /** One thing we looked at ourselves, and what we found. `holds`: nothing goes on before it is right, and `says` is a whole sentence. */
 export type Proof = { what: string, says: string, holds: boolean, missing?: true }          // missing: two people can stand in for it
-export type Production = { look: (request: Request, world: World) => Promise<Proof[]>, back: (cell: Cell) => Promise<string | undefined>, permit: (seen: Seen) => Promise<string>, answer: (seen: Seen) => Promise<object>, practice: (request: Request) => Promise<boolean> }
+export type Production = { look: (request: Request, world: World) => Promise<Proof[]>, back: (cell: Cell) => Promise<string | undefined>, permit: (seen: Seen) => Promise<string>, answer: (seen: Seen) => Promise<object>, practice: (request: Request) => Promise<boolean>, version?: (request: Request, world: World, person?: boolean) => Promise<Proof[]> }
 type Options = {
   github: GitHub, keep: Keep, around: Around, organisation: string, app: number, address: string
   asker?: (record: string) => string | undefined
@@ -69,7 +69,7 @@ export class Desk {
       const request = askRequest(raw, world.company)
       if (!request) continue
       seen.add(request.id)
-      await this.settle(this.judged(request, world, [])).catch(error => (this.#o.log ?? console.log)(`${request.id}: ${error.message}`))
+      try { await this.settle(this.judged(request, world, await this.#version(request, world))) } catch (error) { (this.#o.log ?? console.log)(`${request.id}: ${(error as Error).message}`) }
     }
     for (const [id, had] of this.open) if (had.request.ask && !seen.has(id)) this.open.delete(id)
   }
@@ -77,8 +77,10 @@ export class Desk {
     const had = this.open.get(id)
     if (!had?.request.ask) return undefined
     const world = await this.#o.around.now(), request = askRequest(had.request.ask, world.company)
-    return request && this.judged(request, world, [])
+    return request && this.judged(request, world, await this.#version(request, world, true))
   }
+  /** What we see ourselves of a new version of a tool. The other asks have nothing that one could look at. */
+  #version = async (request: Request, world: World, person = false): Promise<Proof[]> => request.ask?.kind === 'version' && this.#o.production?.version ? this.#o.production.version(request, world, person) : []
 
   /** Everything about one pull request, asked anew. */
   async see(repository: string, pull: Pull): Promise<Seen> {

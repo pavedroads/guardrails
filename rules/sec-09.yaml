@@ -1,0 +1,12 @@
+apiVersion: pavedroads.dev/v1
+kind: Rule
+name: sec-09
+owner: security
+purpose: Nobody keeps a right only because everybody forgot about it
+says: Special access ends by itself
+version: 1
+limits: {look: 60 minutes, exception: 30 days, guest: 30 days, partner: 1 year}
+checked: [while-it-runs, every-day]
+helpsWith: [PCI DSS 8.6.1]
+blocksFrom: 2026-12-25
+test: tests/sec-09.yaml

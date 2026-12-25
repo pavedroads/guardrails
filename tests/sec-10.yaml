@@ -1,0 +1,5 @@
+rule: SEC-10
+cases:
+  - {what: An app on our copy of Node 26, given: {base: ghcr.io/pavedroads/images/node-26, digest: on its card}, answer: passes}
+  - {what: An app on an image from the web, given: {base: docker.io/library/node, digest: any}, answer: refused, says: node is not one of our bases.}
+  - {what: Our name and another digest, given: {base: ghcr.io/pavedroads/images/node-26, digest: not on its card}, answer: refused, says: This is not our copy of node-26.}

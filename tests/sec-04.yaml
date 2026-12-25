@@ -1,0 +1,8 @@
+rule: SEC-04
+cases:
+  - {what: A serious flaw that has had a fix for 13 days, given: {flaw: serious, fixFor: 13 days}, answer: passes}
+  - {what: A serious flaw that has had a fix for 15 days, given: {flaw: serious, fixFor: 15 days}, answer: refused, says: A serious flaw has had a fix for 15 days. The limit is 14 days.}
+  - {what: A flaw that attackers use already, given: {flaw: attacked, fixFor: 0 days}, answer: refused, says: Attackers use this flaw already.}
+  - {what: A small flaw that has had a fix for 100 days, given: {flaw: small, fixFor: 100 days}, answer: passes}
+  - {what: A serious flaw without a fix, given: {flaw: serious, fixFor: none}, answer: passes}
+  - {what: A serious flaw past its limit with an exception for this finding, given: {flaw: serious, fixFor: 20 days, exception: E-12}, answer: passes}

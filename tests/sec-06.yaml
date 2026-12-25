@@ -1,0 +1,6 @@
+rule: SEC-06
+cases:
+  - {what: Refunds calls payments and both files say so, given: {app: refunds, calls: payments, line: both files}, answer: passes}
+  - {what: Refunds calls the ledger and no file says so, given: {app: refunds, calls: ledger, line: none}, answer: refused, says: ledger is closed for refunds.}
+  - {what: Only the caller has the line, given: {app: refunds, calls: ledger, line: refunds only}, answer: refused, says: ledger is closed for refunds.}
+  - {what: A partner that is open to another app only, given: {app: payouts, calls: partner/card-processor, line: payouts only}, answer: refused, says: card-processor is not open to payouts.}

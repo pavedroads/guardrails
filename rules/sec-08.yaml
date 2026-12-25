@@ -1,0 +1,11 @@
+apiVersion: pavedroads.dev/v1
+kind: Rule
+name: sec-08
+owner: security
+purpose: Months later we can still say who decided what, and why
+says: Every decision kept, and never edited
+version: 1
+checked: [while-it-runs, every-day]
+helpsWith: [PCI DSS 10.2.2, PCI DSS 10.3.2, PCI DSS 10.5.1]
+blocksFrom: 2026-12-25
+test: tests/sec-08.yaml

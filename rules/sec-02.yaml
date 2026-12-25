@@ -1,0 +1,11 @@
+apiVersion: pavedroads.dev/v1
+kind: Rule
+name: sec-02
+owner: security
+purpose: When a part turns out to be weak, we know within minutes where it runs
+says: A list of parts for every image
+version: 1
+checked: [staging, release, every-day]
+helpsWith: [PCI DSS 6.3.2]
+blocksFrom: 2026-12-25
+test: tests/sec-02.yaml

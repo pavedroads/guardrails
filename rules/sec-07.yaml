@@ -1,0 +1,11 @@
+apiVersion: pavedroads.dev/v1
+kind: Rule
+name: sec-07
+owner: security
+purpose: A hole in one program does not become a hole in the machine below it
+says: No root, no extra powers
+version: 1
+checked: [pull-request, start, while-it-runs, every-day]
+helpsWith: [PCI DSS 2.2.6, PCI DSS 7.2.5]
+blocksFrom: 2026-12-25
+test: tests/sec-07.yaml

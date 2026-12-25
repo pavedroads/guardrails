@@ -20,7 +20,7 @@ import { Around } from './world.ts'
 
 export type Settings = {
   organisation: string, app: number, address: string, issuer: string, listen: string, api: string, store: string, keyService: string
-  data: string, secrets: string, everywhere?: boolean, tries?: Record<string, string>, github?: string
+  data: string, secrets: string, everywhere?: boolean, tries?: Record<string, string>, lookTool?: string, github?: string
 }
 class Stop extends Error { readonly status: number; constructor(status: number, say: string) { super(say); this.status = status } }
 const here = new URL('.', import.meta.url)
@@ -70,9 +70,24 @@ export class Approval {
     const { company, real } = await this.around.now()
     if (real.length && !this.keep.fact('first key')) this.keep.setFact('first key', new Date().toISOString())
     await this.standIns(company)
+    await this.fromPave().catch(() => { /* Pave does not answer. What it asked before still stands here */ })
     await this.desk.round(quick)
     await this.letters()
     this.lastRound = Date.now()
+  }
+
+  /** What people ask through Pave, and who asked for which run record. */
+  async fromPave(): Promise<void> {
+    if (!this.pave) return
+    const since = this.keep.fact('records since') ?? new Date(Date.now() - 7 * 86_400_000).toISOString(), begun = new Date(Date.now() - 60_000).toISOString()
+    const records = await this.pave.call('GET', `/v1/approval/records?since=${encodeURIComponent(since)}`)
+    if (records.ok) {
+      const said = await records.json() as any, all = Array.isArray(said) ? said : said.records ?? []
+      for (const one of all) if (/^R-\d+$/.test(one?.record)) this.keep.setRecord(one.record, one)
+      this.keep.setFact('records since', begun)
+    }
+    const asks = await this.pave.call('GET', '/v1/approval/asks')
+    if (asks.ok) await this.desk.asks(await asks.json() as unknown[])
   }
 
   /** What Pave has to hear, until it has heard it. */
@@ -116,7 +131,7 @@ export class Approval {
   async #seen(path: string): Promise<Seen> {
     const [, one = '', two] = /^\/requests\/([A-Za-z0-9._-]+)(?:\/(\d+))?/.exec(path) ?? []
     const known = two ? undefined : this.desk.record(one)
-    const seen = known ? await this.desk.one(known.request.repository, known.request.number) : two ? await this.desk.one(one, Number(two)) : undefined
+    const seen = known?.request.ask ? await this.desk.askAgain(one) : known ? await this.desk.one(known.request.repository, known.request.number) : two ? await this.desk.one(one, Number(two)) : undefined
     if (!seen) throw new Stop(404, 'No open request has this name. It may be merged or closed already.')
     return seen
   }
@@ -183,7 +198,7 @@ export class Approval {
 
   /** The yes is kept already. When GitHub does not answer now, the next round does the rest. */
   async #settle(request: Seen['request']): Promise<Seen | undefined> {
-    try { const seen = await this.desk.one(request.repository, request.number); if (seen) await this.desk.settle(seen); void this.letters(); return seen } catch (error) { console.error(`${request.id}: ${(error as Error).message}`); return undefined }
+    try { const seen = request.ask ? await this.desk.askAgain(request.id) : await this.desk.one(request.repository, request.number); if (seen) await this.desk.settle(seen); void this.letters(); return seen } catch (error) { console.error(`${request.id}: ${(error as Error).message}`); return undefined }
   }
 
   listen(): Promise<ReturnType<typeof createServer>> {
@@ -207,7 +222,7 @@ if (import.meta.main) {
   const check = proofChecker({ trust: new URL('trusted_root.json', here).pathname, gh: '/opt/gh/bin/gh' })
   const approval = new Approval(settings, {
     github, seed: readFileSync(`${settings.secrets}/stand-in.seed`, 'utf8').trim(), pave: openPave(settings.api, signCall(keys)),
-    production: () => production({ github, store, key: openBao(settings.keyService, 'permit', keys.token), check, organisation: settings.organisation, app: settings.app }),
+    production: () => production({ github, store, key: openBao(settings.keyService, 'permit', keys.token), check, organisation: settings.organisation, app: settings.app, ...(settings.lookTool ? { lookTool: settings.lookTool } : {}) }),
   })
   await approval.listen()
   console.log(`pave-approval listens on ${settings.listen}`)

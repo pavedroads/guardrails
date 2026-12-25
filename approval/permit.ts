@@ -35,6 +35,13 @@ export async function permitLook(store: Registry, key: Key, tool: string, look: 
   return sign(store, key, "look", tool, { ...rest, image: tool, timestamp: now.toISOString(), end: new Date(now.getTime() + minutes * 60_000).toISOString() }, now);
 }
 
+/** A production secret may be opened once, within ten minutes. There is no image to lie beside, so the permit goes to Pave with the answer. */
+export async function permitSecret(key: Key, about: { app: string; environment: string; secret: string; sealed: string; record: string; approvedBy: string }, now = new Date()): Promise<object> {
+  if (!NAME.test(about.app) || !NAME.test(about.environment) || !about.secret || !isDigest(about.sealed) || !about.record || !about.approvedBy) throw new Error("a permit for a secret needs app, environment, secret, the digest of the sealed value, record and who said yes");
+  const predicate = { ...about, timestamp: now.toISOString(), end: new Date(now.getTime() + 10 * 60_000).toISOString() };
+  return JSON.parse((await makeBundle({ name: `ghcr.io/${ORGANISATION}/${about.app}`, digest: about.sealed, type: PERMIT, predicate }, key.sign, await key.publicKey())).toString());
+}
+
 async function sign(store: Registry, key: Key, name: string, digest: string, predicate: object, now: Date): Promise<string> {
   const repo = `${ORGANISATION}/${name}`;
   await store.document(repo, digest);                  // not there: the store has to be filled first, and nothing is signed

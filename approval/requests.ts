@@ -6,6 +6,7 @@ import type { GitHub } from './github.ts'
 import { ownerOf, wrote } from './judge.ts'
 import { type Fact, type Sheet, makeSheet, plain, valuesOf } from './sheet.ts'
 import { type Change, type File, checkOf } from './table.ts'
+import type { Ask } from './asks.ts'
 
 export const PAVE = 'pavedroads-pave[bot]'
 export type Lists = { versions: Record<string, string[]>, blocked: string[], people: number, touches: number }
@@ -14,7 +15,7 @@ export type Cell = { app: string, environment: string, path: string, version: st
 export type Request = {
   id: string, repository: string, number: number, head: string, start: string, url: string, opener: string
   theirs: { title: string, text: string }
-  change: Change, cell?: Cell, record?: string, sheet: Sheet
+  change: Change, cell?: Cell, record?: string, ask?: Ask, sheet: Sheet
 }
 type Around = { github: GitHub, organisation: string, company: Company, lists: Lists, asker?: (record: string) => string | undefined, try?: true }
 

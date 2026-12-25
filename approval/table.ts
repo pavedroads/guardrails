@@ -17,6 +17,7 @@ export type Change = {
   problems?: string[]          // what holds it up whatever anybody says: a red check, a proof that is missing
   without?: string[]           // production: what is missing that somebody from Security can stand in for
   goesBack?: string            // production: the older healthy version that this brings back
+  asks?: string[]              // an ask that is no pull request: who has to agree, in the words of judge.ts
   practice?: boolean           // a name with practice-, and nothing in it that such a name may not do
   copied?: boolean             // the one file is the copy of dependabot.yml that org has for this repository
 }

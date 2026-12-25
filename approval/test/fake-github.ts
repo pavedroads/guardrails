@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 
 type Tree = Record<string, string>
 type Commit = { sha: string, tree: Tree, parent?: string, date: string }
-export type Repo = { commits: Map<string, Commit>, branches: Record<string, string>, activity: any[], pulls: any[], runs: any[], checks: any[], issues: any[], private?: boolean }
+export type Repo = { commits: Map<string, Commit>, branches: Record<string, string>, activity: any[], pulls: any[], runs: any[], checks: any[], issues: any[], proofs: Record<string, any[]>, private?: boolean }
 const sha = (text: string): string => createHash('sha1').update(text).digest('hex')
 
 export class FakeGitHub {
@@ -24,7 +24,7 @@ export class FakeGitHub {
   repo(name: string, tree: Tree = {}): Repo {
     const had = this.repos.get(name)
     if (had) return had
-    const repo: Repo = { commits: new Map(), branches: {}, activity: [], pulls: [], runs: [], checks: [], issues: [] }
+    const repo: Repo = { commits: new Map(), branches: {}, activity: [], pulls: [], runs: [], checks: [], issues: [], proofs: {} }
     this.repos.set(name, repo)
     this.push(name, 'main', 'the-beginning', tree)
     return repo
@@ -72,7 +72,7 @@ export class FakeGitHub {
     const page = <T>(all: T[]): T[] => all.slice((Number(query.get('page') ?? 1) - 1) * Number(query.get('per_page') ?? 30)).slice(0, Number(query.get('per_page') ?? 30))
     const find = (ref: string): Commit | undefined => repo.commits.get(repo.branches[ref] ?? ref)
     const line = (ref: string): Commit[] => { const out: Commit[] = []; for (let c = find(ref); c; c = c.parent ? repo.commits.get(c.parent) : undefined) out.push(c); return out }
-    const show = (c: Commit): any => ({ sha: c.sha, commit: { committer: { date: c.date }, verification: { verified: true } }, author: null })
+    const show = (c: Commit): any => ({ sha: c.sha, commit: { message: `Change ${c.sha.slice(0, 4)}`, committer: { date: c.date }, verification: { verified: true } }, author: { login: repo.activity.find(x => x.after === c.sha)?.actor.login } })
     let m: RegExpExecArray | null
     if (rest === 'pulls') return send(200, page(repo.pulls.filter(p => p.state === (query.get('state') ?? 'open'))))
     if ((m = /^pulls\/(\d+)$/.exec(rest))) return repo.pulls[Number(m[1]) - 1] ? send(200, repo.pulls[Number(m[1]) - 1]) : send(404, {})
@@ -90,6 +90,7 @@ export class FakeGitHub {
     if ((m = /^git\/trees\/(.+)$/.exec(rest))) return send(200, { truncated: false, tree: Object.keys(find(m[1]!)!.tree).map(path => ({ path, type: 'blob' })) })
     if (rest === 'activity') return send(200, page(repo.activity.filter(x => x.ref === query.get('ref'))))
     if (rest === 'actions/runs') { const all = repo.runs.filter(r => r.head_sha === query.get('head_sha')); return send(200, { workflow_runs: page(all) }) }
+    if ((m = /^attestations\/(sha256:[0-9a-f]{64})$/.exec(rest))) return repo.proofs[m[1]!] ? send(200, { attestations: repo.proofs[m[1]!]!.map(bundle => ({ bundle })) }) : send(404, {})
     if (rest === 'commits') return send(200, page(line(query.get('sha') ?? 'main').filter((c, i, all) => !query.get('path') || c.tree[query.get('path')!] !== all[i + 1]?.tree[query.get('path')!]).map(show)))
     if ((m = /^commits\/([^/]+)\/pulls$/.exec(rest))) return send(200, repo.pulls.filter(p => p.merge_commit_sha === m![1]))
     if ((m = /^commits\/([^/]+)\/check-runs$/.exec(rest))) return send(200, { check_runs: repo.checks.filter(c => c.head_sha === find(m![1]!)?.sha && c.name === query.get('check_name')).slice(-1) })

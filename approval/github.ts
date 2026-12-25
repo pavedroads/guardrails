@@ -59,7 +59,7 @@ export class GitHub {
     const answer = await this.#ask('GET', address, `Bearer ${token}`, undefined, { ...(options.accept ? { accept: options.accept } : {}), ...(known ? { 'if-none-match': known.mark } : {}) })
     if (answer.status === 304 && known) return { ...known.answer, same: true }
     const text = await answer.text()
-    if (!answer.ok && !(options.missing && answer.status === 404)) throw new Said(`GitHub answers ${answer.status} to ${address}: ${text.slice(0, 200)}`, answer.status)
+    if (!answer.ok && !(options.missing && [404, 422].includes(answer.status))) throw new Said(`GitHub answers ${answer.status} to ${address}: ${text.slice(0, 200)}`, answer.status)
     const out: Answer = { status: answer.status, text, json: options.accept?.includes('raw') || !text ? undefined : JSON.parse(text), same: false }
     const mark = answer.headers.get('etag')
     if (mark && answer.ok) {
@@ -100,7 +100,7 @@ export class GitHub {
   /** The text of a file at one commit. Undefined: there is none. */
   async file(repository: string, path: string, ref: string): Promise<string | undefined> {
     const { status, text } = await this.get(repository, `contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${ref}`, { accept: 'application/vnd.github.raw+json', missing: true })
-    return status === 404 ? undefined : text
+    return status !== 200 ? undefined : text
   }
 }
 

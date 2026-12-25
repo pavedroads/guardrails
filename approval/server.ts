@@ -9,7 +9,11 @@ import { Keep } from './keep.ts'
 import { openKeys, signAsApp, signCall } from './keys.ts'
 import { homePage, keysPage, requestPage, wordPage } from './page.ts'
 import { Passkeys, Refused } from './passkeys.ts'
+import { production } from './production.ts'
+import { proofChecker } from './proofs.ts'
+import { Registry } from './registry.ts'
 import { StandInKey } from './stand-in-key.ts'
+import { openBao } from './statement.ts'
 import { plain } from './sheet.ts'
 import { pageHeaders, Visitors } from './visitors.ts'
 import { Around } from './world.ts'
@@ -199,7 +203,12 @@ if (import.meta.main) {
   const settings = JSON.parse(readFileSync(process.argv[2] ?? '/etc/pave-approval/settings.json', 'utf8')) as Settings
   const keys = openKeys(settings.keyService, `${settings.secrets}/pave-approval.password`)
   const github = new GitHub({ organisation: settings.organisation, jwt: appJwt(settings.app, signAsApp(keys)), ...(settings.github ? { address: settings.github } : {}) })
-  const approval = new Approval(settings, { github, seed: readFileSync(`${settings.secrets}/stand-in.seed`, 'utf8').trim(), pave: openPave(settings.api, signCall(keys)) })
+  const store = new Registry(settings.store, { user: 'approval', password: readFileSync(`${settings.secrets}/store.password`, 'utf8').trim() })
+  const check = proofChecker({ trust: new URL('trusted_root.json', here).pathname, gh: '/opt/gh/bin/gh' })
+  const approval = new Approval(settings, {
+    github, seed: readFileSync(`${settings.secrets}/stand-in.seed`, 'utf8').trim(), pave: openPave(settings.api, signCall(keys)),
+    production: () => production({ github, store, key: openBao(settings.keyService, 'permit', keys.token), check, organisation: settings.organisation, app: settings.app }),
+  })
   await approval.listen()
   console.log(`pave-approval listens on ${settings.listen}`)
   for (let n = 0; ; n++) {

@@ -6,12 +6,13 @@ import { production } from '../production.ts'
 import { BUILD_RECORD, type Checker, NoProof, PARTS_LIST, workflow } from '../proofs.ts'
 import { attach } from '../statement.ts'
 import { ADDRESS, begin, played, withKeys } from './begin.ts'
+import { BUILD } from './fake-github.ts'
 import { fakeRegistry } from './fake-registry.ts'
 import { workFiles } from './people.ts'
 
 const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
 const key = { sign: async (bytes: Buffer) => ecdsa('sha256', bytes, privateKey), publicKey: async () => publicKey.export({ type: 'spki', format: 'pem' }) as string }
-const TOOL = workflow('workflows', 'tool.yml', 'v1.0.0'), FILE = `sha256:${'6b0c5f1f'.padEnd(64, '0')}`
+const TOOL = workflow('platform-workflows', 'tool.yml', BUILD), FILE = `sha256:${'6b0c5f1f'.padEnd(64, '0')}`
 // Plays `gh attestation verify`: a statement here says itself who signed it.
 const check: Checker = async (image, bundles, wanted) => {
   const good = (bundles as any[]).find(b => b.type === wanted.type && wanted.signers.includes(b.signer) && b.repository === wanted.repository && wanted.branch === 'main' && b.image === image.digest)
@@ -21,7 +22,7 @@ const check: Checker = async (image, bundles, wanted) => {
 
 /** Mateo asks for v1.0.1 of a tool. v1.0.0 is out, and two changes came after it. */
 async function asked(t: any, org: Record<string, string>, more: { app?: string, read?: number, only?: true, change?: (ask: any, branch: () => string) => any, images?: Record<string, { signer?: string, commit?: string, noParts?: true, away?: true }>, blocked?: string } = {}) {
-  const app = more.app ?? 'workflows', store = await fakeRegistry(true), answers: any[] = [], list: any[] = []
+  const app = more.app ?? 'platform-workflows', store = await fakeRegistry(true), answers: any[] = [], list: any[] = []
   t.after(() => store.close())
   const fake: Pave = {
     async call(method, path, body) {
@@ -50,7 +51,7 @@ async function asked(t: any, org: Record<string, string>, more: { app?: string, 
   }
   const ask = { record: 'R-1130', kind: 'version', app, team: 'platform', person: 'mateo-ruiz', text: `Mateo Ruiz asks to bring out ${app} v1.0.1`, version: 'v1.0.1', since: 'v1.0.0', commit, changes: ['Give Maven the patience that its store asks for (#11; written by elin-berg)'], images, files: images.length ? [] : [{ name: `${app}.tgz`, digest: FILE }], uses: ['Apps and tools may build with v1.0.1 once Security adds it to the list'] }
   list.push(more.change?.(ask, () => s.github.push(app, 'mine', 'elin-berg', { 'README.md': 'mine\n' })) ?? ask)
-  if (more.blocked) { const { digest } = images.find(one => one.name === more.blocked)!; s.github.push('guardrails', 'main', 'an-owner', { 'blocked.yaml': `- "${digest}"\n` }); s.approval.around.forget() }
+  if (more.blocked) { const { digest } = images.find(one => one.name === more.blocked)!; s.github.push('security-guardrails', 'main', 'an-owner', { 'blocked.yaml': `- "${digest}"\n` }); s.approval.around.forget() }
   await s.approval.round()
   const seen = () => s.approval.desk.open.get('R-1130')
   return { ...s, answers, list, commit, repo, seen, title: () => seen()?.title, looks: () => seen()!.proofs.map(p => `${p.holds ? 'waits' : p.missing ? 'missing' : 'fine'}: ${p.says}`) }
@@ -64,7 +65,7 @@ describe('A new version of one of our own tools', () => {
     await s.approval.round()
     assert.equal(s.title(), 'Mateo asked for it. Elin can say yes.')
     const elin = await s.visitor('elin-berg'), page = await text(elin)
-    for (const line of ['Bring out workflows v1.0.1', 'Tool workflows, team platform', 'Who asks Mateo Ruiz', 'Version v1.0.1, after v1.0.0', 'What will use it Apps and tools may build with v1.0.1 once Security adds it to the list', 'What changes Give Maven the patience that its store asks for (#11; written by elin-berg)', `Commit ${s.commit}`, `File workflows.tgz, ${FILE}`, `${s.commit.slice(0, 7)} stands on main`, '2 since v1.0.0, each let in here', 'Only Pave has compared the file workflows.tgz with its signature'])
+    for (const line of ['Bring out platform-workflows v1.0.1', 'Tool platform-workflows, team platform', 'Who asks Mateo Ruiz', 'Version v1.0.1, after v1.0.0', 'What will use it Apps and tools may build with v1.0.1 once Security adds it to the list', 'What changes Give Maven the patience that its store asks for (#11; written by elin-berg)', `Commit ${s.commit}`, `File platform-workflows.tgz, ${FILE}`, `${s.commit.slice(0, 7)} stands on main`, '2 since v1.0.0, each let in here', 'Only Pave has compared the file platform-workflows.tgz with its signature'])
       assert.ok(page.includes(line), `${line}\n${page}`)
     for (const [who, why] of [['daniel-cho', /^Error: No\./], ['mateo-ruiz', /^Error: No\. You asked for it\. Elin can say yes\./]] as const) await assert.rejects(async () => (await s.visitor(who)).yes('R-1130', s.key(who)), why, who)
     assert.deepEqual(s.answers, [])
@@ -89,7 +90,7 @@ describe('A new version of one of our own tools', () => {
     const s = await asked(t, workFiles(), { read: 1 })
     await withKeys(s, 'elin-berg', 'tom-okafor')
     await s.approval.desk.asks([{ ...s.list[0], uses: ['asked anew'] }])
-    assert.match(s.looks().join('\n'), new RegExp(`waits: Nobody else has read 1 of the 2 changes in it\\. The first one can still be read at ${ADDRESS}/requests/workflows/${s.commit}`))
+    assert.match(s.looks().join('\n'), new RegExp(`waits: Nobody else has read 1 of the 2 changes in it\\. The first one can still be read at ${ADDRESS}/requests/platform-workflows/${s.commit}`))
     await (await s.visitor('elin-berg')).yes('R-1130', s.key('elin-berg')).catch(() => {})
     assert.deepEqual([s.answers, s.seen()?.state], [[], 'waits'])
 
@@ -99,7 +100,7 @@ describe('A new version of one of our own tools', () => {
   })
 
   test('each image is looked at here too: our own build, this commit, its parts list, and not blocked', async t => {
-    const s = await asked(t, played(), { app: 'clusters', images: { letterbox: {}, 'not-ours': { signer: workflow('workflows', 'app.yml', 'v1.0.0') }, older: { commit: 'a'.repeat(40) }, 'without-parts': { noParts: true }, blocked: {}, away: { away: true } }, blocked: 'blocked' })
+    const s = await asked(t, played(), { app: 'platform-clusters', images: { letterbox: {}, 'not-ours': { signer: workflow('platform-workflows', 'app.yml', BUILD) }, older: { commit: 'a'.repeat(40) }, 'without-parts': { noParts: true }, blocked: {}, away: { away: true } }, blocked: 'blocked' })
     const short = s.commit.slice(0, 7)
     assert.deepEqual(s.looks().filter(line => /image|built/.test(line)), [
       `fine: letterbox was built from ${short} on main, by our own shared build`, 'waits: The image not-ours does not count. There is no build record that counts for this image', `waits: The image older does not count. It was built from another commit than ${short}`,
@@ -111,7 +112,7 @@ describe('A new version of one of our own tools', () => {
   const WRONG: [string, (ask: any, branch: () => string) => any, RegExp][] = [
     ['a commit that is not on main', (ask, branch) => ({ ...ask, commit: branch() }), /is not on main/],
     ['a version that is not newer', ask => ({ ...ask, version: 'v1.0.0' }), /v1\.0\.0 is not newer than v1\.0\.0/],
-    ['no digest', ask => ({ ...ask, files: [{ name: 'workflows.tgz', digest: 'the newest' }] }), /does not say exactly what comes out/],
+    ['no digest', ask => ({ ...ask, files: [{ name: 'platform-workflows.tgz', digest: 'the newest' }] }), /does not say exactly what comes out/],
     ['nothing at all', ask => ({ ...ask, files: [] }), /does not say exactly what comes out/],
     ['an app', ask => ({ ...ask, app: 'refunds' }), /refunds is none of our tools/],
   ]

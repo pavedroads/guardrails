@@ -14,11 +14,11 @@ const file = (openTo: Record<string, string> = WAYS, more: Record<string, string
 /** Pave opens a request with this file, and somebody from Security reads its page. `words`: the sentences. `exact`: the lines that name the file. */
 async function reads(t: any, before: string | undefined, after: string | undefined, name = 'card-processor') {
   const s = await begin(t, workFiles()), path = `partners/${name}.yaml`
-  if (before) s.github.push('guardrails', 'main', PAVE, { [path]: before })
-  const head = s.github.push('guardrails', 'pave/P-102', PAVE, { [path]: after })
-  s.github.green('guardrails', head, 'tool'); s.github.pull('guardrails', 'pave/P-102', PAVE, { body: 'Run record: P-102' })
+  if (before) s.github.push('security-guardrails', 'main', PAVE, { [path]: before })
+  const head = s.github.push('security-guardrails', 'pave/P-102', PAVE, { [path]: after })
+  s.github.green('security-guardrails', head, 'tool'); s.github.pull('security-guardrails', 'pave/P-102', PAVE, { body: 'Run record: P-102' })
   await s.approval.round()
-  const { text } = await (await s.visitor('daniel-cho')).ask('GET', '/requests/guardrails/1'), { sheet } = s.approval.desk.open.get('guardrails/1')!.request
+  const { text } = await (await s.visitor('daniel-cho')).ask('GET', '/requests/security-guardrails/1'), { sheet } = s.approval.desk.open.get('security-guardrails/1')!.request
   const words = (html: string): string => html.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))), partner = /<dt>Partner<\/dt><dd>(.*?)<\/dd>/.exec(text)![1]!
   const all = [.../<ul class="changes">(.*?)<\/ul>/s.exec(text)![1]!.matchAll(/<li>(.*?)<\/li>/g)].map(m => words(m[1]!))
   assert.deepEqual(all, sheet.changes, 'what stands on the page is what the key signs')

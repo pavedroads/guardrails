@@ -1,4 +1,4 @@
-// A repository gets another name: `refunds` becomes `app-api-refunds`, and the app keeps its one name. First its line in org changes, and about a minute later GitHub has the new name too.
+// A repository gets another name: `refunds` becomes `product-api-refunds`, and the app keeps its one name. First its line in org changes, and about a minute later GitHub has the new name too.
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -14,7 +14,7 @@ import { ADDRESS, begin, played } from './begin.ts'
 import { FakeGitHub } from './fake-github.ts'
 import { REPOSITORIES, files } from './people.ts'
 
-const NEW = 'app-api-refunds', LINES = REPOSITORIES.replace('refunds: checkout', `${NEW}: {team: checkout, was: refunds}`)
+const NEW = 'product-api-refunds', LINES = REPOSITORIES.replace('refunds: checkout', `${NEW}: {team: checkout, was: refunds}`)
 type S = Awaited<ReturnType<typeof begin>>
 const inOrg = (s: S, lines = LINES): void => { s.github.push('org', 'main', 'an-owner', { 'repositories.yaml': lines }); s.approval.around.forget() }
 /** Time goes on: what we have asked GitHub a minute ago is asked again. */
@@ -108,6 +108,22 @@ describe('An app keeps its yeses when its repository gets another name', () => {
     assert.equal(check(s, one.head), 'failure: Yuki said no: Not on a Friday')
     await assert.rejects(yes(s, 'sofia-marques', `${NEW}/1`), /Yuki said no/)
   })
+  test('a second new name, and then org says no older one any more: every yes counts on, and each address leads on', async t => {
+    const s = await begin(t, played()), MIDDLE = 'app-api-refunds', sofia = await s.visitor('sofia-marques'), line = (text: string): string => REPOSITORIES.replace('refunds: checkout', text)
+    s.change('an-owner', 'one'); await s.approval.round(); await yes(s, 'sofia-marques', 'refunds/1')
+    inOrg(s, line(`${MIDDLE}: {team: checkout, was: refunds}`)); s.github.rename('refunds', MIDDLE); later(t, 61); await s.approval.round()
+    const two = s.change('an-owner', 'two', { 'src/server.ts': 'three\n' }, MIDDLE); s.change('an-owner', 'three', { 'src/server.ts': 'four\n' }, MIDDLE); await s.approval.round()
+    await yes(s, 'sofia-marques', `${MIDDLE}/2`); const open = await sofia.page(`${MIDDLE}/3`), heads = [1, 2].map(number => s.github.repos.get(MIDDLE)!.pulls[number - 1].head.sha), says = (): string[] => heads.map(head => s.github.check(s.github.repos.has(NEW) ? NEW : MIDDLE, head).output.title)
+    assert.equal(two.head, heads[1])
+    const before = says()
+    inOrg(s, line(`${NEW}: {team: checkout, was: ${MIDDLE}}`)); await s.approval.round(); assert.deepEqual(says(), before, 'org says it, and GitHub does not have it yet')
+    s.github.rename(MIDDLE, NEW); later(t, 61); await s.approval.round(); await s.approval.round(true); assert.deepEqual(says(), before)
+    inOrg(s, line(`${NEW}: checkout`)); later(t, 61); await s.approval.round(); await s.approval.round(true); assert.deepEqual(says(), before, 'and without the older name in org')
+    for (const name of ['refunds', MIDDLE]) assert.equal((await sofia.page(`${name}/2`)).id, `${NEW}/2`, name)
+    const asked = JSON.parse((await sofia.ask('POST', `/requests/${open.id}/ask`, { digest: open.digest })).text)
+    assert.equal((await sofia.ask('POST', `/requests/${open.id}/yes`, s.key('sofia-marques').answer(asked))).status, 200, 'a page from before that is still open')
+    assert.deepEqual([...new Set(rows(s, 'answers').map(a => a.request))], ['refunds/1', 'refunds/2', 'refunds/3'])
+  })
   test('what was let in and what somebody read afterwards count on, also when GitHub shows our check no more', async t => {
     const s = await begin(t, played()), { keep } = s.approval, came = (name: string, commit: string) => cameThrough(s.approval.github, keep, 6385411, name, commit)
     s.change('an-owner', 'one'); await s.approval.round(); await yes(s, 'sofia-marques', 'refunds/1')
@@ -136,7 +152,7 @@ describe('Old addresses lead on', () => {
     assert.deepEqual(await to('/requests/refunds/1'), [200, undefined], 'before, it is an address like any other')
     inOrg(s); s.github.rename('refunds', NEW); later(t, 61); await s.approval.round()
     for (const rest of ['1', '999', commit]) assert.deepEqual(await to(`/requests/refunds/${rest}`), [303, `/requests/${NEW}/${rest}`])
-    assert.deepEqual([(await to(`/requests/${NEW}/1`))[0], (await to(`/requests/${NEW}/999`))[0], (await to('/requests/deployments/999'))[0]], [200, 404, 404])
+    assert.deepEqual([(await to(`/requests/${NEW}/1`))[0], (await to(`/requests/${NEW}/999`))[0], (await to('/requests/platform-deployments/999'))[0]], [200, 404, 404])
     // Nothing that is no address of a request leads anywhere.
     for (const path of ['/requests/refunds', '/requests/refunds/1/yes', '/requests/refunds/1%0d%0aset-cookie:x', '/requests//evil.example/1', '/requests/loyalty/1']) assert.notEqual((await to(path))[0], 303, path)
     const start = await s.visitor('sofia-marques'); assert.match((await start.page('refunds/1')).text, new RegExp(`Read a change in ${NEW}`))
@@ -186,12 +202,12 @@ describe('In the minute in between, when org and GitHub do not say the same name
     assert.deepEqual([status, /<h1>(.*?)<\/h1>\n<p>(.*?)<\/p>/.exec(text)!.slice(1)], [404, ['Not here yet', `We can&#39;t find the repository ${NEW} right now. That happens for about a minute while it gets another name. This page looks again by itself.`]])
     assert.equal((await sofia.ask('GET', /content="5;url=([^"]+)"/.exec(text)![1]!)).status, 200)
     // Nobody waits for something that will never come.
-    for (const path of [`/requests/${NEW}/999`, '/requests/loyalty/1', '/requests/app-api-loyalty/1']) assert.match((await sofia.ask('GET', path)).text, /No open request has this name/, path)
+    for (const path of [`/requests/${NEW}/999`, '/requests/loyalty/1', '/requests/product-api-loyalty/1']) assert.match((await sofia.ask('GET', path)).text, /No open request has this name/, path)
   })
   test('the new name came into org past us: the page says that Security has to look first', async t => {
     const s = await begin(t, played()); s.change('an-owner', 'one'); s.approval.keep.setFact('first key', 'today'); await s.approval.round()
     const commit = s.github.push('org', 'main', 'an-owner', { 'repositories.yaml': LINES }); s.github.rename('refunds', NEW); later(t, 61); await s.approval.round()
-    const sofia = await s.visitor('sofia-marques'), says = /<p>We can&#39;t find the repository (refunds|app-api-refunds) right now\. A change in org came past us, and Security has to look at it first\. This page looks again by itself\.<\/p>/
+    const sofia = await s.visitor('sofia-marques'), says = /<p>We can&#39;t find the repository (refunds|product-api-refunds) right now\. A change in org came past us, and Security has to look at it first\. This page looks again by itself\.<\/p>/
     for (const name of ['refunds', NEW]) assert.match((await sofia.ask('GET', `/requests/${name}/1`)).text, says, name)
     s.approval.keep.setFact(`agreed org ${commit}`, 'an-owner read it'); s.approval.around.forget(); await s.approval.round()
     assert.equal((await sofia.page('refunds/1')).id, `${NEW}/1`)
@@ -221,8 +237,8 @@ describe('In the minute in between, when org and GitHub do not say the same name
     assert.equal(await mine.file(NEW, 'app.yaml', 'main'), 'one')
     assert.deepEqual(github.asked.map(a => a.replace(/\?.*/, '')), ['POST /app/installations/7/access_tokens', `GET /repos/pavedroads/${NEW}/contents/app.yaml`])
     // Neither name is there: it says so, and the first name counts for what it says.
-    github.repos.delete(NEW); github.moved.clear(); mine.names = () => ['app-api-gone', 'gone']
-    for (const say of [/no token for app-api-gone: 422/, /no gone for us right now/]) await assert.rejects(mine.file('gone', 'app.yaml', 'main'), (error: Said) => error instanceof Said && error.status === 422 && say.test(error.message))
+    github.repos.delete(NEW); github.moved.clear(); mine.names = () => ['product-api-gone', 'gone']
+    for (const say of [/no token for product-api-gone: 422/, /no gone for us right now/]) await assert.rejects(mine.file('gone', 'app.yaml', 'main'), (error: Said) => error instanceof Said && error.status === 422 && say.test(error.message))
   })
 })
 
@@ -231,16 +247,17 @@ describe('A repository that only has the name of an app is none of ours', () => 
   test('what GitHub lists, and what we make of it', () => {
     assert.deepEqual(asWeCallThem(lists, ['org', 'refunds', 'payments', 'team-checkout']), ['org', NEW, 'payments', 'team-checkout'], 'before GitHub has the new name')
     assert.deepEqual(asWeCallThem(lists, ['org', NEW, 'payments']), ['org', NEW, 'payments'])
-    assert.deepEqual(asWeCallThem(lists, [NEW, 'refunds', 'app-web-refunds', 'app-api-payments', 'loyalty']), [NEW, 'loyalty'], 'the old name taken once more, another type, and a name that org does not say')
-    assert.deepEqual(asWeCallThem(lists, ['app-web-loyalty', 'org', 'loyalty', 'fees']), ['org', 'fees'], 'two strange ones that would stand in our memory under one name')
-    for (const name of ['refunds', NEW]) assert.deepEqual([onGitHub(lists, name), appNamed(lists, name)!.app], [[NEW, 'refunds'], 'refunds'])
-    assert.deepEqual([onGitHub(lists, 'app-web-refunds'), appNamed(lists, 'app-web-refunds'), onGitHub(lists, 'org'), onGitHub(lists, 'payments')], [['app-web-refunds'], undefined, ['org'], ['payments']])
+    assert.deepEqual(asWeCallThem(lists, [NEW, 'refunds', 'product-web-refunds', 'product-api-payments', 'loyalty']), [NEW, 'loyalty'], 'the old name taken once more, another type, and a name that org does not say')
+    assert.deepEqual(asWeCallThem(lists, ['product-web-loyalty', 'org', 'loyalty', 'fees']), ['org', 'fees'], 'two strange ones that would stand in our memory under one name')
+    assert.deepEqual([asWeCallThem(lists, ['app-api-refunds', 'org']), asWeCallThem(lists, ['refunds', 'app-api-refunds'])], [[NEW, 'org'], [NEW]], 'the name in the middle, and the newest one that is there counts')
+    for (const name of ['refunds', 'app-api-refunds', NEW]) assert.deepEqual([onGitHub(lists, name), appNamed(lists, name)!.app], [[NEW, 'app-api-refunds', 'refunds'], 'refunds'])
+    assert.deepEqual([onGitHub(lists, 'product-web-refunds'), appNamed(lists, 'product-web-refunds'), onGitHub(lists, 'org'), onGitHub(lists, 'payments')], [['product-web-refunds'], undefined, ['org'], ['payments']])
   })
   test('it gets no check of ours, and no yes that somebody gave to the real one', async t => {
     const s = await begin(t, played()), one = s.change('an-owner', 'one')
     await s.approval.round(); await yes(s, 'sofia-marques', 'refunds/1')
     inOrg(s); s.github.rename('refunds', NEW); later(t, 61); await s.approval.round()
-    for (const name of ['refunds', 'app-web-refunds']) {
+    for (const name of ['refunds', 'product-web-refunds']) {
       s.github.moved.clear(); s.github.repo(name)
       const evil = s.change('an-owner', 'one', { 'src/server.ts': 'evil\n' }, name)
       later(t, 61); await s.approval.round(); await s.approval.round(true)
@@ -254,11 +271,11 @@ describe('A repository that only has the name of an app is none of ours', () => 
 
 test('Two lines for one app: the last list without a mistake counts, and whoever takes one line out again gets through', async t => {
   // Two changes of org, each of them right alone, and merged in the same moment.
-  const s = await begin(t, played()), [one, two] = ['app-api-loyalty: merchants\n', 'app-web-loyalty: checkout\n'], work = s.change('an-owner')
+  const s = await begin(t, played()), [one, two] = ['product-api-loyalty: merchants\n', 'product-web-loyalty: checkout\n'], work = s.change('an-owner')
   inOrg(s, REPOSITORIES + one); await s.approval.round()
   inOrg(s, REPOSITORIES + one + two); await s.approval.round()
   const { company, unreadable } = await s.approval.around.now()
-  assert.deepEqual([unreadable, company.apps.get('loyalty')?.repository, company.apps.get('refunds')?.repository], [[{ repository: 'org', path: 'repositories.yaml' }], 'app-api-loyalty', 'refunds'])
+  assert.deepEqual([unreadable, company.apps.get('loyalty')?.repository, company.apps.get('refunds')?.repository], [[{ repository: 'org', path: 'repositories.yaml' }], 'product-api-loyalty', 'refunds'])
   await yes(s, 'sofia-marques', `refunds/${work.number}`); assert.equal(check(s, work.head), READ, 'everything else goes on')
   s.approval.keep.setFact('first key', 'today')
   const said = async (branch: string, lines: string): Promise<string> => {
@@ -266,12 +283,12 @@ test('Two lines for one app: the last list without a mistake counts, and whoever
     const c = s.github.check('org', head); return `${c.conclusion ?? c.status}: ${c.output.title}`
   }
   assert.equal(await said('mend', REPOSITORIES + one), 'in_progress: an-owner wrote it. an-owner can say yes.')
-  assert.match(await said('evil', `${REPOSITORIES}app-job-loyalty: merchants\n`), /^in_progress: app-job-loyalty has to say that it was app-api-loyalty before\./)
+  assert.match(await said('evil', `${REPOSITORIES}product-job-loyalty: merchants\n`), /^in_progress: product-job-loyalty has to say that it was product-api-loyalty before\./)
 })
 
 describe('What stands in the memory of this machine', () => {
   test('an app stands there under its one name, and everything else as it is', () => {
-    for (const [name, wanted] of [[NEW, 'refunds'], ['refunds', 'refunds'], [`${NEW}/12`, 'refunds/12'], [`app-web-merchant-app/${'a'.repeat(40)}`, `merchant-app/${'a'.repeat(40)}`], ['org/3', 'org/3'], ['deployments/12', 'deployments/12'], ['team-checkout/1', 'team-checkout/1'], ['R-1077', 'R-1077'], ['app-db-refunds/1', 'app-db-refunds/1']] as const) { assert.equal(kept(name), wanted); assert.equal(kept(kept(name)), wanted, 'twice is the same as once') }
+    for (const [name, wanted] of [[NEW, 'refunds'], ['refunds', 'refunds'], [`${NEW}/12`, 'refunds/12'], [`product-web-merchant-app/${'a'.repeat(40)}`, `merchant-app/${'a'.repeat(40)}`], ['org/3', 'org/3'], ['platform-deployments/12', 'platform-deployments/12'], ['team-checkout/1', 'team-checkout/1'], ['R-1077', 'R-1077'], ['app-db-refunds/1', 'app-db-refunds/1']] as const) { assert.equal(kept(name), wanted); assert.equal(kept(kept(name)), wanted, 'twice is the same as once') }
   })
   test('a file of the program before counts as it is, also when we begin again in the middle of it all', async t => {
     const folder = await mkdtemp(join(tmpdir(), 'names-')), file = join(folder, 'approval.db'); t.after(() => rm(folder, { recursive: true }))

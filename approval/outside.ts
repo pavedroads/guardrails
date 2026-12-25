@@ -80,7 +80,7 @@ export class Outside {
       try { all.push(...await look()) } catch (error) { bad = true; unseen.add(word); log(`one part of the look did not end, ${what}: ${(error as Error).message}`) }
       // A look that sees nothing is a trouble of its own, or nobody would miss it.
       const since = this.#since(`look ${what}`, bad)
-      if (since) all.push({ key: `look at ${what}`, word, says: `Nobody can see ${what} from outside. The journal of pave-outside on the approval machine says why.`, since, repository: 'guardrails', tier: 'standard' })
+      if (since) all.push({ key: `look at ${what}`, word, says: `Nobody can see ${what} from outside. The journal of pave-outside on the approval machine says why.`, since, repository: 'security-guardrails', tier: 'standard' })
     }
     for (const key of new Set(all.map(t => t.key))) try { await this.#open(all.filter(t => t.key === key), company) } catch (error) { log(`${key}: ${(error as Error).message}`) }
     try { await this.#over(all, unseen) } catch (error) { log(`${(error as Error).message}`) }
@@ -94,8 +94,8 @@ export class Outside {
     if (dry || (last && at.getTime() - Date.parse(last) < 10 * MINUTE)) return
     const about = { title: 'The last look from outside', body: `The approval machine looked at everything from outside at ${clock(at.toISOString())}. It writes this every ten minutes.\n\nIs it older than half an hour? Then nobody looks, and an alarm opens here: ${this.#o.look.site}/alarms/nobody-looks/\n\n${signOf(at)}` }
     let number = this.#note('sign') || (await lastSign(github))?.number
-    number ||= (await github.send('POST', 'guardrails', 'issues', { ...about, labels: [SIGN] }, RIGHTS)).number
-    await github.send('PATCH', 'guardrails', `issues/${number}`, { ...about, state: 'closed' }, RIGHTS)
+    number ||= (await github.send('POST', 'security-guardrails', 'issues', { ...about, labels: [SIGN] }, RIGHTS)).number
+    await github.send('PATCH', 'security-guardrails', `issues/${number}`, { ...about, state: 'closed' }, RIGHTS)
     this.#setNote('sign', String(number)); this.#setNote('signed at', at.toISOString())
   }
   /** What this look could not see: clusters whose figures are missing, and apps whose file can't be read. */
@@ -126,25 +126,25 @@ export class Outside {
   async #own(): Promise<Trouble[]> {
     const { look } = this.#o
     return this.#opens([
-      ['the portal', look.at('portal'), open, 'clusters', 'standard', part('platform', PART.portal)], ['the sign-in', `${look.at('login')}/realms/pavedroads/.well-known/openid-configuration`, open, 'clusters', 'critical', part('platform', PART.signIn)],
-      ['the page for a yes', `${look.mine}/health`, forAYes, 'guardrails', 'critical', 'the page for a yes'],
-      ['our store of images', `${look.store}/v2/`, s => s === 200 || s === 401, 'clusters', 'critical', 'our store of images'],
+      ['the portal', look.at('portal'), open, 'platform-clusters', 'standard', part('platform', PART.portal)], ['the sign-in', `${look.at('login')}/realms/pavedroads/.well-known/openid-configuration`, open, 'platform-clusters', 'critical', part('platform', PART.signIn)],
+      ['the page for a yes', `${look.mine}/health`, forAYes, 'security-guardrails', 'critical', 'the page for a yes'],
+      ['our store of images', `${look.store}/v2/`, s => s === 200 || s === 401, 'platform-clusters', 'critical', 'our store of images'],
       // The copies of every database lie there, those of the run records, and the files of the apps.
-      ['the store of files', `${look.at('files')}/healthz`, open, 'clusters', 'critical', 'the store of files'],
+      ['the store of files', `${look.at('files')}/healthz`, open, 'platform-clusters', 'critical', 'the store of files'],
     ])
   }
   async #apps(company?: Company): Promise<Trouble[]> {
-    const { look, github } = this.#o, pages: Page[] = [], out: Trouble[] = [], { json } = await github.get('deployments', 'git/trees/main?recursive=1')
+    const { look, github } = this.#o, pages: Page[] = [], out: Trouble[] = [], { json } = await github.get('platform-deployments', 'git/trees/main?recursive=1')
     for (const { path } of json.tree) {
-      const app = /^apps\/([a-z0-9-]+)\/production\.yaml$/.exec(path)?.[1], text = app && await github.file('deployments', path, 'main')
+      const app = /^apps\/([a-z0-9-]+)\/production\.yaml$/.exec(path)?.[1], text = app && await github.file('platform-deployments', path, 'main')
       if (!app) continue
       let cell: any
       // One file that can't be read hides one app, and no other.
       try { cell = parse(text || '{}') ?? {} } catch { this.#blind.add(app) }
       const since = this.#since(`file ${app}`, !cell)
-      if (since) out.push({ key: `the file of ${app}`, word: 'page-does-not-open', says: `The file of ${app} in production can't be read. So nobody sees from outside whether its page opens.`, since, repository: 'clusters', tier: 'standard' })
+      if (since) out.push({ key: `the file of ${app}`, word: 'page-does-not-open', says: `The file of ${app} in production can't be read. So nobody sees from outside whether its page opens.`, since, repository: 'platform-clusters', tier: 'standard' })
       const door = cell && !cell.paused && Object.entries<any>(cell.components ?? {}).find(([, c]) => /^(api|web)\b/.test(String(c.type)) && (Array.isArray(c.openTo) ? c.openTo : Object.keys(c.openTo ?? {})).includes('public'))?.[0]
-      if (door) pages.push([`${app} in production`, `${look.at(`${app}.production`)}/health`, open, company?.apps.get(app)?.repository ?? 'clusters', cell.tier === 'critical' ? 'critical' : 'standard', component('production', `${app}-${door}`), app])
+      if (door) pages.push([`${app} in production`, `${look.at(`${app}.production`)}/health`, open, company?.apps.get(app)?.repository ?? 'platform-clusters', cell.tier === 'critical' ? 'critical' : 'standard', component('production', `${app}-${door}`), app])
     }
     return [...out, ...await this.#opens(pages)]
   }
@@ -161,7 +161,7 @@ export class Outside {
   }
 
   async #alerts(company?: Company): Promise<Trouble[]> {
-    const { look } = this.#o, none = (which: string, why: string, since: string): Trouble => ({ key: `no-figures ${which}`, word: 'no-figures', says: `No figures arrive from ${which}: ${why}. Until they do, the other alarms there are blind.`, since, repository: 'clusters', tier: which === 'nonprod' ? 'standard' : 'critical' })
+    const { look } = this.#o, none = (which: string, why: string, since: string): Trouble => ({ key: `no-figures ${which}`, word: 'no-figures', says: `No figures arrive from ${which}: ${why}. Until they do, the other alarms there are blind.`, since, repository: 'platform-clusters', tier: which === 'nonprod' ? 'standard' : 'critical' })
     let all: any[]
     try {
       const answer = await fetch(`${look.at('metrics')}/api/v1/alerts`, { signal: AbortSignal.timeout(10_000) })
@@ -187,7 +187,7 @@ export class Outside {
         // What Security reads stays apart: the other issue tells everybody what is wrong.
         key: labels.to === 'security' ? `${labels.alarm} ${part(cluster, what)}` : app ? component(labels.environment ?? cluster, what) : part(cluster, what), word: labels.alarm, says: String(annotations?.says ?? `${what}: ${labels.alertname}`),
         since: Number.isNaN(Date.parse(activeAt)) ? this.#o.now().toISOString() : new Date(activeAt).toISOString(), cluster, ...(app ? { app: String(app) } : {}),
-        repository: company?.apps.get(app)?.repository ?? 'clusters', tier: ['critical', 'low'].includes(labels.tier) ? labels.tier : 'standard', ...(labels.to === 'security' ? { security: true as const } : {}),
+        repository: company?.apps.get(app)?.repository ?? 'platform-clusters', tier: ['critical', 'low'].includes(labels.tier) ? labels.tier : 'standard', ...(labels.to === 'security' ? { security: true as const } : {}),
       })
     }
     return out
@@ -197,7 +197,7 @@ export class Outside {
   async #heartbeat(): Promise<Trouble[]> {
     const silent = (says: string): Trouble[] => {
       const since = this.#since('heartbeat', true)
-      return since ? [{ key: part('platform', PART.pave), word: 'pave-is-silent', says, since, repository: 'clusters', tier: 'critical' }] : []
+      return since ? [{ key: part('platform', PART.pave), word: 'pave-is-silent', says, since, repository: 'platform-clusters', tier: 'critical' }] : []
     }
     let said: Record<string, string>
     try {
@@ -231,7 +231,7 @@ export class Outside {
     return out
   }
 
-  /** What the page for a yes has seen in `org` and `guardrails` that did not come through it. */
+  /** What the page for a yes has seen in `org` and `security-guardrails` that did not come through it. */
   async #past(): Promise<Trouble[]> {
     return (await this.#o.past?.() ?? []).map(({ repository, commit }) => ({ key: `commit-came-past-us ${repository} ${commit}`, word: 'commit-came-past-us', says: '', since: this.#o.now().toISOString(), repository, tier: 'critical' as const, security: true as const }))
   }
@@ -239,7 +239,7 @@ export class Outside {
   /** Whoever may look into an app in production now. This machine signed the permit, so Pave can hide none. */
   async #looks(company?: Company): Promise<Trouble[]> {
     return (await this.#o.looks?.() ?? []).filter(({ record, app }) => /^R-\d+$/.test(record) && /^[a-z0-9-]{1,63}$/.test(app)).map(({ record, app, since, until }) => ({
-      key: `look ${record}`, word: 'look-inside', says: `Somebody may look into ${app} in production until ${clock(until)}.`, since, repository: company?.apps.get(app)?.repository ?? 'clusters', tier: 'critical' as const, record,
+      key: `look ${record}`, word: 'look-inside', says: `Somebody may look into ${app} in production until ${clock(until)}.`, since, repository: company?.apps.get(app)?.repository ?? 'platform-clusters', tier: 'critical' as const, record,
     }))
   }
 
@@ -280,7 +280,7 @@ export class Outside {
   async #released(app?: string): Promise<string> {
     if (!app) return ''
     try {
-      const { json } = await this.#o.github.get('deployments', `commits?path=apps/${app}/production.yaml&per_page=30`), all = (json as any[]).map(({ commit }) => ({ at: clock(commit.committer.date), title: String(commit.message).split('\n')[0]!.replace(/ \(#\d+\)$/, '') }))
+      const { json } = await this.#o.github.get('platform-deployments', `commits?path=apps/${app}/production.yaml&per_page=30`), all = (json as any[]).map(({ commit }) => ({ at: clock(commit.committer.date), title: String(commit.message).split('\n')[0]!.replace(/ \(#\d+\)$/, '') }))
       const versions = all.map(({ at, title }) => ({ at, title, version: /^(?:Release|Go back to) \S+ (v\S+)/.exec(title)?.[1] })), last = versions[0], out = versions.find(one => one.version)
       return [last && last !== out ? `Last change: ${quiet(last.title)}, at ${last.at}.\n` : '', out ? `Last release: ${quiet(out.version!)}, at ${out.at}.\n` : ''].join('')
     } catch { return '' }
@@ -332,12 +332,12 @@ export const mark = (trouble: Trouble): string => `<!-- pave-outside ${trouble.s
 const SIGN = 'sign-of-life', signOf = (at: Date): string => `<!-- looked ${at.toISOString()} -->`
 /** The issue with the last sign, and its time. A stranger may write an issue here too, and it is none. */
 export async function lastSign(github: GitHub): Promise<{ number: number, at: string | undefined } | undefined> {
-  const issue = (await github.all('guardrails', `issues?state=all&labels=${SIGN}`, { rights: RIGHTS })).find(i => i.user?.login === US)
+  const issue = (await github.all('security-guardrails', `issues?state=all&labels=${SIGN}`, { rights: RIGHTS })).find(i => i.user?.login === US)
   return issue && { number: issue.number, at: /<!-- looked (\S+) -->/.exec(String(issue.body))?.[1] }
 }
 
 /** The runs that nobody starts by hand, and how often they are due. */
-export const TIMED: Timed[] = [{ repository: 'org', file: 'people.yml', hours: 1 }, { repository: 'org', file: 'settings.yml', hours: 1 }, { repository: 'porthos', file: 'look.yml', hours: 24 }, { repository: 'guardrails', file: 'nobody-looks.yml', hours: 1 }]
+export const TIMED: Timed[] = [{ repository: 'org', file: 'people.yml', hours: 1 }, { repository: 'org', file: 'settings.yml', hours: 1 }, { repository: 'security-porthos', file: 'look.yml', hours: 24 }, { repository: 'security-guardrails', file: 'nobody-looks.yml', hours: 1 }]
 
 if (import.meta.main) {
   const settings = JSON.parse(readFileSync(`${process.env.CREDENTIALS_DIRECTORY}/settings.json`, 'utf8')), domain = new URL(settings.address).host.replace(/^approve\./, ''), dry = process.argv[2] === 'dry'

@@ -5,7 +5,7 @@ import type { Keep } from './keep.ts'
 import { clock } from './page.ts'
 import type { Passkeys } from './passkeys.ts'
 
-const ISSUES: Rights = { issues: 'write' }, REPOSITORY = 'guardrails', FACT = 'new key '
+const ISSUES: Rights = { issues: 'write' }, REPOSITORY = 'security-guardrails', FACT = 'new key '
 type Options = { keep: Keep, passkeys: Passkeys, github: GitHub, address: string, site?: string, log?: (line: string) => void }
 
 export class NewKeys {

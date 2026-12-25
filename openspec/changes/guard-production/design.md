@@ -2,7 +2,7 @@
 
 ## Context
 
-Security owns this repository, and the code of `pave-approval` in it. That runs on a machine of its own, with a key service beside it (`clusters/approval-machine`).
+Security owns this repository, and the code of `pave-approval` in it. That runs on a machine of its own, with a key service beside it (`platform-clusters/approval-machine`).
 
 ## Goals / Non-Goals
 
@@ -18,7 +18,7 @@ Security owns this repository, and the code of `pave-approval` in it. That runs 
 
 **GitHub takes the check only from our App,** because a workflow can fake one by its name (tried). Neutral lets a change in without calling it a success (tried).
 
-**An issue proves nothing,** because anybody may open one in a public repository, Apps too (tried). Our programs believe only an App of ours. This one opens every alarm (`clusters/alarms`), and reads a no in `porthos-results` itself.
+**An issue proves nothing,** because anybody may open one in a public repository, Apps too (tried). Our programs believe only an App of ours. This one opens every alarm (`platform-clusters/alarms`), and reads a no in `security-porthos-results` itself.
 
 **Who agrees to anything else is one table,** and each row has a test.
 
@@ -36,12 +36,12 @@ Security owns this repository, and the code of `pave-approval` in it. That runs 
 | package for the clusters | an approver of Platform or Security; while Pave is down two, one from Security |
 | package that only blocks an image or closes a partner | one from Security |
 | a guest; no "ready", or no 30 minutes in staging | two named people, one from Security |
-| a file in `deployments` while Pave is down | both owners |
+| a file in `platform-deployments` while Pave is down | both owners |
 | a new `pave-approval` | one from Security and one from Platform, at its console |
 
-Only these pass without a yes from anybody else, and only when Pave opened them: development and staging, yourself as away, a new app inside the budget (its line in `org` holds the team and nothing else, and nobody has had its name), going back, stopping and starting again (`pave/apps`), a package that only opens a partner, and the copy of `dependabot.yml`. The end of an app is asked once: after the yes to it, its files go and its line in `org` changes under the same record. An app whose name begins with `practice-` also passes when one of us opened it, because people learn there alone. The app's name in `org` counts, never what a repository is called. It does not pass when it opens to the outside (`public`, `agents`, a partner), calls a real partner or brings a new image into production. A robot's version lines pass at level 3.
+Only these pass without a yes from anybody else, and only when Pave opened them: development and staging, yourself as away, a new app inside the budget (its line in `org` holds the team and nothing else, and nobody has had its name), going back, stopping and starting again (`platform-pave/apps`), a package that only opens a partner, and the copy of `dependabot.yml`. The end of an app is asked once: after the yes to it, its files go and its line in `org` changes under the same record. An app whose name begins with `practice-` also passes when one of us opened it, because people learn there alone. The app's name in `org` counts, never what a repository is called. It does not pass when it opens to the outside (`public`, `agents`, a partner), calls a real partner or brings a new image into production. A robot's version lines pass at level 3.
 
-**An app has one name, and its repository another one.** `org/repositories.yaml` ties the two together, and `company.ts` makes the one list out of it that everything here asks. What this machine writes down stands under the app's name. So when a repository gets another name, no row changes, and there is no move that could stop halfway. The text that somebody signs names the repository. After a new name there are two such texts for a change, one with each name, and a touch for either of them counts. Looked at: only the new text, but then every open yes is asked again. A version from before this change does not know the second text. So after the first new name nobody goes back behind it, and a mistake is mended forward.
+**An app has one name, and its repository another one.** `org/repositories.yaml` ties the two together, and `company.ts` makes the one list out of it that everything here asks. Which names a repository had before follows from the name of today, by one rule in `specs` (`namesOf`), so `org` need not say it for good. What this machine writes down stands under the app's name. So when a repository gets another name, no row changes, and there is no move that could stop halfway. The text that somebody signs names the repository. After a new name there is such a text for each name, and a touch for any of them counts. Looked at: only the new text, but then every open yes is asked again. A version from before a new name does not know the text of today, and it takes some of our own repositories for something else. So after a new name nobody goes back behind it, and a mistake is mended forward.
 
 **In the minute between the two names** GitHub gives a token only for the name that it has. So `github.ts` asks for the new one first and then for the one before, and a name that GitHub does not know is no refusal.
 
@@ -54,7 +54,7 @@ Only these pass without a yes from anybody else, and only when Pave opened them:
 ## Risks / Trade-offs
 
 - [Whoever holds the approval machine holds every yes] → Two people open it, and each signature is compared with the run records.
-- [It is down, or the sign-in is, so nothing gets into any `main`] → One person goes back or stops by hand (`clusters/delivery`).
+- [It is down, or the sign-in is, so nothing gets into any `main`] → One person goes back or stops by hand (`platform-clusters/delivery`).
 - [A writer touches no key, so an approver with a colleague's laptop can be both people] → We chose fewer steps. `touches: 2` in the card of SEC-03 asks the writer too.
 - [Without a certificate a program on a laptop can answer in place of our page] → Everybody named hears of each yes at once. Before a second real person comes, the page gets a certificate.
 

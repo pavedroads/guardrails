@@ -1,13 +1,16 @@
 // A small GitHub for tests: repositories, branches, commits as whole trees, pull requests, runs, checks and issues. It answers what pave-approval asks, and nothing else.
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
+import { buildHome } from '@pavedroads/specs/words'
 import { checkOf } from '../table.ts'
 
 type Tree = Record<string, string>
 type Commit = { sha: string, tree: Tree, parent?: string, date: string, message?: string }
 export type Repo = { id: number, commits: Map<string, Commit>, branches: Record<string, string>, activity: any[], pulls: any[], runs: any[], checks: any[], issues: any[], proofs: Record<string, any[]>, events: Record<number, any[]>, private?: boolean, born?: Record<string, string> }
+/** The version of the shared build that every test begins with. */
+export const BUILD = 'v1.3.0'
 /** The file with our own check, as every repository has it. */
-export const ci = (file: string, beside = ''): string => `on: {pull_request: {}}\njobs:\n  ours: {uses: pavedroads/workflows/.github/workflows/${file}.yml@v1.0.0${beside}}\n`
+export const ci = (file: string, beside = ''): string => `on: {pull_request: {}}\njobs:\n  ours: {uses: pavedroads/${buildHome(BUILD)}/.github/workflows/${file}.yml@${BUILD}${beside}}\n`
 const sha = (text: string): string => createHash('sha1').update(text).digest('hex')
 
 export class FakeGitHub {
@@ -68,9 +71,9 @@ export class FakeGitHub {
     repo.pulls.push({ number, state: 'open', draft: false, title: 'A change', body: '', labels: [], html_url: `https://github.com/pavedroads/${name}/pull/${number}`, user: { login: opener, type: opener.endsWith('[bot]') ? 'Bot' : 'User' }, head: { ref: branch, sha: repo.branches[branch], repo: { ...here } }, ...more, base: { ref: 'main', ...more.base, repo: { ...here } } })
     return number
   }
-  green(name: string, head: string, file: 'app' | 'tool' | 'repository', version = 'v1.0.0', more: any = {}) {
+  green(name: string, head: string, file: 'app' | 'tool' | 'repository', version = BUILD, more: any = {}) {
     const repo = this.repos.get(name)!, [branch] = Object.entries(repo.branches).find(([, id]) => id === head) ?? []
-    repo.runs.push({ id: ++this.#n, head_sha: head, head_branch: branch, head_repository: { id: repo.id, full_name: `pavedroads/${name}` }, created_at: new Date().toISOString(), event: 'pull_request', path: '.github/workflows/ci.yml', status: 'completed', conclusion: 'success', referenced_workflows: [{ path: `pavedroads/workflows/.github/workflows/${file}.yml@${version}`, ref: `refs/tags/${version}` }], ...more })
+    repo.runs.push({ id: ++this.#n, head_sha: head, head_branch: branch, head_repository: { id: repo.id, full_name: `pavedroads/${name}` }, created_at: new Date().toISOString(), event: 'pull_request', path: '.github/workflows/ci.yml', status: 'completed', conclusion: 'success', referenced_workflows: [{ path: `pavedroads/${buildHome(version)}/.github/workflows/${file}.yml@${version}`, ref: `refs/tags/${version}` }], ...more })
   }
   /** Squash and merge, as we do. Gives back the commit on main. */
   merge(name: string, number: number, actor = 'pavedroads-pave[bot]'): string {

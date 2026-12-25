@@ -37,12 +37,12 @@ A touch SHALL count once, and for nothing but what the page shows. The page SHAL
 A pull request into `main` SHALL pass only when everybody who wrote in it has somebody else who read its last version and said yes. Engineers and approvers of the team and of its buddy team may read, at any time. In Platform and Security, and only there, the roles `platform` and `security` count as approver. Product managers read no code. A new commit, another target branch or another release size SHALL end the yeses given before.
 
 #### Scenario: A team of five
-- **GIVEN** Leila opened a pull request in `app-api-refunds`, and `approval` says "Leila wrote it. Sofia, Yuki or Owen can read it."
+- **GIVEN** Leila opened a pull request in `product-api-refunds`, and `approval` says "Leila wrote it. Sofia, Yuki or Owen can read it."
 - **WHEN** Sofia follows the link, reads the change and touches their key
 - **THEN** `approval` passes and says "Leila wrote it, Sofia read it."
 
 #### Scenario: Two people mend each other's lines
-- **WHEN** Marta and Chloe both sent commits to one pull request in `app-api-payouts`, and both said yes to its last version
+- **WHEN** Marta and Chloe both sent commits to one pull request in `product-api-payouts`, and both said yes to its last version
 - **THEN** `approval` passes, and nobody looks for a third person
 
 #### Scenario: A new commit after the yes
@@ -50,10 +50,10 @@ A pull request into `main` SHALL pass only when everybody who wrote in it has so
 - **THEN** `approval` waits again, and shows Sofia what is new
 
 ### Requirement: Our own check comes first
-`approval` SHALL let a change in only when the whole run that calls our shared file is green on the same commit, a repository's own checks included. The run SHALL call it by a version in `build-versions.yaml`, never by a branch. Whether it is `app.yml`, `tool.yml` or `repository.yml` (`workflows/app-build`) follows from two lists in `specs/release`, never from the change. A run that is missing, skipped or made by another workflow SHALL count as red. So GitHub has to ask for `approval` only.
+`approval` SHALL let a change in only when the whole run that calls our shared file is green on the same commit, a repository's own checks included. The run SHALL call it by a version in `build-versions.yaml`, never by a branch. Whether it is `app.yml`, `tool.yml` or `repository.yml` (`platform-workflows/app-build`) follows from two lists in `specs/release`, never from the change. A run that is missing, skipped or made by another workflow SHALL count as red. So GitHub asks for `approval` only.
 
 #### Scenario: Read, but not clean
-- **WHEN** Tom says yes to Mateo's change in `clusters`, and `repository.yml` is red, because it holds a private address
+- **WHEN** Tom says yes to Mateo's change in `platform-clusters`, and `repository.yml` is red, because it holds a private address
 - **THEN** `approval` still waits, and names the red check
 
 ### Requirement: The writer is the person behind the commits
@@ -84,7 +84,7 @@ When nobody of the team can give a yes, because they are gone or `away` in the t
 A line in `app.yaml` SHALL need the yes of one person from Security who did not write it, when it lets somebody from outside in or do more (`public`, `agents`, `partner/...`), lowers a guard (tier, data, a shorter `keep`), or leaves the path (`custom`). A colleague SHALL read the other lines, if there are any. `pave-approval` SHALL find such a line itself, by comparing the file before and after.
 
 #### Scenario: A door and code in one change
-- **GIVEN** Leila's pull request in `app-api-refunds` adds code, and opens `api` to `partner/card-processor`
+- **GIVEN** Leila's pull request in `product-api-refunds` adds code, and opens `api` to `partner/card-processor`
 - **WHEN** Amara has said yes to that line, and Sofia to the rest
 - **THEN** `approval` passes and says "Leila wrote it. Amara read the line for the card processor, Sofia read the rest."
 
@@ -119,22 +119,23 @@ Whoever asks for a right SHALL need the yes of somebody else who may give it. A 
 - **AND** Settlement hears of it
 
 ### Requirement: Nobody takes the name of an app
-An app has one name for good, and only `org/repositories.yaml` says which repository is its own. A new line of Pave SHALL pass without a yes when no app has or had that name. A line that gets a new name, or says what it was called before (`was`), SHALL need one person from Security. No yes SHALL let in a line that takes the name or the history of another app, or that changes or loses its `was`.
+An app has one name for good, and only `org/repositories.yaml` says which repository is its own. A new line of Pave SHALL pass without a yes when no app has or had that name. A line that gets a new name, or says or no longer says what it was called before (`was`), SHALL need one person from Security. A new name SHALL say the one before, and keep the type and the app. No yes SHALL let in a line that takes the name or the history of another app, and none SHALL let the line of an app go.
 
 #### Scenario: A new app needs no yes
-- **WHEN** Pave brings the line `app-api-loyalty: merchants`, and no app is or was called `loyalty`
+- **WHEN** Pave brings the line `product-api-loyalty: merchants`, and no app is or was called `loyalty`
 - **THEN** it passes, and nobody is asked
 
 #### Scenario: A repository gets its new name
-- **WHEN** `refunds: checkout` becomes `app-api-refunds: {team: checkout, was: refunds}`, by hand or by Pave
+- **WHEN** the line of `refunds` gives its repository another name and says with `was` how it was called until then, by hand or by Pave
 - **THEN** one person from Security is asked
+- **AND** when `was` goes with the next change, every image and every yes from before counts on
 
 #### Scenario: A line that wants the history of another app
-- **WHEN** somebody brings the line `app-api-evil: {team: merchants, was: payments}`
+- **WHEN** somebody brings the line `product-api-evil: {team: merchants, was: payments}`
 - **THEN** nobody can agree to it, because the images and the history of `payments` would then count for `evil`
 
 #### Scenario: Two lines for one app
-- **WHEN** two changes come into `org` in the same moment, one with `app-api-loyalty` and one with `app-web-loyalty`
+- **WHEN** two changes come into `org` in the same moment, one with `product-api-loyalty` and one with `product-web-loyalty`
 - **THEN** the last list without a mistake counts, and everything else goes on
 - **AND** whoever takes one of the two lines out again needs one person from Security, and nobody else
 
@@ -150,13 +151,13 @@ An app for practice SHALL have a name of its own that begins with `practice-`, a
 What `pave-approval` writes down SHALL stand under the name of the app. When its repository gets another name, every yes, every no and every commit that came through here SHALL count on, and nobody SHALL be asked twice. An address with the old name SHALL lead on to the new one. A touch for the text with the old name SHALL count for the same commit, and for nothing else.
 
 #### Scenario: A yes from before the new name
-- **GIVEN** Sofia said yes to Leila's pull request in `refunds`, and it is not merged yet
-- **WHEN** this repository gets the name `app-api-refunds`
+- **GIVEN** Sofia said yes to Leila's pull request for `refunds`, and it is not merged yet
+- **WHEN** the repository of `refunds` gets another name
 - **THEN** `approval` still passes, and nobody is asked again
 
 #### Scenario: A page that was open while the name changed
-- **GIVEN** Sofia reads a change, on a page that names `refunds`
-- **WHEN** the repository gets its new name, and Sofia touches their key after that
+- **GIVEN** Sofia reads a change, on a page that names the repository as it is called at that moment
+- **WHEN** the repository gets another name, and Sofia touches their key after that
 - **THEN** the yes counts for this change
 
 #### Scenario: In the minute in between
@@ -166,25 +167,25 @@ What `pave-approval` writes down SHALL stand under the name of the app. When its
 - **AND** when the new name came into `org` past us, it says that Security has to look at that first
 
 ### Requirement: Only what came through here counts
-The files on `main` of `org` and `guardrails` SHALL decide who may say yes, never those in the pull request. A commit there that `pave-approval` did not let in SHALL call Security, and count for nothing until they have said yes to it on the page.
+The files on `main` of `org` and `security-guardrails` SHALL decide who may say yes, never those in the pull request. A commit there that `pave-approval` did not let in SHALL call Security, and count for nothing until they have said yes to it on the page.
 
 #### Scenario: An owner for three minutes
 - **WHEN** a thief with an owner's sign-in switches the rule of `org` off, pushes the line `evil: approver`, and switches it on again
 - **THEN** within two minutes Amara and Daniel are called, and a yes from `evil` counts for nothing
 
 ### Requirement: A robot's version lines need one approver
-When every commit comes from Dependabot or `upkeep` and only version lines changed, one approver SHALL be enough. At level 3 Pave may then merge without a person, but never a new major version, a new maker or the end of a base. `pave-approval` SHALL decide this itself, from the changed lines. Two of us SHALL read a robot's change in `org`, `workflows`, `guardrails`, `clusters` and `agents`, and any line that is no version.
+When every commit comes from Dependabot or `upkeep` and only version lines changed, one approver SHALL be enough. At level 3 Pave may then merge without a person, but never a new major version, a new maker or the end of a base. `pave-approval` SHALL decide this itself, from the changed lines. Two of us SHALL read a robot's change in `org`, `platform-workflows`, `security-guardrails`, `platform-clusters` and `platform-agents`, and any line that is no version.
 
 #### Scenario: A new version in payments
-- **WHEN** Dependabot changed one version line in `app-api-payments` and nothing else, and Yuki says yes
+- **WHEN** Dependabot changed one version line in `product-api-payments` and nothing else, and Yuki says yes
 - **THEN** `approval` passes with this one approver, and says "only version lines"
-- **AND** the same change in `clusters` waits for a second one of us
+- **AND** the same change in `platform-clusters` waits for a second one of us
 
 ### Requirement: Two others read what guards everybody
-A change of the shared build, of a workflow in `images` that signs, of `pave-approval`, of the programs in `org`, or of anything these run SHALL be read by two people who did not write it, one of them from Security. A robot's version line is no exception.
+A change of the shared build, of a workflow in `platform-images` that signs, of `pave-approval`, of the programs in `org`, or of anything these run SHALL be read by two people who did not write it, one of them from Security. A robot's version line is no exception.
 
 #### Scenario: Tom changes the shared build
-- **WHEN** Tom changes `app.yml` in `workflows`, and Daniel has read it and said yes
+- **WHEN** Tom changes `app.yml` in `platform-workflows`, and Daniel has read it and said yes
 - **THEN** `approval` waits for one more reader, such as Elin or Amara
 
 ### Requirement: People are counted, never accounts
@@ -200,7 +201,7 @@ People SHALL be counted from `org/accounts.yaml`: two accounts of one person as 
 - **THEN** `approval` waited for that yes, and ends as neutral with the word "rehearsal"
 
 #### Scenario: Two stand-in keys get out
-- **WHEN** a thief with the stand-in keys of an invented Elin and Daniel says yes to a change in `workflows`
+- **WHEN** a thief with the stand-in keys of an invented Elin and Daniel says yes to a change in `platform-workflows`
 - **THEN** `approval` waits until a real person has said yes
 
 ### Requirement: One real person alone is not held up
@@ -230,21 +231,21 @@ After the yes to production, `pave-approval` SHALL sign a permit (`specs/evidenc
 - **THEN** it shows the image from the pull request, says that it is not v1.1.0, and signs nothing
 
 ### Requirement: An image belongs to the app whose repository built it
-An image SHALL count for an app only when its build record names the repository of this app, or the name that this repository had before, and GitHub's number of the repository is the right one. This holds in development and staging too. No other name SHALL count, also none that looks like it. The page SHALL say which repository the image really came from.
+An image SHALL count for an app only when its build record names the repository of this app, by the name of today or by one that this repository had before, and GitHub's number of the repository is the right one. This holds in development and staging too. No other name SHALL count, also none that looks like it. The page SHALL say which repository the image really came from.
 
 #### Scenario: An image from before the new name
-- **GIVEN** `refunds` v1.1.0 was built when its repository was called `refunds`, and that is `app-api-refunds` now
+- **GIVEN** `refunds` v1.1.0 was built when its repository had another name
 - **WHEN** Sofia puts it live
-- **THEN** it goes out, and the page says that it was built from `refunds`
+- **THEN** it goes out, and the page says how the repository was called when it was built
 
 #### Scenario: An image of another repository
-- **GIVEN** somebody who may write in `app-api-payouts` brought an image of theirs to the place where the images of `refunds` lie
+- **GIVEN** somebody who may write in `product-api-payouts` brought an image of theirs to the place where the images of `refunds` lie
 - **WHEN** a request names it for `refunds`, in any environment
 - **THEN** `approval` waits, and says where the images of `refunds` have to come from
 
 #### Scenario: Somebody takes the old name
-- **GIVEN** `refunds` lives in `app-api-refunds` now, and a thief has an owner's sign-in
-- **WHEN** the thief makes a new repository `refunds`, and our shared build signs an image from there
+- **GIVEN** the repository of `refunds` had another name before, and a thief has an owner's sign-in
+- **WHEN** the thief makes a new repository with that name, and our shared build signs an image from there
 - **THEN** it counts for nothing, because GitHub gives a number to a repository only once
 - **AND** while GitHub has both names, `approval` holds every new image of `refunds` up until Security has looked
 
@@ -288,6 +289,6 @@ One engineer or approver of the team, or whoever is on call, SHALL be able to st
 #### Scenario: That was not me
 - **GIVEN** Pave told Sofia that they had just put `refunds` live
 - **WHEN** Sofia answers "that was not me"
-- **THEN** the release stops (`pave/requests-and-records`), and every yes of theirs that was not used yet is asked again
+- **THEN** the release stops (`platform-pave/requests-and-records`), and every yes of theirs that was not used yet is asked again
 - **AND** the image is blocked until Security has read it, because a permit can't be taken back
 - **AND** Sofia's second factor counts again only when one person from Security has confirmed it

@@ -1,6 +1,6 @@
 // The yes of an invented person, played on the approval machine: it signs them in with the two forms a person would fill in, and answers with their passkey of code.
 // The seed of the sign-in comes in through a pipe, for this one run. Such a yes counts for apps of invented teams only.
-//   ... | node rehearse.ts deployments/42 sofia-marques          says yes
+//   ... | node rehearse.ts platform-deployments/42 sofia-marques          says yes
 //   ... | node rehearse.ts R-1077 sofia-marques no "Not today"   says no
 import { readFileSync } from 'node:fs'
 import http from 'node:http'

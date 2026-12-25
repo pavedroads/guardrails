@@ -1,4 +1,4 @@
-// What pave-approval knows about people and rules: the files on main of `org` and `guardrails`, up to the last commit that came through here.
+// What pave-approval knows about people and rules: the files on main of `org` and `security-guardrails`, up to the last commit that came through here.
 import { parse } from 'yaml'
 import { type Company, onGitHub, readable, readCompany, realPeople } from './company.ts'
 import type { GitHub } from './github.ts'
@@ -38,11 +38,11 @@ export class Around {
 
   async #look(): Promise<World> {
     const { github, keep, hasKey, now = () => new Date() } = this.#o, strangers: World['strangers'] = []
-    const org = await this.#believed('org', strangers), guard = await this.#believed('guardrails', strangers)
-    // What stands in deployments runs, whoever put it there: the clusters follow it, and not us. So this only tells Security, and nothing here waits for the answer.
-    await this.#believed('deployments', strangers).catch(() => undefined)
+    const org = await this.#believed('org', strangers), guard = await this.#believed('security-guardrails', strangers)
+    // What stands in platform-deployments runs, whoever put it there: the clusters follow it, and not us. So this only tells Security, and nothing here waits for the answer.
+    await this.#believed('platform-deployments', strangers).catch(() => undefined)
     const { files, broken } = await this.#read('org', org, path => /^([a-z-]+|teams\/[a-z0-9-]+)\.yaml$/.test(path))
-    const { files: lists, broken: more } = await this.#read('guardrails', guard, path => /^(build-versions|blocked|rules\/sec-03)\.yaml$/.test(path))
+    const { files: lists, broken: more } = await this.#read('security-guardrails', guard, path => /^(build-versions|blocked|rules\/sec-03)\.yaml$/.test(path))
     const company = readCompany(files, now())
     this.#org = files; this.#apps = company.apps
     const keyed = (person: string): boolean => [...company.accounts].some(([account, who]) => who === person && hasKey(account))
@@ -56,7 +56,7 @@ export class Around {
     this.#o.decide?.(company, decided)                            // whom Security has put out, and what it has blocked, a minute ago (hurry.ts)
     return {
       company, real, alone: !keep.fact('second person') && real.length < 2, strangers, at: Date.now(),
-      unreadable: [...broken.map(path => ({ repository: 'org', path })), ...more.map(path => ({ repository: 'guardrails', path }))],
+      unreadable: [...broken.map(path => ({ repository: 'org', path })), ...more.map(path => ({ repository: 'security-guardrails', path }))],
       lists: decided, listed,
     }
   }
@@ -100,7 +100,7 @@ export class Around {
         if (text !== undefined && readable(path, text)) { files.set(path, text); break }
       }
       // Without its people a team has no rights. Without the list of blocked images everything would pass.
-      if (repository === 'guardrails' && !files.has(path)) throw new Error(`${path} in ${repository} can't be read, and never could`)
+      if (repository === 'security-guardrails' && !files.has(path)) throw new Error(`${path} in ${repository} can't be read, and never could`)
     }
     return broken
   }

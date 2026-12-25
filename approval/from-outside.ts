@@ -10,7 +10,7 @@ const DAY = 86_400_000, NAME = /^[a-z0-9][a-z0-9-]{0,62}$/
 
 /** One trouble for each use, and one for all refused tries together. Each stands for a day, so that nobody has to be awake in the same hour. */
 export function usesOf(said: Said, now: Date): Trouble[] {
-  const fresh = (at: string): boolean => now.getTime() - Date.parse(at) < DAY, base = { word: 'strong-account-used', repository: 'clusters', tier: 'critical' as const, security: true as const }
+  const fresh = (at: string): boolean => now.getTime() - Date.parse(at) < DAY, base = { word: 'strong-account-used', repository: 'platform-clusters', tier: 'critical' as const, security: true as const }
   const tries = (said.refused ?? []).filter(r => fresh(r.at)).sort((a, b) => a.at < b.at ? -1 : 1)
   return [
     ...(said.uses ?? []).filter(u => NAME.test(u.app) && fresh(u.at)).map(u => ({ ...base, key: `emergency-key ${u.app} ${new Date(u.at).toISOString()}`, says: `${plain(u.who, 60)} used the emergency key on ${u.app}: ${plain(u.do, 60)}.`, since: new Date(u.at).toISOString() })),
@@ -32,9 +32,9 @@ export async function keyNews(address: string | undefined, now = new Date()): Pr
   if (!address) return []
   try { return (await byHand(address, now)).map(t => ({ says: `${t.says} That was at ${clock(t.since)}. Call them: was it really them?` })) } catch { return [{ says: 'Nobody can see now whether the emergency key was used: by-hand does not answer.' }] }
 }
-/** A commit that nobody said yes to here. Our lists wait for that yes. What stands in deployments runs already. */
+/** A commit that nobody said yes to here. Our lists wait for that yes. What stands in platform-deployments runs already. */
 export const cameNews = ({ repository, commit }: { repository: string, commit: string }, site: string): News => ({
-  says: `The commit ${commit.slice(0, 12)} in ${repository} came past us. ${repository === 'deployments' ? 'Nobody said yes to it here, and the clusters follow it all the same. Security reads it now, and takes it back when nobody knows it.' : 'Until Security has looked at it, the files before it count.'}`,
+  says: `The commit ${commit.slice(0, 12)} in ${repository} came past us. ${repository === 'platform-deployments' ? 'Nobody said yes to it here, and the clusters follow it all the same. Security reads it now, and takes it back when nobody knows it.' : 'Until Security has looked at it, the files before it count.'}`,
   page: `${site}/alarms/commit-came-past-us/`, read: `/requests/${repository}/${commit}`,
 })
 /** The alarms that ring for Security now, with the name of the program and the cluster. Their public issue names nothing and sends Security to our page. */

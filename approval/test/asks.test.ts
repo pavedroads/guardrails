@@ -44,16 +44,16 @@ async function pave(t: any, list: unknown[], org = played()) {
 async function ending(t: any, app: string, more: { agreed?: boolean, files?: Record<string, string | undefined>, line?: string, record?: string, before?: string } = {}) {
   const s = await pave(t, [asks.retire]), record = more.record ?? 'R-1110', line = more.before ?? `${app}: checkout\n`, list = more.before ? REPOSITORIES.replace(`${app}: checkout\n`, line) : REPOSITORIES.includes(line) ? REPOSITORIES : REPOSITORIES + line
   s.github.push('org', 'main', PAVE, { 'repositories.yaml': list })
-  s.github.push('deployments', 'main', PAVE, Object.fromEntries(['development', 'staging', 'production'].map(e => [`apps/${app}/${e}.yaml`, cell(e, { app })])))
+  s.github.push('platform-deployments', 'main', PAVE, Object.fromEntries(['development', 'staging', 'production'].map(e => [`apps/${app}/${e}.yaml`, cell(e, { app })])))
   s.approval.around.forget()
   if (more.agreed !== false) await (await s.visitor('sofia-marques')).yes('R-1110', s.key('sofia-marques'))
   s.it.list = []
   const open = (repository: string, files: Record<string, string | undefined>): string => { const head = s.github.push(repository, `pave/${record}`, PAVE, files); s.github.green(repository, head, 'repository'); s.github.pull(repository, `pave/${record}`, PAVE, { body: `The app is over.\n\nRun record: ${record}` }); return head }
-  const files = open('deployments', more.files ?? { [`apps/${app}/development.yaml`]: undefined, [`apps/${app}/staging.yaml`]: undefined, [`apps/${app}/production.yaml`]: undefined })
+  const files = open('platform-deployments', more.files ?? { [`apps/${app}/development.yaml`]: undefined, [`apps/${app}/staging.yaml`]: undefined, [`apps/${app}/production.yaml`]: undefined })
   const lines = open('org', { 'repositories.yaml': list.replace(line, more.line ?? `${app}: {team: checkout, retired: 2027-03-01}\n`) })
   await s.approval.round()
   const says = (repository: string, head: string): string => { const c = s.github.check(repository, head); return `${c.conclusion ?? 'waits'}: ${c.output.title}` }
-  return { ...s, files: says('deployments', files), line: says('org', lines) }
+  return { ...s, files: says('platform-deployments', files), line: says('org', lines) }
 }
 
 describe('Somebody opens the page of a run record that no round has met yet', () => {
@@ -74,10 +74,10 @@ describe('Somebody opens the page of a run record that no round has met yet', ()
   test('its pull request came a second ago: the page shows it at once', async t => {
     const s = await pave(t, []), sofia = await s.visitor('sofia-marques')
     s.it.records.push(about('R-1060', 'open', { app: 'refunds' }))
-    const head = s.github.push('deployments', 'pave/R-1060', PAVE, { 'apps/refunds/staging.yaml': cell('staging', { record: 'R-1060' }) })
-    s.github.pull('deployments', 'pave/R-1060', PAVE, { body: 'Run record: R-1060' })
+    const head = s.github.push('platform-deployments', 'pave/R-1060', PAVE, { 'apps/refunds/staging.yaml': cell('staging', { record: 'R-1060' }) })
+    s.github.pull('platform-deployments', 'pave/R-1060', PAVE, { body: 'Run record: R-1060' })
     assert.match((await sofia.page('R-1060')).text, /Our own check/)
-    s.github.green('deployments', head, 'repository'); s.github.merge('deployments', 1); s.github.drop('deployments', 'pave/R-1060', PAVE)
+    s.github.green('platform-deployments', head, 'repository'); s.github.merge('platform-deployments', 1); s.github.drop('platform-deployments', 'pave/R-1060', PAVE)
     assert.deepEqual(await open(sofia, 'R-1060'), { status: 404, says: 'It goes on Nobody has to say yes to R-1060 any more. "pave why R-1060" says where it stands. Read every line on GitHub Its run record, R-1060' })
   })
   test('nobody has heard of it: the page looks again by itself, for two minutes', async t => {
@@ -102,20 +102,20 @@ describe('Somebody opens the page of a run record that no round has met yet', ()
 })
 
 describe('An ask names the app, whatever its repository is called', () => {
-  const org = (line: string) => played({ 'repositories.yaml': REPOSITORIES.replace('refunds: checkout', line) }), RENAMED = 'app-api-refunds: {team: checkout, was: refunds}'
+  const org = (line: string) => played({ 'repositories.yaml': REPOSITORIES.replace('refunds: checkout', line) }), RENAMED = 'product-api-refunds: {team: checkout, was: refunds}'
   test('the app, its repository and the name from before mean the same, and the sheet is the same to the letter', () => {
     const old = askRequest(asks.look, company(org('refunds: checkout')))!
-    for (const app of ['refunds', 'app-api-refunds']) for (const kind of ['look', 'secret', 'run', 'goOn', 'retire'] as const) {
+    for (const app of ['refunds', 'product-api-refunds']) for (const kind of ['look', 'secret', 'run', 'goOn', 'retire'] as const) {
       const was = askRequest(asks[kind], company(org('refunds: checkout')))!, now = askRequest({ ...asks[kind], app }, company(org(RENAMED)))!
-      assert.deepEqual([now.sheet.digest, now.ask!.app, now.repository, now.change.repository, now.change.problems], [was.sheet.digest, 'refunds', 'app-api-refunds', 'app-api-refunds', []], `${kind} of ${app}`)
+      assert.deepEqual([now.sheet.digest, now.ask!.app, now.repository, now.change.repository, now.change.problems], [was.sheet.digest, 'refunds', 'product-api-refunds', 'product-api-refunds', []], `${kind} of ${app}`)
     }
     assert.match(old.sheet.text, /^App: refunds, team checkout$/m)
-    for (const app of ['app-web-refunds', 'loyalty', 'app-api-loyalty']) assert.match(askRequest({ ...asks.look, app }, company(org(RENAMED)))!.change.problems!.join(), new RegExp(`${app} does not stand in the list of repositories`))
+    for (const app of ['product-web-refunds', 'loyalty', 'product-api-loyalty']) assert.match(askRequest({ ...asks.look, app }, company(org(RENAMED)))!.change.problems!.join(), new RegExp(`${app} does not stand in the list of repositories`))
   })
   test('a yes to an ask counts on when the repository gets its new name, and who may give it stays the same', async t => {
     const s = await pave(t, [asks.goOn, asks.secret], org('refunds: checkout'))
     await (await s.visitor('sofia-marques')).yes('R-1077', s.key('sofia-marques'))
-    s.github.push('org', 'main', 'an-owner', { 'repositories.yaml': REPOSITORIES.replace('refunds: checkout', RENAMED) }); s.github.rename('refunds', 'app-api-refunds'); s.approval.around.forget()
+    s.github.push('org', 'main', 'an-owner', { 'repositories.yaml': REPOSITORIES.replace('refunds: checkout', RENAMED) }); s.github.rename('refunds', 'product-api-refunds'); s.approval.around.forget()
     await s.approval.round()
     assert.deepEqual(s.it.answers.map(a => [a.record, a.answer, a.by]), [['R-1077', 'yes', ['sofia-marques']]])
     await assert.rejects((await s.visitor('leila-haddad')).yes('R-1107', s.key('leila-haddad')), /No\. You asked for it\. Sofia, Yuki, Owen, Marta, Ravi or Chloe can say yes\./)
@@ -130,9 +130,9 @@ describe('The end of an app is asked once', () => {
     assert.deepEqual([s.files, s.line], Array(2).fill('success: Pave asked for it. Its end was agreed to already. No yes is needed.'))
   })
   test('its repository has another name than the app, and the yes was given before or after that', async t => {
-    const s = await ending(t, 'refunds', { before: 'app-api-refunds: {team: checkout, was: refunds}\n', line: 'app-api-refunds: {team: checkout, was: refunds, retired: 2027-03-01}\n' })
+    const s = await ending(t, 'refunds', { before: 'product-api-refunds: {team: checkout, was: refunds}\n', line: 'product-api-refunds: {team: checkout, was: refunds, retired: 2027-03-01}\n' })
     assert.deepEqual([s.files, s.line], Array(2).fill('success: Pave asked for it. Its end was agreed to already. No yes is needed.'))
-    const strange = await ending(t, 'payments', { before: 'app-api-payments: {team: checkout, was: payments}\n', line: 'app-api-payments: {team: checkout, was: payments, retired: 2027-03-01}\n' })
+    const strange = await ending(t, 'payments', { before: 'product-api-payments: {team: checkout, was: payments}\n', line: 'product-api-payments: {team: checkout, was: payments, retired: 2027-03-01}\n' })
     assert.match(`${strange.files} ${strange.line}`, /^waits: .* waits: /, 'the yes was for refunds')
   })
   test('an app for practice ends when Pave says so', async t => {
@@ -165,9 +165,9 @@ describe('A partner and an exception, from the pull request to the answer', () =
       const s = await pave(t, [], workFiles() as any)
       await withKeys(s, 'amara-mensah', 'daniel-cho', 'elin-berg', 'sofia-marques')
       s.it.records = records
-      const head = s.github.push('guardrails', `pave/${record}`, PAVE, { [path]: text })
-      s.github.green('guardrails', head, 'tool')
-      s.github.pull('guardrails', `pave/${record}`, PAVE, { body: `Run record: R-1\nThis line is a reason that somebody wrote.\n\nRun record: ${record}` })
+      const head = s.github.push('security-guardrails', `pave/${record}`, PAVE, { [path]: text })
+      s.github.green('security-guardrails', head, 'tool')
+      s.github.pull('security-guardrails', `pave/${record}`, PAVE, { body: `Run record: R-1\nThis line is a reason that somebody wrote.\n\nRun record: ${record}` })
       await s.approval.letters(); await s.approval.round()
       return { ...s, head }
     }
@@ -176,7 +176,7 @@ describe('A partner and an exception, from the pull request to the answer', () =
       assert.equal((await amara.ask('GET', `/requests/${record}`)).status, 200)
       await assert.rejects((await s.visitor('daniel-cho')).yes(record, s.key('daniel-cho')), /^Error: No\. You wrote it\. Amara can read it\./)
       await amara.yes(record, s.key('amara-mensah'))
-      assert.equal(s.github.check('guardrails', s.head).conclusion, 'success')
+      assert.equal(s.github.check('security-guardrails', s.head).conclusion, 'success')
       await s.approval.letters()
       assert.deepEqual(s.it.answers.map(a => [a.record, a.answer, a.by[0]]), [[record, 'yes', 'amara-mensah']])
     })
@@ -188,8 +188,8 @@ describe('A partner and an exception, from the pull request to the answer', () =
     })
     test(`${record}: as long as nobody knows who asked, nobody agrees`, async t => {
       const s = await asked(t, [])
-      assert.match(s.github.check('guardrails', s.head).output.title, /^Pave has not told us yet who asked for it/)
-      assert.equal(s.github.check('guardrails', s.head).status, 'in_progress')
+      assert.match(s.github.check('security-guardrails', s.head).output.title, /^Pave has not told us yet who asked for it/)
+      assert.equal(s.github.check('security-guardrails', s.head).status, 'in_progress')
     })
   }
 })

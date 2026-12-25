@@ -1,7 +1,7 @@
 # Spec Delta
 
 ## Purpose
-Security decides which other companies our apps talk to, and with which data. A team asks with one command, a person answers, and it ends by itself. The file stands in `specs/partner-and-exception`, the way itself in `clusters/app-network`.
+Security decides which other companies our apps talk to, and with which data. A team asks with one command, a person answers, and it ends by itself. The file stands in `specs/partner-and-exception`, the way itself in `platform-clusters/app-network`.
 
 ## ADDED Requirements
 

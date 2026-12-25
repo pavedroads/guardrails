@@ -27,14 +27,14 @@ The rule on `main` SHALL count, never the one in a pull request. A stricter one 
 - **THEN** it says that `payouts` would not start again
 
 ### Requirement: Two lists stand beside the rules
-`build-versions.yaml` SHALL name the versions of `app.yml`, `tool.yml` and `repository.yml` that count. `blocked.yaml` SHALL name the images that nobody may start or build on, by digest and run record, never with the flaw. Porthos, the shared build and the clusters SHALL follow both. Security adds a version after comparing its commit with `main` of `workflows`.
+`build-versions.yaml` SHALL name the versions of `app.yml`, `tool.yml` and `repository.yml` that count. `blocked.yaml` SHALL name the images that nobody may start or build on, by digest and run record, never with the flaw. Porthos, the shared build and the clusters SHALL follow both. Security adds a version after comparing its commit with `main` of `platform-workflows`.
 
 #### Scenario: A version nobody has added
 - **WHEN** a version that is not on the list signs an image of `refunds`
 - **THEN** the image gets no "ready", and starts in no cluster
 
 ### Requirement: The clusters get all of it in one package
-What the clusters check SHALL reach them in one signed package (`clusters/delivery`): every card, both lists, the signers and keys that count, every partner with its addresses, and every open exception. Without all ten cards none SHALL be made. A package that only blocks an image, or opens or closes a partner, SHALL take that one file from `main`, and leave the rest as it was.
+What the clusters check SHALL reach them in one signed package (`platform-clusters/delivery`): every card, both lists, the signers and keys that count, every partner with its addresses, and every open exception. Without all ten cards none SHALL be made. A package that only blocks an image, or opens or closes a partner, SHALL take that one file from `main`, and leave the rest as it was.
 
 #### Scenario: A rule that got lost
 - **WHEN** a change leaves out the card of SEC-07

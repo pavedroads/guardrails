@@ -20,10 +20,10 @@ export function makeSheet(heading: string, facts: Fact[], changes: string[]): Sh
   return { ...clean, text, digest: createHash('sha256').update(text).digest('hex') }
 }
 
-/** Each value of a file that will be another one: `api: copies: 2 -> 3`. */
+/** Each value of a file that will be another one: `api: copies: 2 → 3`. */
 export function valuesOf(file: File): string[] {
   let before: any, after: any
   try { before = file.before ? parse(file.before) : undefined; after = file.after ? parse(file.after) : undefined } catch { return [`${file.path} can't be read`] }
   const name = (fact: string): string => fact.replace(/^(components|resources|members) (\S+) ?/, (_, _part, one) => `${one}: `)
-  return difference(before, after).filter(l => !['apiVersion', 'kind'].includes(l.fact)).map(l => `${name(l.fact)}: ${before === undefined ? l.is : after === undefined ? `${l.was} -> gone` : `${l.was ?? 'none'} -> ${l.is ?? 'none'}`}`.replace(/: : /, ': '))
+  return difference(before, after).filter(l => !['apiVersion', 'kind'].includes(l.fact)).map(l => `${name(l.fact)}: ${before === undefined ? l.is : after === undefined ? `${l.was} → gone` : `${l.was ?? 'none'} → ${l.is ?? 'none'}`}`.replace(/: : /, ': '))
 }

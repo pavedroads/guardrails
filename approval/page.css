@@ -17,6 +17,7 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; mar
 dt { color: var(--soft) } dd { margin: 0; font-variant-numeric: tabular-nums }
 ul { padding: 0; margin: 0; list-style: none }
 li { padding: .35rem 0; border-top: 1px solid var(--line) } li:first-child { border-top: 0 }
+.exact { margin-top: 1.5rem; font-size: .85rem; gap: .1rem 1rem } .exact dd { font-family: ui-monospace, monospace; font-size: .8rem }
 .changes li { font-family: ui-monospace, monospace; font-size: .92rem }
 .list li { padding: .7rem 0; display: grid; gap: .2rem } .list a { font-weight: 600 } .list span { color: var(--soft) }
 .answer { margin: 1.5rem 0; padding: 1rem; background: var(--paper); border: 1px solid var(--line); border-radius: .5rem }
@@ -29,4 +30,4 @@ details { margin: 1rem 0 } summary { cursor: pointer; padding: .4rem 0 }
 label { display: block; margin: .5rem 0 .25rem }
 textarea { width: 100%; font: inherit; padding: .5rem; margin-bottom: .5rem; color: inherit; background: var(--ground); border: 1px solid var(--soft); border-radius: .4rem }
 .theirs { color: var(--soft) } blockquote { margin: 0; padding: .25rem .8rem; border-left: 3px solid var(--line); white-space: pre-wrap }
-@media (max-width: 30rem) { dl { grid-template-columns: 1fr; gap: 0 } dd { margin-bottom: .5rem } .answer button { width: 100% } }
+@media (max-width: 30rem) { h1 { font-size: 1.35rem; margin-top: .5rem } dl { gap: .2rem .75rem } li { padding: .25rem 0 } .answer button { width: 100% } }

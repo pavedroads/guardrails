@@ -12,6 +12,7 @@ export class Around {
   readonly #o: Options
   #files = new Map<string, Map<string, string>>()
   #had?: World
+  #org = new Map<string, string>()
   constructor(options: Options) { this.#o = options }
 
   /** At most half a minute old. While GitHub does not answer, the last one counts. */
@@ -22,12 +23,20 @@ export class Around {
   }
   forget() { this.#had = undefined }
 
+  /** How many real people would count after these files are in? */
+  realAfter(world: World, files: { path: string, before?: string, after?: string }[]): number {
+    const after = new Map(this.#org)
+    for (const f of files) if (f.after !== undefined) after.set(f.path, f.after); else after.delete(f.path)
+    try { const next = readCompany(after, (this.#o.now ?? (() => new Date()))()); return realPeople(next, person => world.real.includes(person)).length } catch { return 0 }
+  }
+
   async #look(): Promise<World> {
     const { github, keep, hasKey, tries = {}, now = () => new Date() } = this.#o, strangers: World['strangers'] = []
     const org = await this.#believed('org', strangers), guard = await this.#believed('guardrails', strangers)
     const files = await this.#read('org', org, path => /^([a-z-]+|teams\/[a-z0-9-]+)\.yaml$/.test(path))
     const lists = await this.#read('guardrails', guard, path => /^(build-versions|blocked|rules\/sec-03)\.yaml$/.test(path))
     const company = readCompany(files, now())
+    this.#org = files
     for (const [name, team] of Object.entries(tries)) if (!company.repositories.has(name)) company.repositories.set(name, team)
     const keyed = (person: string): boolean => [...company.accounts].some(([account, who]) => who === person && hasKey(account))
     const named = realPeople(company, () => true), real = realPeople(company, keyed)

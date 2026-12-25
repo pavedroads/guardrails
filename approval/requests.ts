@@ -1,6 +1,7 @@
 // One pull request, read by ourselves from GitHub. What it says about itself is a quotation; what counts is what GitHub knows about it.
 import { createHash } from 'node:crypto'
 import { parse } from 'yaml'
+import { appChange } from './app-file.ts'
 import type { Company } from './company.ts'
 import type { GitHub } from './github.ts'
 import { ownerOf, wrote } from './judge.ts'
@@ -62,7 +63,9 @@ export async function readRequest(around: Around, repository: string, pull: Pull
   if (!around.try) problems.push(...await ownCheck(around, repository, head))
   const cell = byPave && repository === 'deployments' ? cellOf(change) : undefined
   if (cell) problems.push(...looksRight(cell, change, company, around.lists))
-  if (byPave && isPractice(change, cell) && !(cell?.environment === 'production')) change.practice = true
+  // A practice app needs nobody, but it opens no door to outsiders and calls no real partner without Security. Its production is looked at elsewhere.
+  if (isPractice(change, cell) && !change.strangers && cell?.environment !== 'production' && files.every(f => f.path !== 'app.yaml' || (!appChange(f.before, f.after).security.length && !/\bpartner\//.test(f.after ?? '')))) change.practice = true
+  if (byPave && files.length === 1 && files[0]!.path === '.github/dependabot.yml') change.copied = isCopy(await github.file('org', 'settings/dependabot.yml', 'main'), await github.file(repository, '.github/dependabot.yml', head))
   const request = { id: `${repository}/${pull.number}`, repository, number: pull.number, head, start, url: pull.html_url, opener: pull.user.login, theirs: { title: plain(pull.title, 200), text: plain(pull.body ?? '', 600) }, change, ...(cell ? { cell } : {}), ...(record ? { record } : {}) }
   return { ...request, sheet: describe(request, pull, listed, company) }
 }
@@ -123,6 +126,15 @@ function looksRight(cell: Cell, change: Change, company: Company, lists: Lists):
   return out
 }
 
+/** Pave copies the blocks that a repository needs. Each one has to stand in org word for word, and nothing beside them. */
+export function isCopy(ours: string | undefined, copy: string | undefined): boolean {
+  if (!ours || !copy) return false
+  try {
+    const all = parse(ours), one = parse(copy), blocks = (all.updates ?? []).map((b: unknown) => JSON.stringify(b))
+    return Object.keys(one).every(k => k === 'updates' || JSON.stringify(one[k]) === JSON.stringify(all[k])) && one.updates.length > 0 && one.updates.every((b: unknown) => blocks.includes(JSON.stringify(b)))
+  } catch { return false }
+}
+
 export const isPractice = (change: Change, cell?: Cell): boolean => (cell?.app ?? change.repository).startsWith('practice-')
 
 function describe(request: Omit<Request, 'sheet'>, pull: Pull, listed: any[], company: Company): Sheet {
@@ -131,13 +143,13 @@ function describe(request: Omit<Request, 'sheet'>, pull: Pull, listed: any[], co
   if (cell) {
     const first = !cell.before, where = cell.environment === 'production' ? 'live' : `into ${cell.environment}`
     heading = change.goesBack ? `Take ${cell.app} back to ${cell.version}` : first ? `Put ${cell.app} ${where} for the first time` : `Put ${cell.app} ${cell.version} ${where}`
-    facts.push({ label: 'App', value: `${cell.app}, team ${team || 'nobody'}` }, { label: 'Version', value: first ? cell.version : `${plain(cell.before.version, 40)} -> ${cell.version}` }, { label: 'Image', value: cell.image }, { label: 'Run record', value: cell.record })
+    facts.push({ label: 'App', value: `${cell.app}, team ${team || 'nobody'}` }, { label: 'Version', value: first ? cell.version : `${plain(cell.before.version, 40)} → ${cell.version}` }, { label: 'Image', value: cell.image }, { label: 'Run record', value: cell.record })
     changes = valuesOf(change.files[0]!).filter(line => !/^(version|image|record): /.test(line))
   } else {
     const seen = change.files.filter(f => f.before !== undefined || f.after !== undefined)
     changes = seen.flatMap(f => valuesOf(f).map(line => seen.length > 1 || f.path !== 'app.yaml' ? `${f.path}: ${line}` : line))
     const others = listed.filter(f => !seen.some(s => s.path === f.filename)), shown = others.slice(0, 30)
-    changes.push(...shown.map(f => `${f.filename} (${f.status === 'added' ? 'new, ' : f.status === 'removed' ? 'gone, ' : f.status === 'renamed' ? `was ${f.previous_filename}, ` : ''}${f.additions} lines in, ${f.deletions} out)`))
+    changes.push(...shown.map(f => `${f.filename} (${f.status === 'added' ? 'new, ' : f.status === 'removed' ? 'gone, ' : f.status === 'renamed' ? `was ${f.previous_filename}, ` : ''}${f.status === 'removed' ? '' : `${f.additions} ${f.additions === 1 ? 'line' : 'lines'}`}${f.status === 'added' || f.status === 'removed' ? '' : ` in, ${f.deletions} out`})`.replace(', )', ')')))
     if (others.length > shown.length) changes.push(`${others.length - shown.length} more files. All of them together: ${createHash('sha256').update(JSON.stringify(others.map(f => [f.filename, f.sha]))).digest('hex').slice(0, 16)}`)
     const size = pull.labels.map(l => l.name).filter(n => ['patch', 'minor', 'major'].includes(n)).join(', ')
     facts.push({ label: 'Repository', value: `${repository}, team ${team || 'nobody'}` }, ...(size ? [{ label: 'Size', value: size }] : []))

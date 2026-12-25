@@ -244,3 +244,60 @@ describe('One real person alone is not held up', () => {
     assert.deepEqual([s.github.check('handbook', next).conclusion, /No second person\.$/.test(s.github.check('handbook', next).output.title)], ['neutral', true])
   })
 })
+
+describe('A change that would leave one real person alone', () => {
+  const two = { 'strong-accounts.yaml': 'github: {platform: an-owner, security: another-owner}\n' }
+  const start = async (t: any) => {
+    const s = await begin(t, two)
+    for (const name of ['an-owner', 'another-owner']) {
+      const visit = await s.visitor(name), key = s.key(name)
+      await visit.ask('POST', '/keys/add', key.register(JSON.parse((await visit.ask('POST', '/keys/ask', {})).text)))
+      const { id } = s.approval.passkeys.waiting()[0]!
+      s.approval.passkeys.confirm(id, { account: 'the console', what: s.approval.passkeys.confirmText(id) })
+    }
+    s.approval.around.forget()
+    return s
+  }
+  test('Fewer real people', async t => {
+    const s = await start(t), head = s.github.push('org', 'pave/R-9', PAVE, { 'strong-accounts.yaml': 'github: {platform: an-owner, security: no second person}\n' })
+    s.github.green('org', head, 'repository')
+    const n = s.github.pull('org', 'pave/R-9', PAVE, { body: 'Asked by: an-owner' })
+    await s.approval.round()
+    assert.match(s.github.check('org', head).output.title, /have to say yes both, because afterwards one of them is alone/)
+    await (await s.visitor('another-owner')).yes(`org/${n}`, s.key('another-owner'))
+    assert.equal(s.github.check('org', head).status, 'in_progress')
+    await (await s.visitor('an-owner')).yes(`org/${n}`, s.key('an-owner'))
+    assert.equal(s.github.check('org', head).conclusion, 'success')
+  })
+  test('the note does not come back when the service begins again with nothing', async t => {
+    const s = await start(t)
+    assert.equal((await s.approval.around.now()).alone, false)
+    const again = await begin(t, two), visit = await again.visitor('an-owner'), key = again.key('an-owner')
+    await again.approval.round()
+    await visit.ask('POST', '/keys/add', key.register(JSON.parse((await visit.ask('POST', '/keys/ask', {})).text)))
+    const { id } = again.approval.passkeys.waiting()[0]!
+    again.approval.passkeys.confirm(id, { account: 'the console', what: again.approval.passkeys.confirmText(id) })
+    again.approval.around.forget()
+    assert.deepEqual([(await again.approval.around.now()).real, (await again.approval.around.now()).alone], [['an-owner'], false])
+  })
+})
+
+describe('A practice app', () => {
+  test('its changes need nobody, but a door to outsiders does', async t => {
+    const s = await begin(t, { 'repositories.yaml': 'practice-tea: checkout\n' })
+    s.github.repo('practice-tea', { 'app.yaml': 'name: practice-tea\ncomponents:\n  api: {type: api}\n' })
+    const one = s.change('an-owner', 'one', { 'src/a.ts': 'a\n' }, 'practice-tea'), two = s.change('an-owner', 'two', { 'app.yaml': 'name: practice-tea\ncomponents:\n  api: {type: api, openTo: {public: [read]}}\n' }, 'practice-tea')
+    const three = s.change('an-owner', 'three', { 'app.yaml': 'name: practice-tea\ncomponents:\n  api: {type: api, calls: [partner/bank]}\n' }, 'practice-tea')
+    await s.approval.round()
+    assert.deepEqual([one, two, three].map(c => s.github.check('practice-tea', c.head).conclusion ?? s.github.check('practice-tea', c.head).status), ['neutral', 'in_progress', 'in_progress'])
+    assert.match(s.github.check('practice-tea', two.head).output.title, /Amara or Daniel can read the line that/)
+  })
+  test('the copy of dependabot.yml passes only when it is the one that org has', async t => {
+    const s = await begin(t)
+    s.github.push('org', 'main', PAVE, { 'settings/dependabot.yml': '# why\nversion: 2\nupdates:\n  - {package-ecosystem: npm, directory: /}\n  - {package-ecosystem: docker, directory: /}\n' })
+    const put = (branch: string, text: string) => { const head = s.github.push('refunds', branch, PAVE, { '.github/dependabot.yml': text }); s.github.green('refunds', head, 'app'); s.github.pull('refunds', branch, PAVE); return head }
+    const right = put('pave/R-1', 'version: 2\nupdates:\n  - {package-ecosystem: docker, directory: /}\n'), wrong = put('pave/R-2', 'version: 2\nregistries: {a: {url: evil.example}}\nupdates:\n  - {package-ecosystem: docker, directory: /}\n')
+    await s.approval.round()
+    assert.deepEqual([s.github.check('refunds', right).conclusion, s.github.check('refunds', wrong).status], ['success', 'in_progress'])
+  })
+})

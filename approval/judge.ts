@@ -135,7 +135,7 @@ export function isRehearsal(change: Change, c: Company): boolean {
 export function judge(change: Change, company: Company, facts: Facts): Verdict {
   const problems = change.problems ?? [], rehearsal = isRehearsal(change, company)
   const c = rehearsal ? company : realCompany(company, facts.real)
-  let needs = needsOf(change, c, facts), note: Verdict['note'] = change.practice ? 'practice' : needs.length && rehearsal ? 'rehearsal' : undefined
+  let needs = [...needsOf(change, c, facts), ...(change.leavesOneAlone ? [{ id: 'fewer', count: 2, from: facts.real, not: [], can: 'have to say yes both, because afterwards one of them is alone', did: 'said yes both', word: 'and' as const }] : [])], note: Verdict['note'] = change.practice ? 'practice' : needs.length && rehearsal ? 'rehearsal' : undefined
   if (facts.touches === 2 && needs.length) needs.push(...change.writers.map(w => ({ id: `writer ${w}`, count: 1, from: [w], not: [], can: 'wrote it, and has to touch their key too', did: 'touched their key', word: 'and' as const })))
   if (needs.length && !rehearsal && facts.alone) {
     // One real person alone: one touch of theirs, also for their own change.

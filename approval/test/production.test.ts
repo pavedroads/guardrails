@@ -13,7 +13,7 @@ import { teamText } from './people.ts'
 const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
 const key = { sign: async (bytes: Buffer) => ecdsa('sha256', bytes, privateKey), publicKey: async () => publicKey.export({ type: 'spki', format: 'pem' }) as string }
 const NOW = new Date('2026-12-25T14:00:00Z'), minutesAgo = (n: number): Date => new Date(NOW.getTime() - n * 60_000)
-const APP = workflow('platform-workflows', 'app.yml', BUILD), LOOK = workflow('security-porthos', 'look.yml', 'main')
+const APP = workflow('platform-workflows', 'app.yml', BUILD), LOOK = workflow('security-scanning', 'look.yml', 'main')
 // Plays `gh attestation verify`: a statement here says itself who signed it.
 const check: Checker = async (image, bundles, wanted) => {
   const good = (bundles as any[]).find(b => b.type === wanted.type && wanted.signers.includes(b.signer) && b.repository === wanted.repository && (wanted.number === undefined || b.number === wanted.number) && (b.branch ?? 'main') === wanted.branch && b.image === image.digest)
@@ -26,7 +26,7 @@ async function release(t: any, change: { image?: string, staging?: number, ready
   const store = await fakeRegistry(true), app = change.app ?? 'refunds', team = change.team ?? 'checkout', repo = `pavedroads/${app}`
   t.after(() => store.close())
   const s = await begin(t, played({ 'repositories.yaml': `${[...new Set(['refunds', app])].map(a => `${a}: ${a === app ? team : 'checkout'}\n`).join('')}platform-deployments: platform\n` }), { production: (github, a) => production({ github, numbers: of => a.desk.numbers(of), keep: a.keep, address: ADDRESS, store: store.registry, key, check, organisation: 'pavedroads', app: 6385411, now: () => NOW }) })
-  s.github.repo(app); s.github.repo('security-porthos'); s.github.repo('security-porthos-results').private = true
+  s.github.repo(app); s.github.repo('security-scanning'); s.github.repo('security-scanning-results').private = true
   const numberOf = (name: string): string => String((s.github.repos.get(name) ?? s.github.repos.get(s.github.moved.get(name) ?? ''))?.id ?? 'nobody')
   /** `from`: the repository that its build record names. */
   const image = (name: string, commit: string, signer: string | null = APP, from = app, number = numberOf(from)): Promise<string> => (async () => {
@@ -43,7 +43,7 @@ async function release(t: any, change: { image?: string, staging?: number, ready
   if (!change.unread && !app.startsWith('practice-')) await (await s.visitor('sofia-marques')).yes(`${app}/${work.number}`, s.key('sofia-marques'))
   const commit = s.github.merge(app, work.number), two = await image('two', commit, change.built === undefined ? APP : change.built)
   if (change.staging !== 0) s.github.push('platform-deployments', 'main', PAVE, { [`apps/${app}/staging.yaml`]: text('staging', 'v1.1.0', two, 'R-1076') }, minutesAgo(change.staging ?? 50))
-  if (change.ready !== null) s.github.repos.get('security-porthos')!.proofs[two] = [{ type: READY, signer: LOOK, repository: 'security-porthos', image: two, predicate: { image: two, looked: new Date((change.ready ?? minutesAgo(-2800)).getTime() - 48 * 3_600_000).toISOString(), until: (change.ready ?? minutesAgo(-2800)).toISOString(), exceptions: [] } }]
+  if (change.ready !== null) s.github.repos.get('security-scanning')!.proofs[two] = [{ type: READY, signer: LOOK, repository: 'security-scanning', image: two, predicate: { image: two, looked: new Date((change.ready ?? minutesAgo(-2800)).getTime() - 48 * 3_600_000).toISOString(), until: (change.ready ?? minutesAgo(-2800)).toISOString(), exceptions: [] } }]
   const put = (file: string, record = 'R-1077', branch = `pave/${record}`) => {
     const head = s.github.push('platform-deployments', branch, PAVE, { [`apps/${app}/production.yaml`]: file })
     s.github.green('platform-deployments', head, 'repository')
@@ -57,7 +57,7 @@ async function created(t: any, change: { first?: string, second?: string, later?
   const store = await fakeRegistry(true), app = 'fees', repo = `pavedroads/${app}`
   t.after(() => store.close())
   const s = await begin(t, played({ 'repositories.yaml': 'refunds: checkout\nfees: checkout\nplatform-deployments: platform\n' }), { production: (github, a) => production({ github, numbers: of => a.desk.numbers(of), keep: a.keep, address: ADDRESS, store: store.registry, key, check, organisation: 'pavedroads', app: 6385411, now: () => NOW }) })
-  for (const name of [app, 'security-porthos', 'security-porthos-results']) s.github.repo(name)
+  for (const name of [app, 'security-scanning', 'security-scanning-results']) s.github.repo(name)
   const r = s.github.repos.get(app)!
   r.activity.find(a => a.after === r.branches.main).actor.login = change.first ?? 'pavedroads-org-admin[bot]'
   let commit = s.github.push(app, 'main', change.second ?? PAVE, { 'app.yaml': 'name: fees\n', 'src/server.ts': 'one\n' })
@@ -65,7 +65,7 @@ async function created(t: any, change: { first?: string, second?: string, later?
   const image = store.image(repo, { layers: ['one'] }), text = (environment: string, record: string): string => cell(environment, { app, version: 'v1.0.0', image: `"${image}"`, record })
   for (const type of [BUILD_RECORD, PARTS_LIST]) await attach(store.registry, repo, image, type, Buffer.from(JSON.stringify({ type, signer: APP, repository: app, number: String(s.github.repos.get(app)!.id), branch: 'main', commit, image, predicate: { packages: [{ SPDXID: 'SPDXRef-Base', checksums: [{ algorithm: 'SHA256', checksumValue: 'b'.repeat(64) }] }] } })))
   s.github.push('platform-deployments', 'main', PAVE, { [`apps/${app}/staging.yaml`]: text('staging', 'R-1005') }, minutesAgo(50))
-  s.github.repos.get('security-porthos')!.proofs[image] = [{ type: READY, signer: LOOK, repository: 'security-porthos', image, predicate: { image, looked: minutesAgo(20).toISOString(), until: minutesAgo(-2860).toISOString(), exceptions: [] } }]
+  s.github.repos.get('security-scanning')!.proofs[image] = [{ type: READY, signer: LOOK, repository: 'security-scanning', image, predicate: { image, looked: minutesAgo(20).toISOString(), until: minutesAgo(-2860).toISOString(), exceptions: [] } }]
   const head = s.github.push('platform-deployments', 'pave/R-1006', PAVE, { [`apps/${app}/production.yaml`]: text('production', 'R-1006') })
   s.github.green('platform-deployments', head, 'repository')
   s.github.pull('platform-deployments', 'pave/R-1006', PAVE, { body: 'Asked by: leila-haddad\n\nRun record: R-1006' })
@@ -184,10 +184,10 @@ describe('Any approver of the team puts it live', () => {
   })
   test('Porthos holds it up, and nobody can say yes over that', async t => {
     const r = await release(t), { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077')), issue = { state: 'open', labels: [{ name: 'holds' }], body: `Image: ${r.two}` }
-    r.github.repos.get('security-porthos-results')!.issues.push({ number: 1, user: { login: 'somebody' }, ...issue })
+    r.github.repos.get('security-scanning-results')!.issues.push({ number: 1, user: { login: 'somebody' }, ...issue })
     await r.approval.round()
     assert.doesNotMatch(r.check(head).title, /holds it up/, 'only Porthos itself counts')
-    r.github.repos.get('security-porthos-results')!.issues.push({ number: 2, user: { login: 'pavedroads-porthos[bot]' }, ...issue })
+    r.github.repos.get('security-scanning-results')!.issues.push({ number: 2, user: { login: 'pavedroads-porthos[bot]' }, ...issue })
     await assert.rejects((await r.visitor('sofia-marques')).yes('R-1077', r.key('sofia-marques')), /Porthos holds it up: one finding/)
   })
   const MISSING: [string, Parameters<typeof release>[1], string][] = [
@@ -298,7 +298,7 @@ describe('Stopping and starting again wait for nobody', () => {
     r.github.push('platform-deployments', 'main', PAVE, { [PATH]: r.text('production', 'v1.1.0', r.two, 'R-1077', { ...RUNS, ...more }) }, minutesAgo(4000))
     return r
   }
-  const holds = (r: Awaited<ReturnType<typeof runs>>): void => void r.github.repos.get('security-porthos-results')!.issues.push({ number: 1, user: { login: 'pavedroads-porthos[bot]' }, state: 'open', labels: [{ name: 'holds' }], body: `Image: ${r.two}` })
+  const holds = (r: Awaited<ReturnType<typeof runs>>): void => void r.github.repos.get('security-scanning-results')!.issues.push({ number: 1, user: { login: 'pavedroads-porthos[bot]' }, state: 'open', labels: [{ name: 'holds' }], body: `Image: ${r.two}` })
   const block = (r: Awaited<ReturnType<typeof runs>>): void => void r.github.push('security-guardrails', 'main', 'x', { 'blocked.yaml': `- ${r.two}  # R-1100\n` })
   const WHEN: [string, Parameters<typeof release>[1], (r: Awaited<ReturnType<typeof runs>>) => unknown][] = [
     ['all is well', {}, () => {}], ['Porthos said "ready" long ago', { ready: minutesAgo(600) }, () => {}], ['Porthos has found something', {}, holds], ['our store does not answer', {}, r => r.store.close()],
@@ -427,7 +427,7 @@ describe('An image belongs to the app whose repository built it', () => {
     await (await r.visitor('sofia-marques')).yes(`${NEW}/${work.number}`, r.key('sofia-marques'))
     const commit = r.github.merge(NEW, work.number), three = await r.image('three', commit, APP, NEW)
     r.github.push('platform-deployments', 'main', PAVE, { 'apps/refunds/staging.yaml': r.text('staging', 'v1.2.0', three, 'R-1080') }, minutesAgo(50))
-    r.github.repos.get('security-porthos')!.proofs[three] = [{ type: READY, signer: LOOK, repository: 'security-porthos', image: three, predicate: { image: three, looked: minutesAgo(20).toISOString(), until: minutesAgo(-2800).toISOString(), exceptions: [] } }]
+    r.github.repos.get('security-scanning')!.proofs[three] = [{ type: READY, signer: LOOK, repository: 'security-scanning', image: three, predicate: { image: three, looked: minutesAgo(20).toISOString(), until: minutesAgo(-2800).toISOString(), exceptions: [] } }]
     r.put(r.text('production', 'v1.2.0', three, 'R-1077')); await r.approval.round()
     const text = await page(r)
     assert.match(text, new RegExp(`Built: from ${NEW} at ${commit.slice(0, 7)} on main`))

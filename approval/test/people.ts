@@ -11,7 +11,7 @@ export const TEAMS = {
   security: ['platform', 'amara-mensah: security, daniel-cho: security'],
 } as const
 export const teamText = (name: keyof typeof TEAMS, change: (members: string) => string = m => m, invented = true, buddy: string = TEAMS[name][0]): string => team(name, buddy, change(TEAMS[name][1]), invented)
-export const REPOSITORIES = `.github: platform\nhandbook: platform\nledger: settlement\nmerchant-app: merchants\norg: security\npayments: checkout\npayouts: settlement\nplatform-agents: platform\nplatform-clusters: platform\nplatform-deployments: platform\nplatform-golden-paths: platform\nplatform-images: platform\nplatform-pave: platform\nplatform-workflows: platform\nrefunds: checkout\nsecurity-guardrails: security\nsecurity-porthos: security\nsecurity-porthos-results: security\nspecs: platform\nteam-checkout: checkout\nteam-platform: platform\n`
+export const REPOSITORIES = `.github: platform\nhandbook: platform\nledger: settlement\nmerchant-app: merchants\norg: security\npayments: checkout\npayouts: settlement\nplatform-agents: platform\nplatform-clusters: platform\nplatform-deployments: platform\nplatform-golden-paths: platform\nplatform-images: platform\nplatform-pave: platform\nplatform-workflows: platform\nrefunds: checkout\nsecurity-guardrails: security\nsecurity-scanning: security\nsecurity-scanning-results: security\nspecs: platform\nteam-checkout: checkout\nteam-platform: platform\n`
 
 export function files(more: Record<string, string> = {}): Map<string, string> {
   return new Map(Object.entries({

@@ -18,7 +18,7 @@ import { PERMIT, pae } from './statement.ts'
 import { type VersionAsk, versionLooks } from './tool.ts'
 import { cameThrough, orgWaits, type World } from './world.ts'
 
-export const MINUTES = 30, PORTHOS = 'pavedroads-porthos[bot]', RESULTS = 'security-porthos-results', ORG_ADMIN = 'pavedroads-org-admin[bot]'
+export const MINUTES = 30, PORTHOS = 'pavedroads-porthos[bot]', RESULTS = 'security-scanning-results', ORG_ADMIN = 'pavedroads-org-admin[bot]'
 /** Did one of our Apps make this commit on GitHub, signed by GitHub? A name inside a commit alone says nothing: anybody can write any name there. */
 const made = (c: any, parents: number, ...apps: string[]): boolean => c?.commit?.verification?.verified === true && c.committer?.login === 'web-flow' && apps.includes(c.author?.login) && c.parents?.length === parents
 /** `numbers`: the repositories that GitHub has under a name of this app, each with its number (desk.ts). */
@@ -111,11 +111,11 @@ export function production({ github, numbers, keep, address, store, key, check, 
   }
 
   async function porthos(image: string): Promise<{ until: string, looked: string, exceptions: string[] } | undefined> {
-    const { status, json } = await github.get('security-porthos', `attestations/${image}?per_page=100&predicate_type=${encodeURIComponent(READY)}`, { missing: true, rights: { attestations: 'read', metadata: 'read' } })
+    const { status, json } = await github.get('security-scanning', `attestations/${image}?per_page=100&predicate_type=${encodeURIComponent(READY)}`, { missing: true, rights: { attestations: 'read', metadata: 'read' } })
     let newest: { until: string, looked: string, exceptions: string[] } | undefined
     for (const { bundle } of status === 404 ? [] : json.attestations ?? []) {
       try {
-        const { predicate } = await check(await imageOf(image), [bundle], { type: READY, signers: [workflow('security-porthos', 'look.yml', 'main')], repository: 'security-porthos', branch: 'main' })
+        const { predicate } = await check(await imageOf(image), [bundle], { type: READY, signers: [workflow('security-scanning', 'look.yml', 'main')], repository: 'security-scanning', branch: 'main' })
         if (predicate.image === image && (!newest || predicate.until > newest.until)) newest = { until: String(predicate.until), looked: String(predicate.looked), exceptions: (predicate.exceptions ?? []).map(String) }
       } catch (error) { if (!(error instanceof NoProof)) throw error }
     }

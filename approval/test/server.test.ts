@@ -79,7 +79,7 @@ describe('The first yes of an owner', () => {
     s.github.push('org', 'main', 'an-owner', { 'settings/rules/where.yaml': where(`${many}, specs`) })
     const lines = async (branch: string, names: string): Promise<string> => { s.github.green('org', s.github.push('org', branch, 'an-owner', { 'settings/rules/where.yaml': where(names) }), 'repository'); return /<ul class="changes">(.*?)<\/ul>/.exec((await me.page(`org/${s.github.pull('org', branch, 'an-owner')}`)).text)![1]! }
     assert.equal(await lines('one-less', many), '<li>settings/rules/where.yaml: approval everywhereBut: specs → gone, 5 others stay</li>')
-    assert.equal(await lines('one-more', `${many}, security-porthos, specs`), '<li>settings/rules/where.yaml: approval everywhereBut: none → security-porthos, 6 others stay</li>')
+    assert.equal(await lines('one-more', `${many}, security-scanning, specs`), '<li>settings/rules/where.yaml: approval everywhereBut: none → security-scanning, 6 others stay</li>')
   })
   test('a file in which only a comment is another one is named too', async t => {
     const s = await begun(t, where('org, specs', 'another reason')), me = await s.visitor('an-owner')
@@ -715,9 +715,9 @@ describe('The first two minutes after a start', () => {
 })
 
 test('the round leaves the private repository of the findings alone', async t => {
-  const s = await begin(t, played()); s.github.repo('security-porthos-results').private = true
+  const s = await begin(t, played()); s.github.repo('security-scanning-results').private = true
   await s.approval.round()
-  assert.deepEqual(['refunds', 'security-porthos-results'].map(name => s.github.asked.some(one => one.includes(`/pavedroads/${name}/`))), [true, false])
+  assert.deepEqual(['refunds', 'security-scanning-results'].map(name => s.github.asked.some(one => one.includes(`/pavedroads/${name}/`))), [true, false])
 })
 
 describe('The health of the page', () => {

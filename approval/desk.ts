@@ -65,7 +65,7 @@ export class Desk {
   /** Our repositories, by the names in our own list. GitHub is asked once a minute. `had`: what it said last is new enough. */
   async repositories(had = false): Promise<string[]> {
     if (!this.#there.length || (!had && Date.now() - this.#listed >= 60_000)) {
-      const all = await this.#o.github.everyRepository(), there = all.filter(r => !r.archived && !r.disabled && r.default_branch === 'main' && !['security-porthos-results'].includes(r.name)).map(({ name, id }) => ({ name, id }))
+      const all = await this.#o.github.everyRepository(), there = all.filter(r => !r.archived && !r.disabled && r.default_branch === 'main' && !['security-scanning-results'].includes(r.name)).map(({ name, id }) => ({ name, id }))
       // A name that we have not seen: its line came into org just before it, and we may have read org before that.
       if (there.some(({ name }) => !this.#there.some(had => had.name === name))) this.#o.around.again()
       this.#there = there

@@ -17,11 +17,11 @@ async function begin(t: any, org: Record<string, string> = {}) {
   const github = await new FakeGitHub().start(t), said: string[] = [], down = new Set<string>()
   let now = new Date('2026-12-28T10:00:00Z')                                              // a Monday, with Yuki on call
   const it = { alerts: [...arrive] as any[], late: '', never: false, past: [] as { repository: string, commit: string }[], looks: [] as OpenLook[], broken: false, why: '' }
-  for (const name of ['platform-clusters', 'security-guardrails', 'refunds', 'org', 'security-porthos']) github.repo(name)
+  for (const name of ['platform-clusters', 'security-guardrails', 'refunds', 'org', 'security-scanning']) github.repo(name)
   github.push('org', 'main', 'x', Object.fromEntries(files(org)))
   github.repo('platform-deployments', { 'apps/refunds/production.yaml': cell('production', { components: '{api: {type: api 3.1.0, openTo: {public: [read]}}}' }), 'apps/payouts/production.yaml': cell('production', { app: 'payouts' }) })
   const run = (repository: string, file: string, more = {}) => github.repos.get(repository)!.runs.unshift({ path: `.github/workflows/${file}`, event: 'repository_dispatch', status: 'completed', conclusion: 'success', updated_at: now.toISOString(), ...more })
-  run('org', 'people.yml'); run('org', 'settings.yml'); run('security-porthos', 'look.yml')
+  run('org', 'people.yml'); run('org', 'settings.yml'); run('security-scanning', 'look.yml')
   const server = createServer((q, a) => {
     const [, name = '', rest = ''] = /^\/([^/]+)(.*)$/.exec(q.url!) ?? []
     if (down.has(name)) return a.writeHead(502).end()
@@ -34,7 +34,7 @@ async function begin(t: any, org: Record<string, string> = {}) {
   const at = (name: string): string => `http://127.0.0.1:${(server.address() as any).port}/${name}`
   const make = () => new Outside(':memory:', {
     github: new GitHub({ address: github.address, organisation: 'pavedroads', jwt: async () => 'test' }), now: () => now, past: async () => { if (it.broken) throw new Error('the counter does not answer'); return it.past }, looks: async () => it.looks.filter(l => Date.parse(l.until) > now.getTime()), log: line => said.push(line),
-    look: { site: 'https://pavedroads.dev', approve: 'http://approve', mine: at('mine'), store: at('store'), clusters: ['platform', 'nonprod', 'production'], at, timed: [{ repository: 'org', file: 'people.yml', hours: 1 }, { repository: 'org', file: 'settings.yml', hours: 1 }, { repository: 'security-porthos', file: 'look.yml', hours: 24 }] },
+    look: { site: 'https://pavedroads.dev', approve: 'http://approve', mine: at('mine'), store: at('store'), clusters: ['platform', 'nonprod', 'production'], at, timed: [{ repository: 'org', file: 'people.yml', hours: 1 }, { repository: 'org', file: 'settings.yml', hours: 1 }, { repository: 'security-scanning', file: 'look.yml', hours: 24 }] },
   })
   let outside = make()
   const minutes = async (n: number): Promise<string[]> => { let keys: string[] = []; for (let i = 0; i < n; i++) { now = new Date(now.getTime() + 60_000); keys = (await outside.run()).map(x => x.key) } return keys }
@@ -338,9 +338,9 @@ describe('The check from outside', () => {
   test('a timed run that failed, one that never came, and one that is too old', async t => {
     const s = await begin(t)
     s.run('org', 'people.yml', { conclusion: 'failure' })
-    s.github.repos.get('security-porthos')!.runs.length = 0
+    s.github.repos.get('security-scanning')!.runs.length = 0
     s.run('org', 'settings.yml', { updated_at: '2026-12-28T06:00:00Z' }); s.github.repos.get('org')!.runs.splice(2)
-    assert.deepEqual(await s.minutes(1), ['timed-run-missing org people.yml', 'timed-run-missing org settings.yml', 'timed-run-missing security-porthos look.yml'])
+    assert.deepEqual(await s.minutes(1), ['timed-run-missing org people.yml', 'timed-run-missing org settings.yml', 'timed-run-missing security-scanning look.yml'])
   })
   test('a timed run that is new was not due yet. After three hours it is missing', async t => {
     const s = await begin(t), org = s.github.repos.get('org')!

@@ -13,6 +13,7 @@ import { type Registry, isDigest } from './registry.ts'
 import { PAVE, type Request } from './requests.ts'
 import { plain } from './sheet.ts'
 import { PERMIT, pae } from './statement.ts'
+import { type VersionAsk, versionLooks } from './tool.ts'
 import { cameThrough, type World } from './world.ts'
 
 export const MINUTES = 30, PORTHOS = 'pavedroads-porthos[bot]', RESULTS = 'porthos-results', ORG_ADMIN = 'pavedroads-org-admin[bot]'
@@ -150,7 +151,7 @@ export function production({ github, keep, address, store, key, check, organisat
   }
 
   return {
-    look,
+    look, version: versionLooks({ github, keep, address, store, check, organisation, app }),
     // Only the version goes back. A door or any other line that is new with it needs its yes like any other release.
     async back(cell) {
       const was = cell.before && (await healthy(cell.path)).find(h => h.image === cell.image)
@@ -168,6 +169,7 @@ export function production({ github, keep, address, store, key, check, organisat
       const ask = request.ask!, by = verdict.needs.flatMap(n => n.by)[0]
       if (ask.kind === 'look') return answerLook({ store, key, tool: lookTool, repository: repo('look'), now: now() }, ask, by)
       if (!by) throw new Error('nobody said yes')
+      if (ask.kind === 'version') return { commit: (ask as VersionAsk).commit }                     // Pave compares it with the one it will bring out
       if (ask.kind === 'secret') return { permit: await permitSecret(key, { app: ask.app, environment: ask.environment!, secret: ask.secret!, sealed: ask.sealed!, record: ask.record, approvedBy: by }, now()) }
       return {}
     },

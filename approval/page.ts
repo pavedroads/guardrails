@@ -32,7 +32,7 @@ export const wordPage = (title: string, text: string, me?: string, link?: { to: 
   shell(title, `<h1>${safe(title)}</h1>\n<p>${safe(text)}</p>${link ? `\n<p><a href="${safe(link.to)}">${safe(link.says)}</a></p>` : ''}`, me)
 
 /** The names of things that a program compares. They stand below what a person decides. */
-const EXACT = ['Image', 'Run record', 'Pull request', 'Commit', 'Sealed value']
+const EXACT = ['Image', 'File', 'Run record', 'Pull request', 'Commit', 'Sealed value']
 const word = (seen: Seen): string => seen.state === 'waits' ? 'Waits' : seen.state === 'no' ? 'No' : 'Goes on'
 
 export type ForMe = { me: string, refusal?: string, mayNo: boolean, before?: { head: string, at: string }, waitsForPave: boolean }

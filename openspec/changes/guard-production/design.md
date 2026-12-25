@@ -1,0 +1,63 @@
+# Design
+
+## Context
+
+Security owns this repository, and the code of `pave-approval` in it. That runs on a machine of its own, with a key service beside it (`clusters/approval-machine`). Tried so far: the check on GitHub, set by a workflow.
+
+## Goals / Non-Goals
+
+**Goals:** nobody changes production alone, and nobody has to find a third person. A break-in at Pave or GitHub gives nobody a yes.
+
+**Non-Goals:** who is ready to read a change: the lead says so, and no machine checks it. The form of our files (`specs/rule-card`, `specs/partner-and-exception`).
+
+## Decisions
+
+**One small program,** in TypeScript on Node 26, with few packages of others. It asks GitHub for news every minute, and Pave's API only for what is no pull request, such as a look inside.
+
+**Two proofs for one yes.** The company sign-in says who somebody is. The yes needs a passkey of the same person, which `pave-approval` keeps itself, so whoever breaks the sign-in still can't say yes. It is registered for the full name `approve.pavedroads.localhost`, and signs the digest of what the page shows. Looked at: GitHub's own approval, which an agent can click, and its environments, which know no buddy team.
+
+**GitHub takes the check only from our App,** because a workflow can fake one by its name (tried). Neutral lets a change in without calling it a success (tried).
+
+**An issue proves nothing,** because anybody may open one in a public repository, Apps too (tried). Our programs believe only an App of ours. This one opens every alarm (`clusters/alarms`), and reads a no in `porthos-results` itself.
+
+**Who agrees to anything else is one table,** and each row has a test.
+
+| What | Who agrees |
+|---|---|
+| production secret, extra run, look inside | another one who works on the code |
+| end of an app, a database or files | two, one of them an approver |
+| rest of a team file | an approver of the team or its buddy |
+| end of a team | the buddy team |
+| partner, exception, rule, accepted build version, more trust for an agent, who plays whom, a new name on the rota, rest of `org` | one from Security who did not ask |
+| less trust for an agent | one of a team that uses it, or of Security |
+| two people swap weeks on the rota | the other one of them |
+| path, image file | another one from Platform; for a new image or signer one from Security |
+| package for the clusters | an approver of Platform or Security; while Pave is down two, one from Security |
+| a guest; no "ready", or no 30 minutes in staging | two named people, one from Security |
+| a file in `deployments` while Pave is down | both owners |
+| a new `pave-approval` | one from Security and one from Platform, at its console |
+
+Only these pass without a yes from anybody else, and only when Pave opened them: development and staging, yourself as away, a new app inside the budget, going back, stopping and starting again (`pave/apps`), a package that only opens a partner, the copy of `dependabot.yml`, and names with `practice-`, unless one is public, calls a real partner or brings a new image into production. A robot's version lines pass at level 3.
+
+**Every permit goes into our own store,** because GitHub's registry takes nothing from an App. The store only takes additions, so it also keeps the last commits that came through here, and the day when a second real person first counted.
+
+**One card, one list of cases, three programs.** The command checks files, Kyverno stands in the cluster, Porthos and a small program make the daily round. Looked at: one language for all, but then the command needs a cluster.
+
+## Risks / Trade-offs
+
+- [Whoever holds the approval machine holds every yes] → Two people open it, and each signature is compared with the run records.
+- [It is down, or the sign-in is, so nothing gets into any `main`] → One person goes back or stops by hand (`clusters/delivery`).
+- [A writer touches no key, so an approver with a colleague's laptop can be both people] → We chose fewer steps. `touches: 2` in the card of SEC-03 asks the writer too.
+- [The stand-in keys of invented people get out] → Alone they let in only what belongs to apps and wikis of invented teams.
+- [Without a certificate a program on a laptop can answer in place of our page] → Everybody named hears of each yes at once. Before a second real person comes, the page gets a certificate.
+
+## Not tried yet
+
+- An App of ours that sets the check, and what a red `approval`, set by hand, holds up.
+- Who sent a commit: after a forced push, from a fork, for a suggestion taken on GitHub's page.
+- GitHub taking the App's sign-in from OpenBao, and Kyverno a permit made with our own key.
+- A passkey on `approve.pavedroads.localhost:7080`, without a certificate and through SSH.
+
+## Open Questions
+
+- One of two real people is gone without a last yes, and the other can't lower the number alone. Does the owner want a way out?

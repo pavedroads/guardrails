@@ -1,0 +1,52 @@
+# Tasks
+
+## 1. Try first what nobody has tried
+
+- [ ] 1.1 Try the App `pave-approval` in one public test repository, and nowhere else. By hand, by the owner: let it in there, and make a key in the browser, for this try only. Let the App set `approval` as failed, neutral and passed, and name it in the rule for `main`. See that GitHub refuses the first and lets the other two in. When GitHub wants another right for it, write that down for `org/github-settings`.
+- [ ] 1.2 Let the key service sign. (That a virtual machine starts in a container and keeps its walls was seen on 25 December, `clusters/demo-machine`.) By hand, by the owner: make a new key for the App, put it in, and throw the file and the key from 1.1 away. Let the service sign the App's sign-in, and with a key of its own one permit. See that GitHub gives the App a token, and that a small program finds the permit right.
+- [ ] 1.3 Ask GitHub who sent each commit, with two accounts: another name in the commit, a forced push, a fork, a suggestion taken on the page, a merge of `main`. Compare its answers with what we did, and write down how far back it knows them. The second account may belong to the same person, as in the trial of 24 December.
+- [ ] 1.4 Try to get around the check as somebody with Write: a status called `approval` set by hand, a workflow with that name, the same commit in a second pull request, another target or another size after the yes. See that none of them lets a change in, and note which one can hold a change up.
+- [ ] 1.5 Register a passkey on `approve.pavedroads.localhost:7080`: first a test key that the browser makes up, then, by hand, by the owner, through SSH, one of the laptop and one that lies in a phone. See that a yes with it passes, that the same yes sent a second time is refused, and that the key does not answer the test copy of a pull request.
+- [ ] 1.6 Let the last check (`clusters/last-check`) read the permit from 1.2. See that it starts the image named there, and refuses another image, another app and another signer.
+
+## 2. The rules and the two lists, because the build, Porthos and the clusters read them
+
+- [ ] 2.1 Write the ten cards with their cases, and make a page for each from its card. `checked` says `pull-request, start, every-day` for 01, 03, 05 and 10, `staging, release, every-day` for 02 and 04, `pull-request, start, while-it-runs, every-day` for 06 and 07, and `while-it-runs, every-day` for 08 and 09. The check of `specs/rule-card` passes, each test shows one case refused and one passed, and a changed limit shows on the page.
+- [ ] 2.2 Write `build-versions.yaml` (the versions of `app.yml` and of `tool.yml` that count) and `blocked.yaml` (a digest and a run record on each line). The test gives the check a version whose commit is not on `main` of `workflows`, a blocked image without a digest, and one with the number of its flaw. See that all three are refused, and that the shared build and Porthos follow both lists.
+- [ ] 2.3 Write the refusals, and the warning before a rule gets stricter. See that Leila reads the same words in the command, in the portal and on the pull request, and that the public ones do not say which flaw it is. Set the clock of a test to the day before a rule blocks and to the day itself, and see a warning, then a refusal.
+- [ ] 2.4 Put together what goes into the package for the clusters (`clusters/delivery`). See that there is none without the card of SEC-07, and that the signers and keys that count stand in it. Then merge a stricter SEC-07, block an image and open a partner: see that the new package holds these two, and SEC-07 as it was.
+
+## 3. Who has to say yes
+
+- [ ] 3.1 Write the judge, a part that only thinks: in go the change, the team files and the yeses, out comes who is missing and why. The test plays every scenario of `approval`, and compares the answers with the 96,200 situations of our trial program: where they differ, a requirement says why. With `touches: 2` in the card of SEC-03 the writer is asked too.
+- [ ] 3.2 Write the table of `design.md` as data, with a test for each row. See that what passes without a yes is the list below it, and nothing else. A name with `practice-` passes, but not with a new image in production, as `public` or with a real partner, and `refunds` never. For the shared build, see that the writer does not count as one of the two readers.
+- [ ] 3.3 Find the lines for Security in `app.yaml`. The test runs the 28 risky and the 12 ordinary lines of our trial, and each answer is the same as there.
+- [ ] 3.4 Count the people from `main` of `org`, with the numbers in `accounts.yaml`: signed in or not, away, gone, invented, played, two accounts of one person. A line `security` in the file of another team counts for nothing. The tests pass for one real person, who counts for Platform and Security while these are invented, for the second one who joins, and for one who leaves. See that the note "no second person" does not come back when the service starts again with empty data. Push a line into a test copy of `org` past the check: see that Security is called, and that the line counts for nothing.
+
+## 4. The page and the check
+
+- [ ] 4.1 Build the page: what changes, who wrote it, who read it, what is new since my last yes. See that it works on a small screen and with the keyboard alone, that it does not open inside another page, and that somebody who has never seen it finds out alone what is asked of them.
+- [ ] 4.2 Keep the passkeys. The first of all is registered at the console, and its first yes is for what stands in `org` and `guardrails` that day. The tests show that a later one is refused until the old one or Security has confirmed it, and that its owner is told.
+- [ ] 4.3 Run the App with its key in the key service. See that a new pull request has its text within a minute, that a commit after the yes is asked again, and a request whose file changed on `main` meanwhile, that it waits while `repository.yml` is red or missing, and that nothing is lost while GitHub does not answer. A file for staging passes by itself, but not from a fork, and not with the image of another app. Let the check from outside open an alarm through the App, and see that no program of ours believes the same issue from another account. From here on `org` can ask for `approval` everywhere.
+- [ ] 4.4 Play the rule on GitHub, with two accounts in an invented team: a team of one, three and five, somebody away, a stranger, an agent, Dependabot, a line for Security, two writers. See that each ends as its scenario says, with the word "rehearsal", also in the permit, and that no other app gets one with that word. See that the stand-in keys of two invented people let nothing into `workflows`. With one account alone, play it with test keys, and leave this task open.
+- [ ] 4.5 Write the pages "You are asked for a yes", "Nobody is there" and "My key is gone". See that somebody who did not write them can follow each one without asking.
+
+## 5. The permit, going back and stopping
+
+- [ ] 5.1 Read the proofs and put the signed permit into our store. The test offers a "ready" of 49 hours, a no of Porthos that Pave calls "no answer", an image without a build record, a change nobody else has read, the first files of a new app with one line that is not from our starter code, and a request of a broken Pave. See that nothing is signed, and that the page says why.
+- [ ] 5.2 Let going back pass. The test does it with everybody else away, for a release that goes back by itself, and after somebody clicked "Request changes". See that the check passes within a minute. Then let a broken Pave call something "going back" that also opens a door, or that names a version which was itself taken back: see that both wait for an approver.
+- [ ] 5.3 Block an image, and write the page "Block, pause, put out" for Security. See that all three clusters refuse the image after five minutes, that one person was enough, that lifting it takes two, and that Daniel needs only that page. Block one day of a base, and see that no app is built on it any more.
+- [ ] 5.4 Switch Pave off. Say yes to a package without a version with the test keys of two people, and see that its permit names the digest and both people, says that there is no run record yet, and that two from Platform are not enough. Bring one file into `deployments` with both owners, and see that one alone can't. Then see that one person from Security can still block an image.
+- [ ] 5.5 Answer "that was not me" to a release. See that it goes back, that Security is called, that the image is blocked, that the yeses of this person which nobody has used yet are asked again, and that their key is refused until Security has confirmed it.
+- [ ] 5.6 Sign the permit for a look inside and the one for a production secret (`pave/secrets-and-short-access`), and put both into our store. See that each opens only what it names, that another sealed value is refused, and that both are refused after their time.
+
+## 6. Partners and exceptions
+
+- [ ] 6.1 Ask for the three partners of the story, and write the page "Ask for a partner". Compare the files with our examples, letter for letter. See that an agent and a request without data are refused, and that a company nobody has checked opens nothing.
+- [ ] 6.2 Set the clock of a test to 60 days before the end of a partner, and to the day after it. See that the team and Security are asked, that nothing new ships, and that what runs goes on. Then close the partner, and see that no app reaches it after five minutes.
+- [ ] 6.3 Take E-12 from the request to its end, and write the page "Ask for more time". See it on the page for the yes, on the app's page and in `pave why`. See that a second flaw in `payouts` is still stopped, and that 31 days, SEC-01, SEC-03, an agent, and the number of a flaw in the reason are refused.
+
+## 7. All of it together
+
+- [ ] 7.1 Play the cases in every place that a card names. Make one place too kind on purpose, and see that no package is made. See that the page for the package names the app that would not start again.
+- [ ] 7.2 Break it on purpose: get one change into production alone, with a second account, an agent, a fork, a broken Pave, a stolen sign-in, an owner who switches a rule off for three minutes. See that each try is refused, and make a test of each. Somebody who did not build it tries again for a day, as soon as there is such a person.

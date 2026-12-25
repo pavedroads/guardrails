@@ -1,0 +1,194 @@
+# Spec Delta
+
+## Purpose
+`pave-approval` makes sure that two of our own people stand behind every change that goes forward, and that nobody waits for a yes to go back. It asks for the second factor on its own page, sets the check `approval` on GitHub, and signs the permit that production compares. In these scenarios Leila, Sofia and the others stand for real people, except where it says otherwise.
+
+## ADDED Requirements
+
+### Requirement: Every yes is given on our own page with the second factor
+Every yes SHALL be given on the page of `pave-approval`, with the second factor that this person registered there. The check `approval` SHALL link to that page, and say who wrote the change, who is asked and why. A yes from anywhere else SHALL count as a comment, also "Approve" on GitHub and the word of an agent. A new second factor SHALL count only after the old one, or one person from Security, has confirmed it, and the very first of all at the console of its machine.
+
+#### Scenario: An agent clicks for its person
+- **WHEN** an agent on Yuki's laptop clicks "Approve" on Leila's pull request, with Yuki's sign-in
+- **THEN** `approval` still waits
+
+#### Scenario: Somebody else's key
+- **WHEN** a thief, signed in as Sofia, registers a second factor of their own and says yes with it
+- **THEN** it is refused, because neither Sofia's old key nor Security has confirmed it
+- **AND** Sofia is told at once
+
+### Requirement: One touch is for one change
+A touch SHALL count once, and for nothing but what the page shows. The page SHALL ask for a finger, a face or a PIN each time, and never open inside another page. The second factor SHALL answer this one page, and no other of ours.
+
+#### Scenario: A trick in a test copy
+- **WHEN** the test copy of a pull request shows a page that looks like ours, and Sofia touches their key there
+- **THEN** nothing is agreed, because the key does not answer that address
+
+### Requirement: Somebody else reads the last version of every change
+A pull request into `main` SHALL pass only when everybody who wrote in it has somebody else who read its last version and said yes. Engineers and approvers of the team and of its buddy team may read, at any time. In Platform and Security, and only there, the roles `platform` and `security` count as approver. Product managers read no code. A new commit, another target branch or another release size SHALL end the yeses given before.
+
+#### Scenario: A team of five
+- **GIVEN** Leila opened a pull request in `refunds`, and `approval` says "Leila wrote it. Sofia, Yuki or Owen can read it."
+- **WHEN** Sofia follows the link, reads the change and touches their key
+- **THEN** `approval` passes and says "Leila wrote it, Sofia read it."
+
+#### Scenario: Two people mend each other's lines
+- **WHEN** Marta and Chloe both sent commits to one pull request in `payouts`, and both said yes to its last version
+- **THEN** `approval` passes, and nobody looks for a third person
+
+#### Scenario: A new commit after the yes
+- **WHEN** Leila sends one more commit after Sofia's yes
+- **THEN** `approval` waits again, and shows Sofia what is new
+
+### Requirement: Our own check comes first
+`approval` SHALL let a change in only when our own checks on the same commit are green too: `repository.yml`, or `app.yml` or `tool.yml` where something is built (`workflows/app-build`), and what a repository runs beside it. One that is missing, skipped or made by another workflow SHALL count as red. So GitHub has to ask for `approval` only, in every repository.
+
+#### Scenario: Read, but not clean
+- **WHEN** Tom says yes to Mateo's change in `clusters`, and `repository.yml` is red, because it holds a private address
+- **THEN** `approval` still waits, and names the red check
+
+### Requirement: The writer is the person behind the commits
+The writer SHALL be the person whose account sent the commits to GitHub, never the name written in them. What an agent or Pave wrote SHALL count as written by the person who asked for it. Two of us SHALL read what a stranger wrote, and what an agent wrote without being asked. An agent SHALL never be one of the two. A sender that `pave-approval` can't find out SHALL count as a stranger.
+
+#### Scenario: Another name in the commit
+- **WHEN** Leila sends commits that carry Owen's name, and says yes to them
+- **THEN** they hear "No. You wrote it. Sofia, Yuki or Owen can read it."
+
+### Requirement: The buddy team steps in when nobody is there
+When nobody of the team can give a yes, because they are gone or `away` in the team file, `pave-approval` SHALL ask the buddy team that this team named, for every kind of yes. While an approver of the team is there, the buddy team SHALL not put its apps live. The buddy team of Security is Platform. Platform also SHALL stand in for a buddy team that does not exist yet.
+
+#### Scenario: A team of one
+- **GIVEN** Ines is the whole team Merchants, wrote a change in `merchant-app`, and hears "No. Nobody else has read it yet. Yuki can."
+- **WHEN** Yuki, from the buddy team Checkout, has read it and said yes
+- **THEN** Ines can put it live, and nobody else is needed
+
+#### Scenario: Away
+- **GIVEN** Ines marked themselves as `away`
+- **WHEN** Leila asks to put `merchant-app` live, with a change that Owen has read
+- **THEN** Sofia and Yuki are asked, and the record says why: "Ines is away"
+
+#### Scenario: Somebody of the team is there
+- **WHEN** Ravi, from the buddy team Settlement, wants to put `refunds` live
+- **THEN** they hear "No. refunds belongs to Checkout. Sofia is there."
+
+### Requirement: Security reads a line that opens, lowers or leaves
+A line in `app.yaml` SHALL need the yes of one person from Security who did not write it, when it lets somebody from outside in or do more (`public`, `agents`, `partner/...`), lowers a guard (tier, data, a shorter `keep`), or leaves the path (`custom`). A colleague SHALL read the other lines, if there are any. `pave-approval` SHALL find such a line itself, by comparing the file before and after.
+
+#### Scenario: A door and code in one change
+- **GIVEN** Leila's pull request in `refunds` adds code, and opens `api` to `partner/card-processor`
+- **WHEN** Amara has said yes to that line, and Sofia to the rest
+- **THEN** `approval` passes and says "Leila wrote it. Amara read the line for the card processor, Sofia read the rest."
+
+### Requirement: Any approver of the team puts it live
+A release of an app or a tool SHALL go out with the yes of one approver of the team, also when they wrote or read the change, unless SEC-03 asks for three people. The page SHALL first show every value that will change, and who wrote and who read each change. `pave-approval` SHALL look at every change in it again, and refuse it when one lacks the yes it needed. The first files of a new app need none, if they are exactly our starter code and the answers to `pave app create`.
+
+#### Scenario: An engineer asks
+- **GIVEN** Leila wrote `refunds` v1.1.0, Sofia read it, and Leila asked to put it live as R-1077
+- **WHEN** Leila tries to give that yes too
+- **THEN** they hear "No. You are an engineer. Sofia and Yuki are asked."
+- **AND** when Sofia says yes, `approval` passes: "Leila wrote it, Sofia read it. Sofia is an approver, and said yes."
+
+#### Scenario: A change that nobody else has read
+- **WHEN** Sofia puts a release live, and one commit in it came into `main` without a yes
+- **THEN** no permit is signed, and the page names that commit and who can read it now
+
+#### Scenario: The first version of an app
+- **GIVEN** Ravi made `fees` with `pave app create`, and nobody has read its first files
+- **WHEN** Marta puts v1.0.0 live
+- **THEN** it goes out, but not when one line in them is neither our starter code nor an answer of Ravi's
+
+### Requirement: Nobody gives a right to themselves
+Whoever asks for a right SHALL need the yes of somebody else who may give it. A new account, approver or team needs one person from Security. The buddy of a new team hears of it, and nothing waits. A colleague or an app that changes team, or a team that changes its buddy, needs an approver of each team. Who agrees to anything else, from a budget to the end of an app, SHALL stand in one table (`design.md`), each row with a test.
+
+#### Scenario: Owen becomes an approver
+- **WHEN** Sofia asks that Owen becomes an approver of Checkout
+- **THEN** Amara and Daniel are asked, and a yes from Sofia, Yuki or Owen does not count
+
+#### Scenario: A new team
+- **WHEN** Sofia asks for the team Checkout, with themselves as lead and Settlement as buddy team
+- **THEN** one person from Security is asked, and nobody else
+- **AND** Settlement hears of it
+
+### Requirement: Only what came through here counts
+The files on `main` of `org` and `guardrails` SHALL decide who may say yes, never those in the pull request. A commit there that `pave-approval` did not let in SHALL call Security, and count for nothing until they have said yes to it on the page.
+
+#### Scenario: An owner for three minutes
+- **WHEN** a thief with an owner's sign-in switches the rule of `org` off, pushes the line `evil: approver`, and switches it on again
+- **THEN** within two minutes Amara and Daniel are called, and a yes from `evil` counts for nothing
+
+### Requirement: A robot's version lines need one approver
+When every commit comes from Dependabot or `upkeep` and only version lines changed, one approver SHALL be enough. At level 3 Pave may then merge without a person, but never a new major version, a new maker or the end of a base. `pave-approval` SHALL decide this itself, from the changed lines. Two of us SHALL read a robot's change in `org`, `workflows`, `guardrails`, `clusters` and `agents`, and any line that is no version.
+
+#### Scenario: A new version in payments
+- **WHEN** Dependabot changed one version line in `payments` and nothing else, and Yuki says yes
+- **THEN** `approval` passes with this one approver, and says "only version lines"
+- **AND** the same change in `clusters` waits for a second one of us
+
+### Requirement: Two others read what guards everybody
+A change of the shared build, of a workflow in `images` that signs, of `pave-approval`, of the programs in `org`, or of anything these run SHALL be read by two people who did not write it, one of them from Security. A robot's version line is no exception.
+
+#### Scenario: Tom changes the shared build
+- **WHEN** Tom changes `app.yml` in `workflows`, and Daniel has read it and said yes
+- **THEN** `approval` waits for one more reader, such as Elin or Amara
+
+### Requirement: People are counted, never accounts
+People SHALL be counted from `org/accounts.yaml`: two accounts of one person as one, and one that has never signed in as nobody. In an invented team the rule SHALL run as a rehearsal: as for real between its invented people and the accounts that play them, but it ends as neutral, with the word "rehearsal". A played yes SHALL let in only what one of us wrote for the apps and wikis of invented teams. For all else, and for a right of a real account, a real person SHALL say yes too.
+
+#### Scenario: Two accounts of one person
+- **WHEN** Leila says yes to their own change with a second account
+- **THEN** they hear "No. Both accounts are Leila."
+
+#### Scenario: A rehearsal
+- **GIVEN** in an invented Checkout one real account plays Leila, and another one plays Sofia
+- **WHEN** the first opens a pull request, and the second says yes to it
+- **THEN** `approval` waited for that yes, and ends as neutral with the word "rehearsal"
+
+#### Scenario: Two stand-in keys get out
+- **WHEN** a thief with the stand-in keys of an invented Elin and Daniel says yes to a change in `workflows`
+- **THEN** `approval` waits until a real person has said yes
+
+### Requirement: One real person alone is not held up
+Real people are the owners in `org/strong-accounts.yaml`, who count for Platform and Security while these teams are invented, and everybody in a team that is not invented, once they have signed in. While one alone counts, `approval` SHALL wait for no second one. One touch of theirs is enough, also for their own change, and it ends as neutral with the note "no second person". This SHALL end for good when a second one counts. A change that lowers their number SHALL need the yes of two of them.
+
+#### Scenario: Alone
+- **GIVEN** one owner is the only real person, and all five teams are invented
+- **WHEN** they open a pull request in `handbook`, and touch their key on our page
+- **THEN** `approval` ends as neutral with "no second person", and they can merge
+- **AND** an agent with their GitHub sign-in can't, because it has no touch
+
+#### Scenario: Fewer real people
+- **WHEN** two real people count, and a change takes one of them out of the files
+- **THEN** `approval` waits until both have said yes
+- **AND** only then the other one is alone again, and not held up
+
+### Requirement: The permit names the app, the environment and the image
+After the yes to production, `pave-approval` SHALL sign a permit (`specs/evidence`) for this app, this environment and this image. Before that it SHALL itself read the pull request, the proofs and any no of Porthos, never from Pave. A package of rules and cluster parts SHALL need one too, after the yes of an approver of Platform or Security. While Pave is down, two people SHALL agree to its digest, one of them from Security. A look inside and a new secret SHALL each need a short one.
+
+#### Scenario: "Ready" is too old
+- **WHEN** Sofia says yes, and Porthos said "ready" for this image 49 hours ago
+- **THEN** no permit is signed, and the page says that Porthos has to look again
+
+#### Scenario: Pave says one thing and hands over another
+- **GIVEN** somebody broke into Pave, and a request says v1.1.0 while its pull request names a strange image
+- **WHEN** Sofia opens the page
+- **THEN** it shows the image from the pull request, says that it is not v1.1.0, and signs nothing
+
+#### Scenario: Pave is down
+- **WHEN** Pave is down, and Elin and Daniel say yes to the signed package that mends it, which has no version
+- **THEN** the permit names its digest and both people, says that there is no run record yet, and the clusters can take it
+
+### Requirement: Going back and stopping wait for nobody
+One engineer or approver of the team, or whoever is on call, SHALL be able to stop an app or go back to one of its last two healthy versions: alone, at once, with the second factor. A release that goes back by itself needs nobody. `pave-approval` SHALL see this from the files, not from Pave. One person from Security can pause any app, put anybody out, and block an image or one day of a base. What is blocked gets no permit, and nobody goes back to it. Lifting a block takes two, one from Security.
+
+#### Scenario: Back at 03:12
+- **GIVEN** `refunds` v1.2.0 gets worse at night, and Chloe from Settlement is on call
+- **WHEN** Chloe goes back to v1.1.0 with the second factor
+- **THEN** `approval` asks nobody for a yes, and the permit of v1.1.0 still counts
+- **AND** a "Request changes" that somebody clicks on GitHub holds nothing up
+
+#### Scenario: That was not me
+- **GIVEN** Pave told Sofia that they had just put `refunds` live
+- **WHEN** Sofia answers "that was not me"
+- **THEN** the release stops (`pave/requests-and-records`), and every yes of theirs that was not used yet is asked again
+- **AND** the image is blocked until Security has read it, because a permit can't be taken back
+- **AND** Sofia's second factor counts again only when one person from Security has confirmed it

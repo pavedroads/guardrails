@@ -6,7 +6,7 @@ import type { Keep } from './keep.ts'
 import type { Lists } from './requests.ts'
 
 export type World = { company: Company, lists: Lists, real: string[], alone: boolean, strangers: { repository: string, commit: string }[], at: number }
-type Options = { github: GitHub, keep: Keep, hasKey: (account: string) => boolean, app: number, tries?: Record<string, string>, now?: () => Date }
+type Options = { github: GitHub, keep: Keep, hasKey: (account: string) => boolean, app: number, tries?: Record<string, string>, now?: () => Date, decide?: (company: Company, lists: Lists) => void }
 
 export class Around {
   readonly #o: Options
@@ -22,6 +22,8 @@ export class Around {
     return this.#had!
   }
   forget() { this.#had = undefined }
+  /** Something was decided in a hurry. It counts at once, also while GitHub is silent and the files of a moment ago have to do. */
+  decided() { if (this.#had) { this.#o.decide?.(this.#had.company, this.#had.lists); this.#had = { ...this.#had, at: Math.min(this.#had.at, Date.now() - 30_000) } } }
 
   /** How many real people would count after these files are in? */
   realAfter(world: World, files: { path: string, before?: string, after?: string }[]): number {
@@ -44,9 +46,11 @@ export class Around {
     if (!keep.fact('begun')) { keep.setFact('begun', new Date().toISOString()); if (named.length > 1) keep.setFact('second person', 'the files named two when this service began') }
     if (real.length > 1) keep.setFact('second person', real.join(', '))
     const sec03 = parse(lists.get('rules/sec-03.yaml') ?? '{}')?.limits ?? {}
+    const decided = { versions: parse(lists.get('build-versions.yaml') ?? '{}') ?? {}, blocked: (parse(lists.get('blocked.yaml') ?? '[]') ?? []).map(String), people: Number(sec03.people ?? 2), touches: Number(sec03.touches ?? 1) }
+    this.#o.decide?.(company, decided)                            // whom Security has put out, and what it has blocked, a minute ago (hurry.ts)
     return {
       company, real, alone: !keep.fact('second person') && real.length < 2, strangers, at: Date.now(),
-      lists: { versions: parse(lists.get('build-versions.yaml') ?? '{}') ?? {}, blocked: (parse(lists.get('blocked.yaml') ?? '[]') ?? []).map(String), people: Number(sec03.people ?? 2), touches: Number(sec03.touches ?? 1) },
+      lists: decided,
     }
   }
 

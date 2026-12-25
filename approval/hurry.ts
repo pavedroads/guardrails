@@ -1,0 +1,333 @@
+// A bad hour: somebody said yes in my name, somebody has to go now, an image must start nowhere, an agent has to stop.
+// One person stops it, alone and at once. What this machine decides itself counts from the same second on, also while Pave is silent.
+// The rest is brought to Pave until Pave has taken it. Letting it go on again needs two.
+import { parse } from 'yaml'
+import type { Pave } from './calls.ts'
+import { type Company, isSecurity, personOf, realCompany, same, shortName } from './company.ts'
+import type { Desk } from './desk.ts'
+import type { GitHub, Rights } from './github.ts'
+import { approvers, readers } from './judge.ts'
+import type { Keep } from './keep.ts'
+import { type Passkeys, Refused } from './passkeys.ts'
+import type { Lists, Request } from './requests.ts'
+import { makeSheet, plain, type Sheet } from './sheet.ts'
+import { full, list } from './words.ts'
+import type { Around, World } from './world.ts'
+
+export type What = 'out' | 'block' | 'agent' | 'not-me'
+/** Whatever we know about it beside its name. `accounts`: of the person who is out. `record`, `request`: the yes that was not theirs. `because`: the "not me" that blocked this image. */
+export type More = { accounts?: string[], team?: string, app?: string, version?: string, request?: string, record?: string, because?: number, image?: string, teams?: string[], name?: string }
+export type Event = { n: number, what: What, about: string, more: More, by: string, standIn: boolean, reason: string, at: string, record?: string, ended?: string }
+export type Step = { step: string, done?: string, says?: string }
+export type EndYes = { account: string, standIn: boolean, at: string }
+export type Mine = { id: number, heading: string, request: string, at: string, state: 'waits' | 'went on' | 'asked again' }
+export type Place = { app: string, environment: string, version: string, image: string }
+/** One thing that somebody can do here: what it says on the page and on the button, and what the passkey signs. */
+export type Choice = { what: What, about: string, heading: string, button: string, why: string, now: string[], later: string[], more: More, refusal?: string }
+
+const STEPS: Record<What, string[]> = { out: ['issue', 'pave', 'sign-in'], block: ['issue', 'pave'], agent: ['issue', 'pave'], 'not-me': ['issue', 'pave', 'sign-in'] }
+const BACK: Record<What, string[]> = { out: ['pave again', 'sign-in again', 'issue again'], block: ['pave again', 'issue again'], agent: ['pave again', 'issue again'], 'not-me': [] }
+const OVER = 'It was over before this went out'
+const ISSUES: Rights = { issues: 'write' }, DIGEST = /^sha256:[0-9a-f]{64}$/, NAME = /^[a-z0-9][a-z0-9-]{0,62}$/
+type Options = { keep: Keep, passkeys: Passkeys, github: GitHub, address: string, pave?: Pave, site?: string, log?: (line: string) => void }
+
+export class Hurry {
+  readonly #o: Options
+  around!: Around                        // both are set once by the server, because they ask this one too
+  desk!: Desk
+  #busy: Promise<void> | undefined
+  constructor(options: Options) {
+    this.#o = options
+    this.#db.exec(`
+      CREATE TABLE IF NOT EXISTS hurry (n INTEGER PRIMARY KEY AUTOINCREMENT, what TEXT NOT NULL, about TEXT NOT NULL, more TEXT NOT NULL, by TEXT NOT NULL, stand_in INTEGER NOT NULL,
+        reason TEXT NOT NULL, text TEXT NOT NULL, proof TEXT NOT NULL, at TEXT NOT NULL, record TEXT, ended TEXT) STRICT;
+      CREATE TABLE IF NOT EXISTS hurry_steps (n INTEGER NOT NULL, step TEXT NOT NULL, done TEXT, says TEXT, tries INTEGER NOT NULL DEFAULT 0, next TEXT, PRIMARY KEY (n, step)) STRICT;
+      CREATE TABLE IF NOT EXISTS hurry_ends (n INTEGER NOT NULL, account TEXT NOT NULL, stand_in INTEGER NOT NULL, text TEXT NOT NULL, proof TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (n, account)) STRICT;`)
+  }
+  get #db() { return this.#o.keep.db }
+
+  // What stands here
+
+  all(): Event[] { return (this.#db.prepare('SELECT * FROM hurry ORDER BY n DESC LIMIT 200').all() as any[]).map(event) }
+  one(n: number): Event | undefined { const row = this.#db.prepare('SELECT * FROM hurry WHERE n = ?').get(n) as any; return row && event(row) }
+  open(what?: What): Event[] { return (this.#db.prepare('SELECT * FROM hurry WHERE ended IS NULL ORDER BY n').all() as any[]).map(event).filter(e => !what || e.what === what) }
+  steps(n: number): Step[] { return (this.#db.prepare('SELECT step, done, says FROM hurry_steps WHERE n = ? ORDER BY rowid').all(n) as any[]).map(s => ({ step: s.step, ...(s.done ? { done: s.done } : {}), ...(s.says ? { says: s.says } : {}) })) }
+  ends(n: number): EndYes[] { return (this.#db.prepare('SELECT account, stand_in, at FROM hurry_ends WHERE n = ? ORDER BY at').all(n) as any[]).map(y => ({ account: y.account, standIn: y.stand_in === 1, at: y.at })) }
+  isOut(account: string): boolean { return this.open('out').some(e => e.about === account || e.more.accounts?.includes(account)) }
+
+  /** Counts from this second on, for every question that this machine answers: whoever is out has no right and is asked for nothing, and a blocked image gets no permit. */
+  decide = (company: Company, lists: Lists): void => {
+    for (const { about } of this.open('out')) {
+      for (const team of company.teams.values()) for (const m of team.members) { if (m.name === about) m.away = true; if (m.playedBy && personOf(company, m.playedBy) === about) delete m.playedBy }
+      for (const [account, person] of company.accounts) if (person === about) company.accounts.delete(account)
+      company.owners = company.owners.filter(o => o !== about)
+    }
+    lists.blocked.push(...this.open('block').map(e => e.about))
+  }
+
+  #recordOf = (n: number, step: string): string | undefined => /\bR-\d+\b/.exec(this.steps(n).find(s => s.step === step)?.says ?? '')?.[0]
+  /** Pave brings the change that somebody of Security has touched their key for already. Then nobody is asked a second time. It has to be the run record that Pave named for it, and do nothing else. */
+  covers(request: Request): void {
+    const { change, record } = request
+    if (!change.byPave || !record || !['org', 'guardrails'].includes(change.repository)) return
+    for (const e of this.all()) {
+      const back = e.ended !== undefined && this.#recordOf(e.n, 'pave again') === record
+      if (e.more.because || !(back || (!e.ended && e.record === record))) continue
+      const fits = e.what === 'block' ? change.files.length === 1 && change.files[0]!.path === 'blocked.yaml' && onlyLine(change.files[0]!, e.about, back) && !(back && this.open('block').some(b => b.about === e.about))
+        : e.what === 'out' && !back && change.files.length > 0 && change.files.every(f => onlyWithout(f, e.about, e.more.accounts ?? []))
+      if (!fits) continue
+      if (e.what === 'out') change.asks = ['block']                  // stopping needs one from Security, also when they asked for it themselves
+      const row = this.#db.prepare('SELECT * FROM hurry WHERE n = ?').get(e.n) as any, yeses = back ? this.#db.prepare('SELECT * FROM hurry_ends WHERE n = ?').all(e.n) as any[] : [{ account: e.by, stand_in: row.stand_in, proof: row.proof, text: row.text }]
+      const had = this.#o.keep.answers(request.id, request.sheet.digest)
+      for (const y of yeses) if (!had.some(a => a.account === y.account)) this.#o.keep.answered({ request: request.id, digest: request.sheet.digest, head: request.head, account: y.account, standIn: y.stand_in === 1, answer: 'yes', reason: `It was agreed in a hurry already: ${this.#o.address}/hurry/${e.n}` }, y.text, JSON.parse(y.proof))
+      return
+    }
+  }
+
+  /** Pave has not answered for three minutes. */
+  silent = (): boolean => { const last = this.#o.keep.fact('records since'); return this.#o.pave !== undefined && Date.now() - Date.parse(last ?? '') > 240_000 }
+
+  // What somebody can choose
+
+  /** Everybody whom Security can put out, by team. Real accounts stand apart, so nobody takes the one for the other. */
+  people({ company }: World): { team: string, names: { name: string, role: string, out: boolean }[] }[] {
+    const out = new Set(this.open('out').map(e => e.about)), teams = [...company.teams.values()].map(t => ({ team: t.name, names: t.members.map(m => ({ name: m.name, role: m.role, out: out.has(m.name) })) }))
+    const real = [...new Set([...company.accounts.values(), ...this.open('out').filter(e => e.more.accounts?.length).map(e => e.about)])].filter(p => !teams.some(t => t.names.some(n => n.name === p)))
+    return [...teams, ...(real.length ? [{ team: 'real accounts', names: real.map(name => ({ name, role: 'real account', out: out.has(name) })) }] : [])]
+  }
+
+  /** Each image that some place of ours names now. */
+  async places(): Promise<Place[]> {
+    const { json } = await this.#o.github.get('deployments', 'git/trees/main?recursive=1', { missing: true }).catch(() => ({ json: undefined }))          // GitHub is silent: then somebody names the digest
+    const paths = (json?.tree ?? []).map((f: any) => String(f.path)).filter((p: string) => /^apps\/[a-z0-9-]+\/[a-z]+\.yaml$/.test(p))
+    const cells = await Promise.all(paths.map(async (p: string) => { try { return parse(await this.#o.github.file('deployments', p, 'main') ?? '{}') } catch { return {} } }))
+    const order = ['production', 'staging', 'development']
+    return cells.filter(c => DIGEST.test(String(c?.image)) && NAME.test(String(c.app))).map(c => ({ app: String(c.app), environment: plain(c.environment, 20), version: plain(c.version, 40), image: String(c.image) }))
+      .sort((a, b) => a.app < b.app ? -1 : a.app > b.app ? 1 : order.indexOf(a.environment) - order.indexOf(b.environment))
+  }
+  async agents(): Promise<string[]> {
+    const { json } = await this.#o.github.get('agents', 'git/trees/main?recursive=1', { missing: true })
+    return (json?.tree ?? []).map((f: any) => /^([a-z0-9-]+)\/agent\.yaml$/.exec(String(f.path))?.[1]).filter(Boolean)
+  }
+
+  /** One choice, as the page shows it and the key signs it. `refusal`: this person can't do it, and why. */
+  async choice(what: What, about: string, me: string, standIn: boolean): Promise<Choice | undefined> {
+    const world = await this.around.now(), { company } = world, security = isSecurity(company, me, standIn), ask = `Ask ${list(approvers(company, 'security').map(n => shortName(company, n)), 'or') || 'Security'}.`
+    const had = this.open(what).some(e => e.about === about)
+    if (what === 'out') {
+      const row = this.people(world).flatMap(t => t.names.map(n => ({ ...n, team: t.team }))).find(n => n.name === about)
+      if (!row) return undefined
+      const real = row.role === 'real account' || company.accounts.has(about), accounts = [...company.accounts].filter(([, person]) => person === about).map(([account]) => account), name = real ? about : full(about)
+      const refusal = !security ? `No. Only Security puts somebody out. ${ask}` : same(company, about, me) ? 'No. You can\'t put yourself out. If somebody uses your name, take "That was not me".' : had ? `${name} is out already.` : standIn && real ? 'No. You are played in a rehearsal, so you can put out invented people only.' : undefined
+      return {
+        what, about, heading: `Put ${name} out`, button: `Put ${name} out`, why: `Why does ${name} have to go?`, more: { ...(row.team === 'real accounts' ? {} : { team: row.team }), accounts, name }, ...(refusal ? { refusal } : {}),
+        now: ['This page lets them in no more, and their passkeys are gone.', 'Every yes of theirs that nobody has used yet is asked again.'],
+        later: ['Their sign-in ends. A pass that they still hold ends by itself within ten minutes.', standIn ? 'Their line in org stays, because this is a rehearsal.' : 'Their line leaves org.'],
+      }
+    }
+    if (what === 'block') {
+      if (!DIGEST.test(about)) return undefined
+      const at = (await this.places()).filter(p => p.image === about), app = at[0]?.app, version = at[0]?.version, name = app ? `${app} ${version}` : `the image ${about.slice(7, 19)}`
+      const invented = app !== undefined && company.teams.get(company.repositories.get(app) ?? '')?.invented === true
+      const refusal = !security ? `No. Only Security blocks an image. ${ask}` : had || world.lists.blocked.includes(about) ? `${name[0]!.toUpperCase()}${name.slice(1)} is blocked already.` : standIn && !invented ? 'No. You are played in a rehearsal, so you can block images of invented teams only.' : undefined
+      return {
+        what, about, heading: `Block ${name}`, button: `Block ${name}`, why: `Why must ${name} start nowhere?`, more: app ? { app, version: version! } : {}, ...(refusal ? { refusal } : {}),
+        now: ['It gets no permit any more, and nobody can say yes to a release with it.'],
+        later: [`Within five minutes no cluster starts it.${standIn ? ' A real person of Security has to say yes to that line first, because this is a rehearsal.' : ''}`, ...(at.length ? [`What runs already goes on: ${list(at.map(p => p.environment), 'and')}. To stop it too, pause ${app}.`] : [])],
+      }
+    }
+    if (what === 'agent') {
+      const every = about === 'all', cards = (await Promise.all((every ? await this.agents() : NAME.test(about) ? [about] : []).map(name => this.#o.github.file('agents', `${name}/agent.yaml`, 'main')))).filter(card => card !== undefined)
+      if (!cards.length) return undefined
+      const teams = [...new Set(cards.flatMap(card => { try { return Object.values<any>(parse(card)?.levels ?? {}).flatMap(t => Object.keys(t ?? {})) } catch { return [] } }))].filter(t => company.teams.has(t))      // a card that can't be read stops nobody from stopping it
+      return {
+        what, about, heading: every ? 'Pause all agents' : `Pause the agent ${about}`, button: every ? 'Pause all agents' : `Pause ${about}`, why: every ? 'Why do all agents have to stop?' : `Why does ${about} have to stop?`, more: { teams },
+        now: [had ? 'It is paused already. Your reason stands beside the first one, and both have to be read before it starts again.' : 'It is written down here, with your name and your reason.', `An issue calls ${every ? 'whoever answers for them' : 'whoever answers for it'}.`],
+        later: ['No agent runs anywhere yet. Once one does, Pave gives it no work while this stands.'],
+      }
+    }
+    return undefined
+  }
+  sheet = (choice: Choice, me: string, reason: string): Sheet => makeSheet(choice.heading, [{ label: 'Who or what', value: choice.about }, { label: 'Why', value: reason }, { label: 'Asked by', value: me }], [...choice.now, ...choice.later])
+
+  // What happens
+
+  /** One touch, and it counts. */
+  async start(choice: Choice, by: string, standIn: boolean, reason: string, text: string, proof: object): Promise<Event> {
+    const e = this.#write(choice.what, choice.about, choice.more, by, standIn, reason, text, proof)
+    if (e.what === 'out') for (const account of [e.about, ...e.more.accounts ?? []]) { this.#o.keep.takeBack(account, `${by} put them out`); this.#o.passkeys.out(account) }
+    this.#after()
+    return e
+  }
+
+  /** The last yeses with my name. */
+  mine(me: string): Mine[] {
+    return (this.#db.prepare("SELECT rowid AS id, * FROM answers WHERE account = ? AND answer = 'yes' ORDER BY at DESC, rowid DESC LIMIT 20").all(me) as any[]).map(a => ({
+      id: a.id, heading: String(a.text).split('\n')[0]!, request: a.request, at: a.at, state: a.void ? 'asked again' : this.#used(a) ? 'went on' : 'waits',
+    }))
+  }
+  #used = (a: { request: string, head: string }): boolean => { const [, repository, number] = /^(.+)\/(\d+)$/.exec(a.request) ?? []; return repository ? this.#o.keep.wasLetIn(repository, Number(number), a.head) !== undefined : this.#o.keep.fact(`answered ${a.request}`) === 'passes' }
+
+  /** "That was not me." It needs no key, because the key may be in the wrong hand. `id`: the yes that was not mine. */
+  async notMe(me: string, id?: number, heardBy: 'us' | 'Pave' = 'us', record?: string): Promise<Event> {
+    const { company } = await this.around.now(), standIn = !company.accounts.has(me)
+    const a = id === undefined ? undefined : this.#db.prepare("SELECT * FROM answers WHERE rowid = ? AND account = ? AND answer = 'yes'").get(id, me) as any
+    if (id !== undefined && !a) throw new Refused('No yes with this number has your name.')
+    const said = String(a?.text ?? ''), image = /^Image: .*?(sha256:[0-9a-f]{64})/m.exec(said)?.[1], named = record ?? /^Run record: (R-\d+)/m.exec(said)?.[1] ?? /^(R-\d+)$/.exec(a?.request ?? '')?.[1]
+    const had = this.open('not-me').find(e => e.about === me && e.more.request === a?.request && e.more.record === named)
+    if (had) return had
+    const name = standIn ? full(me) : me, e = this.#write('not-me', me, { name, ...(a ? { request: a.request } : {}), ...(named ? { record: named } : {}), ...(image ? { image } : {}) }, me, standIn, a ? `The yes to "${said.split('\n')[0]}" was not theirs` : named ? `${named} was not theirs` : 'Somebody else may have their sign-in or their key', said, {})
+    if (heardBy === 'Pave') for (const step of ['issue', 'pave']) this.#done(e.n, step, 'Pave has done it')          // they said it there, and Pave called Security already
+    // What was let in and is not merged yet stops here. What is merged goes back through Pave.
+    const [, repository, number] = /^(.+)\/(\d+)$/.exec(a?.request ?? '') ?? []
+    if (repository) this.#o.keep.stop(repository, Number(number), a.head)
+    this.#o.keep.takeBack(me, 'they said: that was not me')
+    this.#o.passkeys.suspend(me)
+    if (a) {
+      // Their no counts for the request as it stands now, also when its text has changed since the yes.
+      const now = repository ? (await this.desk.one(repository, Number(number)).catch(() => undefined))?.request : this.desk.open.get(a.request)?.request
+      this.#o.keep.answered({ request: a.request, digest: now?.sheet.digest ?? a.digest, head: now?.head ?? a.head, account: me, standIn: a.stand_in === 1, answer: 'no', reason: 'The yes with this name was not theirs' }, now?.sheet.text ?? said, {})
+    }
+    if (image && !this.open('block').some(b => b.about === image)) {
+      const block = this.#write('block', image, { because: e.n }, me, standIn, `It came in with a yes that was not from ${name}`, said, {})
+      this.#done(block.n, 'issue', `Security is called for both: number ${e.n}`)
+      if (named) this.#done(block.n, 'pave', `Pave brings the line together with ${named}`)
+    }
+    this.#after()
+    if (repository) await this.desk.one(repository, Number(number)).then(seen => seen && this.desk.settle(seen)).catch(() => { /* the next round does it */ })
+    return e
+  }
+
+  /** Who may end this? Undefined: they may, and theirs is one of the two. */
+  mayEnd(e: Event, me: string, standIn: boolean, world: World): string | undefined {
+    const company = e.standIn ? world.company : realCompany(world.company, world.real), had = this.ends(e.n), short = (names: string[]): string => list(names.map(n => shortName(world.company, n)), 'or')
+    const guards = this.#guards(e, company), others = this.#others(e, company), mine = (names: string[]): boolean => names.some(n => same(company, n, me)) || isSecurity(world.company, me, standIn)
+    if (e.ended) return 'This is over already.'
+    if (e.what === 'not-me') return 'This ends when Security has confirmed a passkey of theirs again.'
+    if (standIn && !e.standIn) return 'No. A real person did this, so real people end it.'
+    if (e.what === 'out' && [e.about, ...e.more.accounts ?? []].some(a => same(company, a, me))) return 'No. Somebody else lets you in again.'
+    if (had.some(y => same(company, y.account, me))) return `Your yes is there. ${short((had.some(y => guards.some(g => same(company, g, y.account))) ? others : guards).filter(n => !same(company, n, me))) || 'Somebody else'} has to say it too.`
+    if (!mine(others)) return `No. Two people end this: ${short(others)}.`
+    if (had.length && !mine(guards) && !had.some(y => guards.some(g => same(company, g, y.account)))) return `No. One of the two has to be ${short(guards)}.`
+    return undefined
+  }
+  /** One of the two is one of these: Security, or for an agent also a team that uses it. */
+  #guards = (e: Event, c: Company): string[] => [...approvers(c, 'security'), ...(e.more.teams ?? []).flatMap(t => readers(c, t))]
+  #others = (e: Event, c: Company): string[] => [...new Set([...this.#guards(e, c), ...approvers(c, 'platform'), ...(e.more.team ? approvers(c, e.more.team, [e.about]) : [])])]
+  /** Two different people, or one touch while there is only one real person. */
+  enough = (e: Event, world: World): boolean => { const had = this.ends(e.n); return had.length > 1 || (had.length === 1 && !had[0]!.standIn && world.alone) }
+
+  endSheet = (e: Event, me: string): Sheet => makeSheet(ENDS[e.what as 'out'](e), [{ label: 'Number', value: String(e.n) }, { label: 'Who or what', value: e.about }, { label: 'Asked by', value: me }], [])
+  async end(e: Event, me: string, standIn: boolean, text: string, proof: object): Promise<boolean> {
+    this.#db.prepare('INSERT OR IGNORE INTO hurry_ends VALUES (?, ?, ?, ?, ?, ?)').run(e.n, me, standIn ? 1 : 0, text, JSON.stringify(proof), new Date().toISOString())
+    if (!this.enough(e, await this.around.now())) return false
+    this.#over(e)
+    return true
+  }
+  #over(e: Event): void {
+    this.#db.prepare('UPDATE hurry SET ended = ? WHERE n = ?').run(new Date().toISOString(), e.n)
+    for (const step of BACK[e.what]) this.#db.prepare('INSERT OR IGNORE INTO hurry_steps (n, step) VALUES (?, ?)').run(e.n, step)
+    this.#after()
+  }
+
+  #write(what: What, about: string, more: More, by: string, standIn: boolean, reason: string, text: string, proof: object): Event {
+    const n = Number(this.#db.prepare('INSERT INTO hurry (what, about, more, by, stand_in, reason, text, proof, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(what, about, JSON.stringify(more), by, standIn ? 1 : 0, reason, text, JSON.stringify(proof), new Date().toISOString()).lastInsertRowid)
+    for (const step of STEPS[what]) this.#db.prepare('INSERT INTO hurry_steps (n, step) VALUES (?, ?)').run(n, step)
+    ;(this.#o.log ?? console.log)(`in a hurry, ${n}: ${by} ${what} ${about}`)
+    return this.one(n)!
+  }
+  #after() { this.around.decided(); void this.round() }
+
+  // What others have to do
+
+  /** Brings each open step on its way, until somebody has taken it. It never throws. */
+  round(): Promise<void> { return this.#busy ??= this.#round().catch(error => (this.#o.log ?? console.log)(`in a hurry: ${error.message}`)).finally(() => { this.#busy = undefined }) }
+  async #round(): Promise<void> {
+    await this.#fromPave()
+    for (const e of this.open('not-me')) if (this.#o.passkeys.keysOf(e.about).length) this.#over(e)          // Security has confirmed a key of theirs again
+    // What came in while this ran is new, so it goes out in the same round. What failed waits a little longer each time, five minutes at most.
+    const due = (): { n: number, step: string, tries: number }[] => this.#db.prepare('SELECT n, step, tries FROM hurry_steps WHERE done IS NULL AND (next IS NULL OR next <= ?) ORDER BY n, rowid').all(new Date().toISOString()) as any[]
+    for (let all = due(); all.length; all = due().filter(s => s.tries === 0)) for (const { n, step, tries } of all) {
+      try { this.#done(n, step, await this.#step(this.one(n)!, step)) }
+      catch (error) { this.#db.prepare('UPDATE hurry_steps SET says = ?, tries = ?, next = ? WHERE n = ? AND step = ?').run(`Not yet: ${plain((error as Error).message, 200)}`, tries + 1, new Date(Date.now() + Math.min(300_000, 10_000 * 2 ** tries)).toISOString(), n, step) }
+    }
+  }
+  #done(n: number, step: string, says: string) { this.#db.prepare('UPDATE hurry_steps SET done = ?, says = ? WHERE n = ? AND step = ?').run(new Date().toISOString(), says, n, step) }
+
+  /** Somebody said "that was not me" to Pave. Pave did its half, and this is ours: their yeses and their key. */
+  async #fromPave(): Promise<void> {
+    for (const { body } of this.#db.prepare(`SELECT body FROM records WHERE body LIKE '%"notMe":[{%'`).all() as { body: string }[]) {
+      const said = JSON.parse(body)
+      for (const { person } of said.notMe ?? []) {
+        const fact = `not me ${said.record} ${person}`
+        if (!NAME.test(String(person)) || this.#o.keep.fact(fact)) continue
+        this.#o.keep.setFact(fact, new Date().toISOString())
+        const a = this.#db.prepare("SELECT rowid AS id FROM answers WHERE account = ? AND answer = 'yes' AND text LIKE ? ORDER BY rowid DESC LIMIT 1").get(person, `%Run record: ${said.record}%`) as { id: number } | undefined
+        await this.notMe(String(person), a?.id, 'Pave', said.record)
+      }
+    }
+  }
+
+  async #step(e: Event, step: string): Promise<string> {
+    const { pave, github } = this.#o, again = step.endsWith(' again')
+    // Over before it went out: then nothing goes out, and nothing has to come back.
+    if (e.ended && e.what !== 'not-me' && !again) return OVER
+    if (again && this.steps(e.n).find(s => s.step === step.slice(0, -6))?.says === OVER) return 'Nothing had gone out'
+    if (step.startsWith('issue')) {
+      const { company } = await this.around.now(), had = this.steps(e.n).find(s => s.step === 'issue')?.says, where = /pavedroads\/([\w.-]+)\/issues\/(\d+)$/.exec(had ?? '')
+      if (again) { if (where) await github.send('POST', where[1]!, `issues/${where[2]}/comments`, { body: `This is over since ${new Date().toISOString().slice(11, 16)} UTC. Two people agreed. Somebody can close this.` }, ISSUES); return 'The issue says so' }
+      const { repository, title, body, assignees } = this.issue(e, company)
+      const all = await github.all(repository, 'issues?state=all&labels=alarm', { rights: ISSUES }), same = all.find(i => String(i.body).includes(`<!-- in a hurry ${e.n} ${e.at} -->`))
+      const { number } = same ?? await github.send('POST', repository, 'issues', { title, body, labels: ['alarm'], ...(assignees.length ? { assignees } : {}) }, ISSUES)
+      return `https://github.com/pavedroads/${repository}/issues/${number}`
+    }
+    if (!pave) throw new Error('Pave is not there')
+    const send = async (paper: string): Promise<any> => {
+      const answer = await pave.call('POST', '/v1/approval/orders', { paper })
+      if (!answer.ok) throw new Error(answer.status >= 500 ? 'Pave does not answer' : `Pave answers ${answer.status}`)
+      return answer.json()
+    }
+    if (step.startsWith('sign-in')) {
+      // "Not me" ends every sign-in and lets them come again. Their key does not count until Security has confirmed it.
+      const orders: ('out' | 'in')[] = e.what === 'not-me' ? ['out', 'in'] : [again ? 'in' : 'out']
+      for (const account of e.more.accounts?.length ? e.more.accounts : [e.about]) for (const order of orders)
+        if ((await send(await pave.order(account, e.by, order))).carried !== true) throw new Error('The sign-in does not take it yet')
+      return again ? 'They can sign in again' : e.what === 'not-me' ? 'Every sign-in of theirs has ended' : 'They can sign in nowhere'
+    }
+    const { app, version, image, record = again ? e.record : undefined } = e.more
+    const said = await send(await pave.hurry({ order: again ? `${e.what} again` : e.what, about: e.about, by: e.by, reason: e.reason, n: e.n, ...(e.standIn ? { rehearsal: true } : {}), app, version, image, record }))
+    if (!/^R-\d+$/.test(String(said.record))) throw new Error('Pave does not know this order yet')          // it took a paper, and that alone does nothing
+    if (!again) this.#db.prepare('UPDATE hurry SET record = ? WHERE n = ?').run(String(said.record), e.n)
+    return [`Pave has written it down as ${said.record}`, said.back ? `every call goes back to the version before: ${said.back}` : ''].filter(Boolean).join(', ')
+  }
+
+  /** In public it says only that something happened, and where to look. Names and reasons stand behind our sign-in. */
+  issue(e: Event, company: Company): { repository: string, title: string, body: string, assignees: string[] } {
+    const { address, site = 'https://pavedroads.dev' } = this.#o, security = (company.teams.get('security')?.members ?? []).filter(m => !m.away && m.role === 'security').map(m => m.name)
+    const team = e.what === 'block' ? company.repositories.get(e.more.app ?? '') : e.more.team, lead = company.teams.get(team ?? '')?.lead, tell = e.what === 'not-me' || !lead ? [...security, ...company.owners] : [lead]
+    // A rehearsal calls no real person at night.
+    const real = e.standIn ? [] : [...new Set(tell.flatMap(p => [...company.accounts].filter(([, person]) => person === p).map(([account]) => account)))], named = tell.filter(p => !company.accounts.has(p)).map(full)
+    const [title, page] = ({ out: ['Somebody was put out', 'do/my-key-is-gone'], block: ['An image was blocked', 'do/that-was-not-me'], agent: [e.about === 'all' ? 'All agents were paused' : `The agent ${e.about} was paused`, 'do/stop-something'], 'not-me': ['Alarm: something for Security', 'do/that-was-not-me'] } as const)[e.what]
+    return {
+      repository: { out: 'org', block: e.more.app && company.repositories.has(e.more.app) ? e.more.app : 'guardrails', agent: 'agents', 'not-me': 'guardrails' }[e.what], title: `${title}${e.standIn ? ' (rehearsal)' : ''}`, assignees: real,
+      body: `${e.what === 'not-me' ? 'Somebody says that a yes with their name was not theirs. Please look at once.' : 'One person stopped this alone, in a hurry.'} Who, what and why is told behind our sign-in only: ${address}/hurry/${e.n}\n\nFor: ${list([...named, ...real.map(a => `@${a}`)], 'and') || 'Security'}. What to do: ${site}/${page}/\n\n<!-- in a hurry ${e.n} ${e.at} -->`,
+    }
+  }
+}
+
+export const ENDS: Record<'out' | 'block' | 'agent', (e: Event) => string> = { out: e => `Let ${e.more.name ?? e.about} in again`, block: e => `Take the block from ${e.more.app ? `${e.more.app} ${e.more.version}` : `the image ${e.about.slice(7, 19)}`}`, agent: e => e.about === 'all' ? 'Start all agents again' : `Start the agent ${e.about} again` }
+const event = (row: any): Event => ({ n: row.n, what: row.what, about: row.about, more: JSON.parse(row.more), by: row.by, standIn: row.stand_in === 1, reason: row.reason, at: row.at, ...(row.record ? { record: row.record } : {}), ...(row.ended ? { ended: row.ended } : {}) })
+
+/** One line more, or one line less, and it is about this image. */
+function onlyLine(file: { before?: string, after?: string }, image: string, gone: boolean): boolean {
+  const lines = (text?: string): string[] => (text ?? '').split('\n').filter(l => l.trim() && !l.startsWith('#') && l.trim() !== '[]'), [less, more] = gone ? [file.after, file.before] : [file.before, file.after]
+  const had = lines(less), added = lines(more).filter(l => !had.includes(l))
+  return added.length === 1 && lines(more).length === had.length + 1 && new RegExp(`^- ${image}( #.*)?$`).test(added[0]!)
+}
+/** The file is the same but for this person: their line in a team, their number, the places where they play somebody. */
+function onlyWithout(file: { path: string, before?: string, after?: string }, person: string, accounts: string[]): boolean {
+  if (!/^(teams\/[a-z0-9-]+|accounts)\.yaml$/.test(file.path) || file.before === undefined || file.after === undefined) return false
+  const gone = new Set([person, ...accounts]), without = (all: any): any => Object.fromEntries(Object.entries<any>(all ?? {}).filter(([k]) => !gone.has(k)).map(([k, line]) => [k, line && typeof line === 'object' && gone.has(String(line.playedBy).toLowerCase()) ? (({ playedBy, ...rest }) => Object.keys(rest).length === 1 && rest.role ? rest.role : rest)(line) : line]))
+  const before = parse(file.before), after = parse(file.after)
+  return file.path === 'accounts.yaml' ? JSON.stringify(without(before)) === JSON.stringify(after) : JSON.stringify({ ...before, members: without(before.members) }) === JSON.stringify(after)
+}

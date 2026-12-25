@@ -29,7 +29,7 @@ async function pave(t: any, list: unknown[]) {
       if (method === 'POST' && path === '/v1/approval/answers') { answers.push(body); return Response.json({}) }
       return new Response('', { status: 404 })
     },
-    order: async () => 'a paper',
+    order: async () => 'a paper', hurry: async () => 'a paper',
   }
   const tool = store.image('pavedroads/look', { layers: ['look'] })
   const s = await begin(t, played(), { pave: fake, production: (github, a) => production({ github, keep: a.keep, address: ADDRESS, store: store.registry, key, check: async () => { throw new Error('nothing to check') }, organisation: 'pavedroads', app: 6385411, lookTool: tool }) })

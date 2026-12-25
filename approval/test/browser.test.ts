@@ -45,7 +45,7 @@ async function browser(t: any, at: string) {
     return result.value
   }
   const go = async (address: string, there: string): Promise<void> => { await run(`location.assign(${JSON.stringify(address)})`); await again(there, () => run(`document.readyState === 'complete' && location.href.includes(${JSON.stringify(there)})`)) }
-  return { run, go, trouble, said: () => again('what the page says', () => run('document.querySelector("#say").textContent')) as Promise<string> }
+  return { send, run, go, trouble, said: () => again('what the page says', () => run('document.querySelector("#say").textContent')) as Promise<string> }
 }
 
 test('a real browser makes a passkey without a certificate, and says yes and no with it', { skip: !CHROME && 'CHROME names no browser' }, async t => {
@@ -68,5 +68,37 @@ test('a real browser makes a passkey without a certificate, and says yes and no 
   await page.run('document.querySelector("#reason").value = "It pays twice"; document.querySelector("#no").click()')
   assert.equal(await page.said(), 'You said no. They read your reason on their pull request.')
   assert.match(s.github.check('refunds', two.head).output.title, /said no: It pays twice$/)
+  assert.deepEqual(page.trouble, [])
+})
+
+test('in a hurry, on a phone, with the keyboard alone: one page after the other, and the whole name on the button', { skip: !CHROME && 'CHROME names no browser' }, async t => {
+  const s = await begin(t, played({ 'strong-accounts.yaml': 'github: {platform: an-owner, security: another-owner}\n' })), page = await browser(t, s.at)
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 740, deviceScaleFactor: 2, mobile: true })
+  const press = async (key: string, code: number, text?: string): Promise<void> => { for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, ...(text && type === 'keyDown' ? { text } : {}) }) }
+  /** Goes on with the tab key until this stands under it, and opens it. */
+  const open = async (name: string, there: string): Promise<void> => {
+    for (let n = 0; await page.run('(at => at?.matches("a") ? (at.querySelector("b") ?? at).textContent : "")(document.activeElement)') !== name; n++) { assert.ok(n < 60, `the keyboard never reaches ${name}`); await press('Tab', 9) }
+    await press('Enter', 13, '\r')
+    await again(there, () => page.run(`document.readyState === 'complete' && location.pathname === ${JSON.stringify(there)}`))
+    assert.equal(await page.run('document.documentElement.scrollWidth <= innerWidth'), true, `${there} is wider than the phone`)
+  }
+  await page.go(`${ADDRESS}/sign-in?to=/keys`, '/realms/pavedroads/')
+  await page.go(await s.as('an-owner')(await page.run('location.href')), '/keys')
+  await page.run('document.querySelector("#new-key").click()'); await page.said()
+  const { id } = s.approval.passkeys.waiting()[0]!
+  s.approval.passkeys.confirm(id, { account: 'the console', what: s.approval.passkeys.confirmText(id) })
+  await open('In a hurry', '/hurry'); await open('Put somebody out', '/hurry/out'); await open('Owen Price', '/hurry/out/owen-price')
+  assert.deepEqual(await page.run('[document.activeElement.id, document.querySelector("label").textContent, document.querySelector("#go").textContent]'), ['reason', 'Why does Owen Price have to go? One sentence.', 'Put Owen Price out'])
+  await page.send('Input.insertText', { text: 'The laptop was stolen' })
+  await press('Tab', 9); await press('Enter', 13, '\r')
+  assert.equal(await page.said(), 'Owen Price is out.')
+  await again('the page of what happened', () => page.run('location.pathname === "/hurry/1" && document.readyState === "complete"'))
+  assert.match(await page.run('document.querySelector("main")?.innerText ?? document.body.innerText'), /Owen Price is out[\s\S]*The laptop was stolen/)
+  await page.go(`${ADDRESS}/not-me`, '/not-me'); await open('I said no yes here', '/not-me/key')
+  await press('Tab', 9)
+  for (let n = 0; await page.run('document.activeElement?.id') !== 'go'; n++) { assert.ok(n < 20); await press('Tab', 9) }
+  await press('Enter', 13, '\r')
+  assert.equal(await page.said(), 'It has stopped. Security is called.')
+  assert.equal(s.approval.passkeys.keysOf('an-owner').length, 0)
   assert.deepEqual(page.trouble, [])
 })

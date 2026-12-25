@@ -19,7 +19,7 @@ export type Request = {
   theirs: { title: string, text: string }
   change: Change, cell?: Cell, record?: string, ask?: Ask, afterwards?: true, sheet: Sheet
 }
-type Around = { github: GitHub, organisation: string, company: Company, lists: Lists, asker?: (record: string) => string | undefined, ended?: (record: string) => string | undefined, back?: (cell: Cell) => Promise<string | undefined>, try?: true }
+type Around = { github: GitHub, organisation: string, company: Company, lists: Lists, asker?: (record: string) => string | undefined, ended?: (record: string) => string | undefined, back?: (cell: Cell) => Promise<string | undefined> }
 
 // The files whose text decides who is asked, or that a person wants to see value by value.
 const READ: [RegExp, RegExp][] = [
@@ -67,7 +67,7 @@ export async function readRequest(around: Around, repository: string, pull: Pull
     // Some seconds after a push GitHub shows it and does not say yet whose it is. Nobody is blamed for that, and nobody is asked. After two minutes it counts as somebody from outside.
     ...(!sent.length && pull.head.repo?.full_name === `${organisation}/${repository}` && Date.now() - Date.parse(pull.updated_at ?? '') < 120_000 ? { unknown: true } : {}),
   }
-  if (!around.try) problems.push(...await ownCheck(around, repository, pull, listed.some(f => f.filename === CI || f.previous_filename === CI)))
+  problems.push(...await ownCheck(around, repository, pull, listed.some(f => f.filename === CI || f.previous_filename === CI)))
   const cell = byPave && repository === 'deployments' ? cellOf(change) : undefined
   if (cell) {
     const pause = pauseIn(cell.before, cell.now), back = pause || cell.environment !== 'production' ? undefined : await around.back?.(cell)

@@ -7,7 +7,7 @@ import type { Lists } from './requests.ts'
 
 /** `listed`: the images whose line stands on main. `lists.blocked` also has what was blocked here a moment ago. */
 export type World = { company: Company, lists: Lists, listed: string[], real: string[], alone: boolean, strangers: { repository: string, commit: string }[], unreadable: { repository: string, path: string }[], at: number }
-type Options = { github: GitHub, keep: Keep, hasKey: (account: string) => boolean, app: number, tries?: Record<string, string>, now?: () => Date, decide?: (company: Company, lists: Lists) => void }
+type Options = { github: GitHub, keep: Keep, hasKey: (account: string) => boolean, app: number, now?: () => Date, decide?: (company: Company, lists: Lists) => void }
 
 export class Around {
   readonly #o: Options
@@ -34,7 +34,7 @@ export class Around {
   }
 
   async #look(): Promise<World> {
-    const { github, keep, hasKey, tries = {}, now = () => new Date() } = this.#o, strangers: World['strangers'] = []
+    const { github, keep, hasKey, now = () => new Date() } = this.#o, strangers: World['strangers'] = []
     const org = await this.#believed('org', strangers), guard = await this.#believed('guardrails', strangers)
     // What stands in deployments runs, whoever put it there: the clusters follow it, and not us. So this only tells Security, and nothing here waits for the answer.
     await this.#believed('deployments', strangers).catch(() => undefined)
@@ -42,7 +42,6 @@ export class Around {
     const { files: lists, broken: more } = await this.#read('guardrails', guard, path => /^(build-versions|blocked|rules\/sec-03)\.yaml$/.test(path))
     const company = readCompany(files, now())
     this.#org = files
-    for (const [name, team] of Object.entries(tries)) if (!company.repositories.has(name)) company.repositories.set(name, team)
     const keyed = (person: string): boolean => [...company.accounts].some(([account, who]) => who === person && hasKey(account))
     const named = realPeople(company, () => true), real = realPeople(company, keyed)
     // It ends for good when a second one counts, and does not come back when this service begins again with nothing in its hands.

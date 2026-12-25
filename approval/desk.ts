@@ -20,7 +20,6 @@ type Options = {
   github: GitHub, keep: Keep, around: Around, organisation: string, app: number, address: string
   asker?: (record: string) => string | undefined
   production?: Production
-  tries?: Record<string, string>         // a repository for tries only, and the team that plays its owner. It has no check of its own
   everywhere?: boolean                   // false: tools and lists wait for their yes only when Pave opened the pull request
   hurry?: { covers: (request: Request) => void }          // what one of Security has decided in a hurry (hurry.ts)
   log?: (line: string) => void
@@ -96,8 +95,8 @@ export class Desk {
 
   /** Everything about one pull request, asked anew. */
   async see(repository: string, pull: Pull): Promise<Seen> {
-    const { github, organisation, keep, production, asker, tries } = this.#o, world = await this.#o.around.now()
-    const request = await readRequest({ github, organisation, company: world.company, lists: world.lists, ended: record => keep.fact(`ends ${record}`), ...(asker ? { asker } : {}), ...(production ? { back: production.back } : {}), ...(tries?.[repository] ? { try: true as const } : {}) }, repository, pull)
+    const { github, organisation, keep, production, asker } = this.#o, world = await this.#o.around.now()
+    const request = await readRequest({ github, organisation, company: world.company, lists: world.lists, ended: record => keep.fact(`ends ${record}`), ...(asker ? { asker } : {}), ...(production ? { back: production.back } : {}) }, repository, pull)
     const { change } = request, live = request.cell?.environment === 'production', proofs: Proof[] = []
     if (change.goesBack) proofs.push({ what: 'Going back', says: `${request.cell!.version} ran healthy here before`, holds: false })
     // Going back, stopping and starting again bring nothing that main has not named already. So they wait for no proof, and for no store.

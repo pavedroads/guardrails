@@ -177,6 +177,18 @@ describe('Only what came through here counts', () => {
     assert.match((await evil.page(`refunds/${number}`)).text, /No\. You are not one of those we ask/)
     assert.match((await evil.ask('GET', '/')).text, /in org came past us/)
   })
+  test('a commit that came past us counts once Security has read it, and never by whoever sent it', async t => {
+    const s = await begin(t, played({ 'strong-accounts.yaml': 'github: {platform: an-owner, security: another-owner}\n' }))
+    s.approval.keep.setFact('first key', 'today'); s.approval.keep.setFact('second person', 'today')
+    for (const name of ['an-owner', 'another-owner']) { const v = await s.visitor(name), k = s.key(name); await v.ask('POST', '/keys/add', k.register(JSON.parse((await v.ask('POST', '/keys/ask', {})).text))); const { id } = s.approval.passkeys.waiting()[0]!; s.approval.passkeys.confirm(id, { account: 'the console', what: s.approval.passkeys.confirmText(id) }) }
+    s.approval.around.forget(); await s.approval.round()
+    const past = s.github.push('org', 'main', 'an-owner', { 'repositories.yaml': `${files().get('repositories.yaml')}fees: settlement\n` })
+    s.approval.around.forget()
+    assert.equal((await s.approval.around.now()).company.repositories.has('fees'), false)
+    await assert.rejects((await s.visitor('an-owner')).yes(`org/${past}`, s.key('an-owner')), /No\. You wrote it/)
+    await (await s.visitor('another-owner')).yes(`org/${past}`, s.key('another-owner'))
+    assert.equal((await s.approval.around.now()).company.repositories.get('fees'), 'settlement')
+  })
   test('a commit that was let in here moves it on', async t => {
     const s = await begin(t, played())
     s.approval.keep.setFact('first key', 'today')

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { parse } from 'yaml'
 import { type Company, readCompany } from './company.ts'
-import { quiet } from './desk.ts'
+import { flat, quiet } from './desk.ts'
 import { appJwt, GitHub, type Rights } from './github.ts'
 import { openKeys, signAsApp } from './keys.ts'
 import { clock } from './page.ts'
@@ -59,7 +59,7 @@ export class Outside {
   async #answers(address: string, fine: (status: number, text: string) => boolean): Promise<string | undefined> {
     try {
       const answer = await fetch(address, { redirect: 'manual', signal: AbortSignal.timeout(10_000), headers: { 'user-agent': 'pavedroads' } }), text = await answer.text()
-      return fine(answer.status, text) ? undefined : `it answers ${answer.status}`
+      return fine(answer.status, text) ? undefined : answer.ok ? 'it answers, and does nothing' : `it answers ${answer.status}`
     } catch (error) { return (error as Error).name === 'TimeoutError' ? 'it does not answer within 10 seconds' : 'nobody answers there' }
   }
 
@@ -189,7 +189,7 @@ export class Outside {
     const who = !named.length ? 'Nobody stands in the list of who is on call. Whoever reads this first, takes it.' : trouble.security ? `For Security: ${list(named, 'or')}.` : `On call: ${named.join(', then ')}.`
     const says = trouble.security ? `Something for Security to look at. It is told behind our sign-in only: ${look.approve}` : quiet(trouble.says)
     return {
-      title: trouble.security ? 'Alarm: something for Security' : `Alarm: ${quiet(trouble.says).replace(/\.$/, '')}`.slice(0, 200), assignees: real,
+      title: trouble.security ? 'Alarm: something for Security' : `Alarm: ${flat(trouble.says).replace(/\.$/, '')}`.slice(0, 200), assignees: real,
       body: `${says}\n\n${who}\nSince ${clock(now().toISOString())}. What to do: ${look.site}/alarms/${trouble.word}/\n\nThis opens again as long as the trouble goes on. When it is over, somebody closes it.\n\n${mark(trouble)}`,
     }
   }

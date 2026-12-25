@@ -4,7 +4,7 @@ import { describe, test } from 'node:test'
 import type { Pave } from '../calls.ts'
 import { production } from '../production.ts'
 import { pae } from '../statement.ts'
-import { begin, played } from './begin.ts'
+import { ADDRESS, begin, played } from './begin.ts'
 import { fakeRegistry } from './fake-registry.ts'
 
 const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' }), pem = publicKey.export({ type: 'spki', format: 'pem' }) as string
@@ -25,14 +25,14 @@ async function pave(t: any, list: unknown[]) {
     async call(method, path, body) {
       if (it.silent) throw new Error('nobody there')
       if (path === '/v1/approval/asks') return Response.json(it.list)
-      if (path.startsWith('/v1/approval/records')) return Response.json([{ record: 'R-1077', person: 'leila-haddad' }])
+      if (path.startsWith('/v1/approval/records')) return Response.json([{ record: 'R-1077', asked: { person: 'leila-haddad', at: '2026-12-25T10:00:00Z' } }])
       if (method === 'POST' && path === '/v1/approval/answers') { answers.push(body); return Response.json({}) }
       return new Response('', { status: 404 })
     },
     order: async () => 'a paper',
   }
   const tool = store.image('pavedroads/look', { layers: ['look'] })
-  const s = await begin(t, played(), { pave: fake, production: github => production({ github, store: store.registry, key, check: async () => { throw new Error('nothing to check') }, organisation: 'pavedroads', app: 6385411, lookTool: tool }) })
+  const s = await begin(t, played(), { pave: fake, production: (github, a) => production({ github, keep: a.keep, address: ADDRESS, store: store.registry, key, check: async () => { throw new Error('nothing to check') }, organisation: 'pavedroads', app: 6385411, lookTool: tool }) })
   await s.approval.round()
   return { ...s, it, store, tool, state: (record: string) => s.approval.desk.open.get(record)?.title }
 }

@@ -51,7 +51,7 @@ export class Approval {
     const production = parts.production?.(this)
     this.desk = new Desk({
       github: this.github, keep: this.keep, around: this.around, organisation: settings.organisation, app: settings.app, address: settings.address, everywhere: settings.everywhere === true, tries: settings.tries ?? {},
-      asker: record => this.keep.record(record)?.person, ...(production ? { production } : {}), ...(parts.log ? { log: parts.log } : {}),
+      asker: record => this.keep.record(record)?.asked?.person, ...(production ? { production } : {}), ...(parts.log ? { log: parts.log } : {}),
     })
   }
 
@@ -130,9 +130,9 @@ export class Approval {
   }
 
   async #seen(path: string): Promise<Seen> {
-    const [, one = '', two] = /^\/requests\/([A-Za-z0-9._-]+)(?:\/(\d+))?/.exec(path) ?? []
+    const [, one = '', two] = /^\/requests\/([A-Za-z0-9._-]+)(?:\/([0-9a-f]{40}|\d+)(?![0-9a-f]))?/.exec(path) ?? []
     const known = two ? undefined : this.desk.record(one)
-    const seen = known?.request.ask ? await this.desk.askAgain(one) : known ? await this.desk.one(known.request.repository, known.request.number) : two ? await this.desk.one(one, Number(two)) : undefined
+    const seen = known?.request.ask ? await this.desk.askAgain(one) : known ? await this.desk.one(known.request.repository, known.request.number) : two?.length === 40 ? await this.desk.afterwards(one, two) : two ? await this.desk.one(one, Number(two)) : undefined
     if (!seen) throw new Stop(404, 'No open request has this name. It may be merged or closed already.')
     return seen
   }
@@ -199,7 +199,7 @@ export class Approval {
 
   /** The yes is kept already. When GitHub does not answer now, the next round does the rest. */
   async #settle(request: Seen['request']): Promise<Seen | undefined> {
-    try { const seen = request.ask ? await this.desk.askAgain(request.id) : await this.desk.one(request.repository, request.number); if (seen) await this.desk.settle(seen); void this.letters(); return seen } catch (error) { console.error(`${request.id}: ${(error as Error).message}`); return undefined }
+    try { const seen = request.ask ? await this.desk.askAgain(request.id) : request.afterwards ? await this.desk.afterwards(request.repository, request.head) : await this.desk.one(request.repository, request.number); if (seen) await this.desk.settle(seen); void this.letters(); return seen } catch (error) { console.error(`${request.id}: ${(error as Error).message}`); return undefined }
   }
 
   listen(): Promise<ReturnType<typeof createServer>> {
@@ -223,7 +223,7 @@ if (import.meta.main) {
   const check = proofChecker({ trust: new URL('trusted_root.json', here).pathname, gh: '/opt/gh/bin/gh' })
   const approval = new Approval(settings, {
     github, seed: readFileSync(`${settings.secrets}/stand-in.seed`, 'utf8').trim(), pave: openPave(settings.api, signCall(keys)),
-    production: () => production({ github, store, key: openBao(settings.keyService, 'permit', keys.token), check, organisation: settings.organisation, app: settings.app, ...(settings.lookTool ? { lookTool: settings.lookTool } : {}) }),
+    production: a => production({ github, keep: a.keep, address: settings.address, store, key: openBao(settings.keyService, 'permit', keys.token), check, organisation: settings.organisation, app: settings.app, ...(settings.lookTool ? { lookTool: settings.lookTool } : {}) }),
   })
   await approval.listen()
   console.log(`pave-approval listens on ${settings.listen}`)

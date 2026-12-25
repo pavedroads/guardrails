@@ -23,7 +23,7 @@ const check: Checker = async (image, bundles, wanted) => {
 async function release(t: any, change: { image?: string, staging?: number, ready?: Date | null, built?: string | null, unread?: boolean, app?: string } = {}) {
   const store = await fakeRegistry(true), app = change.app ?? 'refunds', repo = `pavedroads/${app}`
   t.after(() => store.close())
-  const s = await begin(t, played({ 'repositories.yaml': `${[...new Set(['refunds', app])].map(a => `${a}: checkout\n`).join('')}deployments: platform\n` }), { production: github => production({ github, store: store.registry, key, check, organisation: 'pavedroads', app: 6385411, now: () => NOW }) })
+  const s = await begin(t, played({ 'repositories.yaml': `${[...new Set(['refunds', app])].map(a => `${a}: checkout\n`).join('')}deployments: platform\n` }), { production: (github, a) => production({ github, keep: a.keep, address: ADDRESS, store: store.registry, key, check, organisation: 'pavedroads', app: 6385411, now: () => NOW }) })
   s.github.repo(app); s.github.repo('porthos'); s.github.repo('porthos-results').private = true
   const image = (name: string, commit: string, signer: string | null = APP): Promise<string> => (async () => {
     const digest = store.image(repo, { layers: [name] })
@@ -72,7 +72,7 @@ describe('Any approver of the team puts it live', () => {
     ['only twelve minutes in staging', { staging: 12 }, /It runs in staging only since 13:48 UTC on 25 December, and it has to run there for 30 minutes/],
     ['never in staging', { staging: 0 }, /This image does not run in staging/], ['no build record', { built: null }, /There is no build record that counts for this image/],
     ['built by another workflow', { built: 'https://github.com/pavedroads/refunds/.github/workflows/own.yml@refs/heads/main' }, /There is no build record that counts/],
-    ['A change that nobody else has read', { unread: true }, /Nobody else has read [0-9a-f]{7}/],
+    ['A change that nobody else has read', { unread: true }, /Nobody else has read the change [0-9a-f]{7}\. It can still be read at http:\/\/approve\.pavedroads\.localhost:7080\/requests\/refunds\/[0-9a-f]{40}/],
   ]
   for (const [what, change, says] of BAD) test(`no permit is signed: ${what}`, async t => {
     const r = await release(t, change), { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077'))
@@ -81,6 +81,16 @@ describe('Any approver of the team puts it live', () => {
     assert.equal(r.check(head).state, 'in_progress')
     assert.match(r.check(head).title, says)
     assert.deepEqual(await r.permits(r.two), [])
+  })
+  test('a change that nobody else has read gets its yes afterwards, and then the release goes on', async t => {
+    const r = await release(t, { unread: true }), { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077')), id = `refunds/${r.commit}`
+    await r.approval.round()
+    const sofia = await r.visitor('sofia-marques')
+    assert.match((await sofia.page(id)).text, /<h1>Read a change that is already in refunds<\/h1>/)
+    await assert.rejects((await r.visitor('leila-haddad')).yes(id, r.key('leila-haddad')), /No\. You wrote it/)
+    assert.equal(await sofia.yes(id, r.key('sofia-marques')), 'Yes. It goes on now, and you can close this page.')
+    await sofia.yes('R-1077', r.key('sofia-marques'))
+    assert.equal(r.check(head).state, 'neutral')
   })
   test('Porthos holds it up, and nobody can say yes over that', async t => {
     const r = await release(t), { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077')), issue = { state: 'open', labels: [{ name: 'holds' }], body: `Image: ${r.two}` }

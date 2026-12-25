@@ -230,7 +230,7 @@ describe('Going back and stopping wait for nobody', () => {
     const [issue] = s.issues('org')
     assert.match(issue.body, /For: Sofia Marques\./)                                       // the lead
     assert.doesNotMatch(issue.title + issue.body, /owen|laptop/i)
-    assert.match(issue.body, /^Security put somebody of your team out, in a hurry\..*\n\n\*\*What to do now:\*\* Talk to them, by voice\./)
+    assert.match(issue.body, /^Security put somebody of your team out, in a hurry\. Their sign-in closes, and .*\n\n\*\*What to do now:\*\* Talk to them, by voice\./, 'the sign-in was not asked yet, so nobody reads that it is closed')
     assert.match(await amara.page(to!), /Owen Price is out[\s\S]*Amara: The laptop was stolen \(rehearsal\)[\s\S]*Pave has written it down as R-2001/)
     // In again: Amara alone is not enough, and Owen's colleague Leila is none of the two.
     assert.match((await (await s.person('leila-haddad')).touch(to!)).say, /^No\. Two people end this: /)

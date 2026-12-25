@@ -53,7 +53,7 @@ export function needsOf(change: Change, c: Company, facts: Pick<Facts, 'people' 
     const row = TABLE.find(r => r.repository.test(change.repository) && r.path.test(file.path))!
     return typeof row.who === 'function' ? row.who(file, change, c) : row.who
   })
-  if (change.without?.length && words.includes('live')) words.push(`without:${change.without.join(', ')}`)
+  if (change.without?.length && words.includes('live')) words.push(`without:${change.without.join(', and ')}`)
   if (change.robot) words.push('two readers')
   const needs = [...new Set(words)].filter(w => w !== 'nobody').flatMap(word => needFor(word, change, team, c, facts))
   // Two of ours read what a stranger wrote, whatever else has to be agreed.

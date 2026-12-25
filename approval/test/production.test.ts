@@ -69,8 +69,8 @@ describe('Any approver of the team puts it live', () => {
   })
   const BAD: [string, Parameters<typeof release>[1], RegExp][] = [
     ['"Ready" is too old', { ready: minutesAgo(60) }, /^(Error: No\. |)Porthos said "ready" at 13:00 UTC on 23 December, and that counts for 48 hours\. Porthos has to look again/],
-    ['only twelve minutes in staging', { staging: 12 }, /It runs in staging only since 13:48 UTC on 25 December, and it has to run there for 30 minutes/],
-    ['never in staging', { staging: 0 }, /This image does not run in staging/], ['no build record', { built: null }, /There is no build record that counts for this image/],
+    ['Porthos still has time to look', { staging: 12, ready: null }, /Porthos has not looked at it yet/],
+    ['no build record', { built: null }, /There is no build record that counts for this image/],
     ['built by another workflow', { built: 'https://github.com/pavedroads/refunds/.github/workflows/own.yml@refs/heads/main' }, /There is no build record that counts/],
     ['built from another branch than main', { branch: 'a-branch' }, /There is no build record that counts/],
     ['A change that nobody else has read', { unread: true }, /Nobody else has read the change [0-9a-f]{7}\. It can still be read at http:\/\/approve\.pavedroads\.localhost:7080\/requests\/refunds\/[0-9a-f]{40}/],
@@ -101,10 +101,16 @@ describe('Any approver of the team puts it live', () => {
     r.github.repos.get('porthos-results')!.issues.push({ number: 2, user: { login: 'pavedroads-porthos[bot]' }, ...issue })
     await assert.rejects((await r.visitor('sofia-marques')).yes('R-1077', r.key('sofia-marques')), /Porthos holds it up: one finding/)
   })
-  test('when Porthos does not answer, somebody from Security stands in', async t => {
-    const r = await release(t, { ready: null }), { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077'))
+  const MISSING: [string, Parameters<typeof release>[1], string][] = [
+    ['Porthos does not answer', { ready: null }, 'Porthos has not looked at it'],
+    ['the cluster with staging is down', { staging: 0 }, 'It has not run in staging'],
+    ['it is urgent', { staging: 12 }, 'It runs in staging only since 13:48 UTC on 25 December, and not for 30 minutes'],
+  ]
+  for (const [when, change, says] of MISSING) test(`when ${when}, somebody from Security stands in`, async t => {
+    const r = await release(t, change), { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077'))
     await r.approval.round()
-    assert.equal(r.check(head).title, 'Leila asked for it. Sofia and Yuki are asked. Porthos has not looked at it. Amara or Daniel has to say yes too.')
+    assert.equal(r.check(head).title, `Leila asked for it. Sofia and Yuki are asked. ${says}. Amara or Daniel has to say yes too.`)
+    assert.ok((await (await r.visitor('sofia-marques')).page('R-1077')).text.includes(`<b>Missing</b> ${says}. So somebody from Security has to say yes too</li>`))
     await (await r.visitor('sofia-marques')).yes('R-1077', r.key('sofia-marques'))
     assert.equal(r.check(head).state, 'in_progress')
     assert.deepEqual(await r.permits(r.two), [])

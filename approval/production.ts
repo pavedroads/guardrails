@@ -123,18 +123,17 @@ export function production({ github, keep, address, store, key, check, organisat
       }
       if (before || !cell.before) out.push(await changes(cell.app, built.commit, before))
     }
-    // 30 minutes in staging, and a look of Porthos. Without one of these, two named people say yes, one of them from Security.
-    const without: string[] = [], staging = await history(`apps/${cell.app}/staging.yaml`)
+    // Half an hour in staging, and a look of Porthos. When that cluster or Porthos is down, two named people sign for what is missing, one of them from Security.
+    const without: string[] = [], instead = (what: string, says: string): void => { without.push(says); out.push({ what, says: `${says}. So somebody from Security has to say yes too`, holds: false, missing: true }) }
+    const staging = await history(`apps/${cell.app}/staging.yaml`), long = (from?: string): boolean => from !== undefined && now().getTime() - Date.parse(from) >= MINUTES * 60_000
     let since: string | undefined
     for (const one of staging) { if (one.image !== cell.image) break; since = one.at }
-    const enough = since !== undefined && now().getTime() - Date.parse(since) >= MINUTES * 60_000
-    if (!since) out.push(holds('Staging', 'This image does not run in staging'))
-    else if (enough) out.push(fine('Staging', `since ${clock(since)}`))
-    else out.push(holds('Staging', `It runs in staging only since ${clock(since)}, and it has to run there for ${MINUTES} minutes`))
+    if (long(since)) out.push(fine('Staging', `since ${clock(since!)}`))
+    else instead('Staging', since ? `It runs in staging only since ${clock(since)}, and not for ${MINUTES} minutes` : 'It has not run in staging')
     const said = await porthos(cell.image)
     if (said && Date.parse(said.until) > now().getTime()) out.push(fine('Porthos', `ready, until ${clock(said.until)}${said.exceptions.length ? `, with ${said.exceptions.join(', ')}` : ''}`))
     else if (said) out.push(holds('Porthos', `Porthos said "ready" at ${clock(said.looked)}, and that counts for 48 hours. Porthos has to look again`))
-    else if (enough) { without.push('Porthos has not looked at it'); out.push(fine('Porthos', 'has not looked at it. So somebody from Security has to say yes too')) }
+    else if (long(since) || long(built?.at)) instead('Porthos', 'Porthos has not looked at it')
     else out.push(holds('Porthos', 'Porthos has not looked at it yet'))
     const stopped = await held(cell.image)
     if (stopped) out.push(holds('Porthos', stopped))

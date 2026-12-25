@@ -3,6 +3,7 @@ import { cameThrough, type Around, type World } from './world.ts'
 import type { GitHub, Rights } from './github.ts'
 import { type Verdict, isRehearsal, judge, mayNot } from './judge.ts'
 import type { Answer, Keep } from './keep.ts'
+import { askRequest } from './asks.ts'
 import { type Request, type Pull, isPractice, readRequest, PAVE } from './requests.ts'
 import { plain } from './sheet.ts'
 import { checkOf } from './table.ts'
@@ -12,7 +13,7 @@ import { list } from './words.ts'
 export type Seen = { request: Request, verdict: Verdict, answers: Answer[], world: World, proofs: Proof[], state: 'waits' | 'passes' | 'no', title: string, at: number }
 /** One thing we looked at ourselves, and what we found. `holds`: nothing goes on before it is right. */
 export type Proof = { what: string, says: string, holds: boolean }
-export type Production = { look: (request: Request, world: World) => Promise<Proof[]>, back: (request: Request) => Promise<string | undefined>, permit: (seen: Seen) => Promise<string>, practice: (request: Request) => Promise<boolean> }
+export type Production = { look: (request: Request, world: World) => Promise<Proof[]>, back: (request: Request) => Promise<string | undefined>, permit: (seen: Seen) => Promise<string>, answer: (seen: Seen) => Promise<object>, practice: (request: Request) => Promise<boolean> }
 type Options = {
   github: GitHub, keep: Keep, around: Around, organisation: string, app: number, address: string
   asker?: (record: string) => string | undefined
@@ -57,9 +58,27 @@ export class Desk {
   }
   #ours = (repository: string, pull: Pull): boolean => this.#o.everywhere === true || repository === 'deployments' || checkOf(repository) === 'app' || pull.user.login === PAVE
 
+  /** The asks of Pave that are no pull request. One that Pave no longer lists is over. */
+  async asks(all: unknown[]): Promise<void> {
+    const world = await this.#o.around.now(), seen = new Set<string>()
+    for (const raw of all.slice(0, 500)) {
+      const request = askRequest(raw, world.company)
+      if (!request) continue
+      seen.add(request.id)
+      await this.settle(this.judged(request, world, [])).catch(error => (this.#o.log ?? console.log)(`${request.id}: ${error.message}`))
+    }
+    for (const [id, had] of this.open) if (had.request.ask && !seen.has(id)) this.open.delete(id)
+  }
+  async askAgain(id: string): Promise<Seen | undefined> {
+    const had = this.open.get(id)
+    if (!had?.request.ask) return undefined
+    const world = await this.#o.around.now(), request = askRequest(had.request.ask, world.company)
+    return request && this.judged(request, world, [])
+  }
+
   /** Everything about one pull request, asked anew. */
   async see(repository: string, pull: Pull): Promise<Seen> {
-    const { github, organisation, keep, production, asker, tries } = this.#o, world = await this.#o.around.now()
+    const { github, organisation, production, asker, tries } = this.#o, world = await this.#o.around.now()
     const request = await readRequest({ github, organisation, company: world.company, lists: world.lists, ...(asker ? { asker } : {}), ...(tries?.[repository] ? { try: true as const } : {}) }, repository, pull)
     const live = request.cell?.environment === 'production', proofs: Proof[] = []
     if (live && production) {
@@ -69,7 +88,11 @@ export class Desk {
       proofs.push(...await production.look(request, world))
       request.change.problems!.push(...proofs.filter(p => p.holds).map(p => p.says))
     } else if (live) request.change.problems!.push('Nobody here can check the proofs yet')
-    const answers = keep.answers(request.id, request.sheet.digest)
+    return this.judged(request, world, proofs)
+  }
+
+  judged(request: Request, world: World, proofs: Proof[]): Seen {
+    const answers = this.#o.keep.answers(request.id, request.sheet.digest)
     const verdict = judge(request.change, world.company, this.facts(world, answers))
     const no = answers.filter(a => a.answer === 'no')
     // What was let in once stays let in, for exactly this commit: the merge may take a minute.
@@ -103,15 +126,30 @@ export class Desk {
   maySayNo = (seen: Seen, account: string, standIn: boolean): boolean => !this.mayNot(seen, account, standIn) || seen.verdict.needs.some(n => n.from.some(name => speaksFor(seen.world.company, account, standIn, name)))
 
   async settle(seen: Seen): Promise<void> {
-    const { request, verdict, world } = seen, { keep, production } = this.#o
+    const { request, verdict } = seen, { keep, production } = this.#o
+    if (request.ask) {
+      if (seen.state === 'waits' || keep.fact(`answered ${request.id}`)) return
+      const more = seen.state === 'passes' && production ? await production.answer(seen) : {}
+      this.#tell(seen, more)
+      keep.setFact(`answered ${request.id}`, seen.state)
+      ;(this.#o.log ?? console.log)(`${request.id}: ${seen.title}`)
+      return
+    }
     if (seen.state === 'passes' && request.cell?.environment === 'production' && production && !keep.permit(request.id, request.sheet.digest) && !request.change.goesBack && !request.change.practice)
       keep.setPermit(request.id, request.sheet.digest, await production.permit(seen))
     const conclusion = seen.state === 'no' ? 'failure' : seen.state === 'waits' ? undefined : verdict.note ? 'neutral' : 'success'
     await this.#check(request, conclusion, seen.title, this.#summary(seen))
     if (seen.state === 'waits') return
     if (seen.state === 'passes') keep.letIn(request.repository, request.number, request.head, seen.title)
-    if (request.record) keep.tell(request.record, { record: request.record, answer: seen.state === 'no' ? 'no' : 'yes', by: seen.answers.map(a => a.account), ...(verdict.note ? { note: verdict.note } : {}), ...(seen.state === 'no' ? { reason: seen.answers.findLast(a => a.answer === 'no')!.reason } : {}) })
-    void world
+    this.#tell(seen)
+  }
+
+  #tell(seen: Seen, more: object = {}): void {
+    const { request: { record }, verdict, answers, world } = seen
+    if (!record) return
+    // A yes that somebody still had to give for nothing, such as a file for staging, has nobody behind it.
+    const by = [...new Set(answers.map(a => world.company.accounts.get(a.account) ?? a.account))]
+    this.#o.keep.tell(record, { record, answer: seen.state === 'no' ? 'no' : 'yes', by, ...(verdict.note === 'rehearsal' || verdict.note === 'no second person' ? { note: verdict.note } : {}), ...(seen.state === 'no' ? { reason: answers.findLast(a => a.answer === 'no')!.reason } : {}), ...more })
   }
 
   #summary({ request, verdict, proofs }: Seen): string {

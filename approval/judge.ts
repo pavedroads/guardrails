@@ -46,12 +46,14 @@ export function ownerOf(change: Change, c: Company): string {
 /** The needs of a change. An empty list: nobody has to say anything. */
 export function needsOf(change: Change, c: Company, facts: Pick<Facts, 'people' | 'read'> = {}): Need[] {
   const team = ownerOf(change, c), { writers } = change
+  if (change.practice) return []
   if (change.robot && !GUARDED.includes(change.repository) && change.repository !== 'deployments')
     return change.level3 ? [] : [agree('robot', approvers(c, team, writers), writers)]
-  const words = change.files.flatMap(file => {
+  const words = change.asks ? [...change.asks] : change.files.flatMap(file => {
     const row = TABLE.find(r => r.repository.test(change.repository) && r.path.test(file.path))!
     return typeof row.who === 'function' ? row.who(file, change, c) : row.who
   })
+  if (change.without?.length && words.includes('live')) words.push(`without:${change.without.join(', ')}`)
   if (change.robot) words.push('two readers')
   const needs = [...new Set(words)].filter(w => w !== 'nobody').flatMap(word => needFor(word, change, team, c, facts))
   // Two of ours read what a stranger wrote, whatever else has to be agreed.
@@ -71,6 +73,8 @@ function needFor(word: string, change: Change, team: string, c: Company, facts: 
       return change.strangers || !writers.length ? [{ ...reading(c, team, writers, 'strangers'), count: 2 }] : writers.map(w => reading(c, team, [w], `reader ${w}`))
     case 'two readers':
       return [{ ...reading(c, team, writers, 'strangers'), count: 2 }]
+    case 'other':         // another one who works on the code
+      return [{ ...agree('other', readers(c, team), writers) }]
     case 'line':          // a line that opens, lowers or leaves: one from Security who did not write it
       return [{ id: `line ${about}`, count: 1, from: security, not: writers, can: `can read the line that ${about}`, did: `read the line that ${about}`, word: 'or' }]
     case 'lost': {        // two people, one of them an approver, after they have seen what would be lost
@@ -101,6 +105,8 @@ function needFor(word: string, change: Change, team: string, c: Company, facts: 
       return [{ ...agree('two', [...new Set([...approvers(c, 'security'), ...approvers(c, 'platform')])], []), count: 2 }, agree('security', approvers(c, 'security'), [])]
     case 'owners':        // while Pave is down both owners bring a file in together
       return [{ ...agree('owners', c.owners, []), count: 2, word: 'and', can: 'have to say yes together, because Pave did not open this', did: 'said yes together' }]
+    case 'without':       // 30 minutes in staging or a look of Porthos are missing: a second named person, from Security, stands in for them
+      return [{ id: 'without', count: team === 'security' ? 2 : 1, from: approvers(c, 'security'), not: [], can: 'has to say yes too', did: 'said yes for Security', word: 'or', why: about }]
     case 'live': {
       const people = approvers(c, team), own = there(c.teams.get(team), approves), away = (c.teams.get(team)?.members ?? []).filter(m => m.away && approves(c.teams.get(team)!, m.role)).map(m => m.name)
       const why = own.length ? undefined : away.length ? `${list(away.map(n => shortName(c, n)), 'and')} ${away.length > 1 ? 'are' : 'is'} away` : `nobody in ${teamName(team || 'this team')} can say yes`
@@ -146,7 +152,7 @@ export function wrote(change: Change, c: Company): string {
   const names = [...new Set(change.writers.map(w => shortName(c, nameIn(c, ownerOf(change, c), w))))]
   if (change.robot) return `${change.robot} wrote it`
   if (change.strangers) return names.length ? `${list(names, 'and')} and somebody from outside wrote it` : 'Somebody from outside wrote it'
-  return `${list(names, 'and') || (change.byPave ? 'Pave' : 'Nobody we know')} ${change.byPave ? 'asked for it' : 'wrote it'}`
+  return `${list(names, 'and') || (change.byPave || change.asks ? 'Pave' : 'Nobody we know')} ${change.byPave || change.asks ? 'asked for it' : 'wrote it'}`
 }
 
 /** A real account that plays somebody in this team goes by the name of the invented person. */
@@ -188,6 +194,7 @@ export function mayNot(change: Change, company: Company, facts: Facts, me: Yes):
   const others = free.length ? `${short(free, open.some(n => n.id === 'live') ? 'and' : 'or')} ${open[0]!.id === 'live' ? (free.length > 1 ? 'are asked' : 'is asked') : 'can read it'}.` : 'Nobody else is there who can.'
   if (open.some(n => n.by.some(b => same(c, b, me.account)))) return `You have said yes already. ${others}`
   const writer = change.writers.find(w => same(company, w, me.account))
+  if (writer && change.asks && !open.some(n => n.id === 'live')) return `No. You asked for it. ${others}`.replace(/can read it\.$/, 'can say yes.')
   if (writer && !open.some(n => n.id === 'live')) return writer === me.account || !company.accounts.has(writer) || !company.accounts.has(me.account) ? `No. You wrote it. ${others}` : `No. Both accounts are ${full(personOf(company, writer))}. ${others}`
   const line = c.teams.get(team)?.members.find(m => speaksFor(c, me.account, me.standIn, m.name))
   if (open.some(n => n.id === 'live')) {

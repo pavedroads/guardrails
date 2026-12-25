@@ -1,0 +1,194 @@
+// What we look at ourselves before a yes to production counts, never at what Pave says about it. Then the permit.
+import { createHash, verify } from 'node:crypto'
+import { parse } from 'yaml'
+import type { Production, Proof, Seen } from './desk.ts'
+import { type GitHub, Said } from './github.ts'
+import { clock } from './page.ts'
+import { type Key, permitImage, permitLook, permitSecret } from './permit.ts'
+import { BUILD_RECORD, CannotLook, type Checker, NoProof, PARTS_LIST, READY, type Statement, besideImage, workflow } from './proofs.ts'
+import { type Registry, isDigest } from './registry.ts'
+import type { Request } from './requests.ts'
+import { plain } from './sheet.ts'
+import { PERMIT, pae } from './statement.ts'
+import { cameThrough, type World } from './world.ts'
+
+export const MINUTES = 30, PORTHOS = 'pavedroads-porthos[bot]', RESULTS = 'porthos-results'
+type Options = { github: GitHub, store: Registry, key: Key, check: Checker, organisation: string, app: number, lookTool?: string, now?: () => Date }
+
+export function production({ github, store, key, check, organisation, app, lookTool, now = () => new Date() }: Options): Production {
+  const repo = (name: string): string => `${organisation}/${name}`
+  const fine = (what: string, says: string): Proof => ({ what, says, holds: false }), holds = (what: string, says: string): Proof => ({ what, says, holds: true })
+
+  /** Which images this file has named on main, newest first, each with the time it came in. */
+  async function history(path: string, most = 40): Promise<{ image: string, version: string, text: string, at: string }[]> {
+    const { json } = await github.get('deployments', `commits?path=${encodeURIComponent(path)}&sha=main&per_page=${most}`), out = []
+    for (const c of json) {
+      const text = await github.file('deployments', path, c.sha)
+      if (text === undefined) break                     // the app ended here once. What was before does not count
+      const cell = parse(text)
+      out.push({ image: String(cell.image), version: String(cell.version), text, at: String(c.commit.committer.date) })
+    }
+    return out
+  }
+
+  /** The two healthy versions before the one that runs. A version that was taken back is none of them. */
+  async function healthy(path: string): Promise<{ image: string, version: string, text: string }[]> {
+    const line: { image: string, version: string, text: string }[] = []
+    for (const one of (await history(path)).reverse()) {
+      const at = line.findIndex(l => l.image === one.image)
+      if (at >= 0) line.splice(at + 1)                  // it went back here: whatever came after it was taken back
+      if (at < 0) line.push(one); else line[at] = one
+    }
+    return line.slice(-3, -1).reverse()
+  }
+
+  async function record(name: string, image: string, world: World, type: string): Promise<Statement> {
+    const beside = await besideImage(store, repo(name), image)
+    return check(beside.image, beside.bundles, { type, signers: (world.lists.versions.app ?? []).map(v => workflow('workflows', 'app.yml', v)), repository: name, branch: 'main' })
+  }
+
+  /** Has everything between the two versions had its yes? */
+  async function changes(name: string, commit: string, before: string | undefined): Promise<Proof> {
+    const what = 'Changes'
+    let all: any[]
+    if (before) {
+      const { json } = await github.get(name, `compare/${before}...${commit}?per_page=100`)
+      if (json.status === 'identical') return fine(what, 'the same commit as before')
+      if (json.status !== 'ahead') return holds(what, 'This version does not follow the one that runs now')
+      if (json.total_commits > json.commits.length) return holds(what, `There are ${json.total_commits} changes in it, more than we can look at. Release in smaller steps`)
+      all = json.commits
+    } else {
+      all = await github.all(name, `commits?sha=${commit}`, { most: 300 })
+      // Pave put the first files there: GitHub's own first commit, and the one with the starter code. Everything after them needs its yes.
+      const first = all.at(-1), second = all.at(-2)
+      const byPave = (c: any): boolean => /^pavedroads-pave\[bot\]$/.test(c?.author?.login ?? c?.committer?.login ?? '') && c.commit?.verification?.verified === true
+      if (first && byPave(first)) all.pop()
+      if (second && byPave(second)) all.pop()
+    }
+    const open: string[] = []
+    for (const c of all) if (!await cameThrough(github, app, name, c.sha)) open.push(`${c.sha.slice(0, 7)} (${plain(String(c.commit?.message ?? '').split('\n')[0], 60)})`)
+    if (open.length) return holds(what, `Nobody else has read ${open.slice(0, 3).join(', ')}${open.length > 3 ? ` and ${open.length - 3} more` : ''}`)
+    return fine(what, all.length ? `${all.length === 1 ? 'one change' : `${all.length} changes`}, each let in here` : 'only the first files, which Pave made')
+  }
+
+  async function porthos(image: string): Promise<{ until: string, looked: string, exceptions: string[] } | undefined> {
+    const { status, json } = await github.get('porthos', `attestations/${image}?per_page=100&predicate_type=${encodeURIComponent(READY)}`, { missing: true, rights: { attestations: 'read', metadata: 'read' } })
+    let newest: { until: string, looked: string, exceptions: string[] } | undefined
+    for (const { bundle } of status === 404 ? [] : json.attestations ?? []) {
+      try {
+        const { predicate } = await check(await imageOf(image), [bundle], { type: READY, signers: [workflow('porthos', 'look.yml', 'main')], repository: 'porthos', branch: 'main' })
+        if (predicate.image === image && (!newest || predicate.until > newest.until)) newest = { until: String(predicate.until), looked: String(predicate.looked), exceptions: (predicate.exceptions ?? []).map(String) }
+      } catch (error) { if (!(error instanceof NoProof)) throw error }
+    }
+    return newest
+  }
+  const images = new Map<string, Awaited<ReturnType<typeof besideImage>>['image']>()
+  const imageOf = async (image: string) => images.get(image) ?? Promise.reject(new CannotLook('the image was not read yet'))
+
+  async function look(request: Request, world: World): Promise<Proof[]> {
+    const cell = request.cell!, out: Proof[] = []
+    if (!isDigest(cell.image)) return out
+    try { images.clear(); images.set(cell.image, (await besideImage(store, repo(cell.app), cell.image)).image) } catch { return [holds('Image', 'It is not in our store yet')] }
+    if (request.change.goesBack) return [fine('Going back', `${cell.version} ran healthy here before`)]
+    let built: Statement | undefined
+    try {
+      built = await record(cell.app, cell.image, world, BUILD_RECORD)
+      out.push(fine('Built', `from ${built.repository} at ${built.commit.slice(0, 7)} on main, by ${built.signer.replace(/^.*\/workflows\//, '')}`))
+      const parts = await record(cell.app, cell.image, world, PARTS_LIST), base = parts.predicate?.packages?.find((p: any) => p.SPDXID === 'SPDXRef-Base')
+      const sum = `sha256:${base?.checksums?.find((c: any) => c.algorithm === 'SHA256')?.checksumValue}`
+      out.push(world.lists.blocked.includes(sum) ? holds('Parts', 'Security has blocked the base it stands on') : fine('Parts', `${parts.predicate?.packages?.length ?? 0} of them, all on its list`))
+    } catch (error) {
+      if (!(error instanceof NoProof)) throw error
+      out.push(holds('Built', error.message))
+    }
+    if (built) {
+      // The number is only a name. When it exists already it has to be this very commit.
+      const named = await github.get(cell.app, `commits/${encodeURIComponent(cell.version)}`, { missing: true })
+      if (named.status === 200 && named.json.sha !== built.commit) out.push(holds('Version', `This image is not ${cell.version}. That one was made from ${String(named.json.sha).slice(0, 7)}, and this image from ${built.commit.slice(0, 7)}`))
+      let before: string | undefined
+      if (cell.before) {
+        before = await record(cell.app, String(cell.before.image), world, BUILD_RECORD).then(r => r.commit, async error => {
+          if (!(error instanceof NoProof)) throw error          // no proof for the old one: then its number has to lead to a commit
+          const tag = await github.get(cell.app, `commits/${encodeURIComponent(String(cell.before.version))}`, { missing: true })
+          return tag.status === 200 ? String(tag.json.sha) : undefined
+        })
+        if (!before) out.push(holds('Changes', `Nobody can tell which commit ${plain(cell.before.version, 40)} was made from`))
+      }
+      if (before || !cell.before) out.push(await changes(cell.app, built.commit, before))
+    }
+    // 30 minutes in staging, and a look of Porthos. Without one of these, two named people say yes, one of them from Security.
+    const without: string[] = [], staging = await history(`apps/${cell.app}/staging.yaml`)
+    let since: string | undefined
+    for (const one of staging) { if (one.image !== cell.image) break; since = one.at }
+    const enough = since !== undefined && now().getTime() - Date.parse(since) >= MINUTES * 60_000
+    if (!since) out.push(holds('Staging', 'This image does not run in staging'))
+    else if (enough) out.push(fine('Staging', `since ${clock(since)}`))
+    else out.push(holds('Staging', `only since ${clock(since)}. It has to run there for ${MINUTES} minutes`))
+    const said = await porthos(cell.image)
+    if (said && Date.parse(said.until) > now().getTime()) out.push(fine('Porthos', `ready, until ${clock(said.until)}${said.exceptions.length ? `, with ${said.exceptions.join(', ')}` : ''}`))
+    else if (said) out.push(holds('Porthos', `said "ready" at ${clock(said.looked)}, and that counts for 48 hours. Porthos has to look again`))
+    else if (enough) { without.push('Porthos has not looked at it'); out.push(fine('Porthos', 'has not looked at it. So somebody from Security has to say yes too')) }
+    else out.push(holds('Porthos', 'has not looked at it yet'))
+    const stopped = await held(cell.image)
+    if (stopped) out.push(holds('Porthos', stopped))
+    if (without.length) request.change.without = without
+    return out
+  }
+
+  async function held(image: string): Promise<string | undefined> {
+    try {
+      const all = await github.all(RESULTS, 'issues?state=open&labels=holds', { rights: { issues: 'read', metadata: 'read' } })
+      const ours = all.filter(i => i.user?.login === PORTHOS && !i.pull_request && String(i.body).includes(image))
+      return ours.length ? `holds it up: ${ours.length === 1 ? 'one finding' : `${ours.length} findings`}. The team and Security can read ${ours.length === 1 ? 'it' : 'them'} in ${RESULTS}` : undefined
+    } catch (error) { if (error instanceof Said && error.status === 422) return 'We can\'t read whether it holds something up'; throw error }
+  }
+
+  return {
+    look,
+    async back(request) {
+      const cell = request.cell!, was = (await healthy(cell.path)).find(h => h.image === cell.image)
+      if (!was) return undefined
+      // Only the version goes back. A line that is new with it needs its yes like any other release.
+      const bare = (text: string): string => JSON.stringify(Object.entries(parse(text)).filter(([k]) => k !== 'record').sort(([a], [b]) => a < b ? -1 : 1))
+      return bare(was.text) === bare(request.change.files[0]!.after!) ? was.version : undefined
+    },
+    async permit(seen: Seen) {
+      const { request, verdict } = seen, cell = request.cell!, live = verdict.needs.find(n => n.id === 'live' || n.id === 'alone')
+      if (!live?.by[0]) throw new Error('nobody said yes to production')
+      return permitImage(store, key, {
+        app: cell.app, environment: 'production', image: cell.image, record: cell.record, approvedBy: live.by[0],
+        cell: { path: cell.path, sha256: createHash('sha256').update(request.change.files[0]!.after!).digest('hex') }, ...(verdict.note === 'rehearsal' ? { rehearsal: true as const } : {}),
+      }, now())
+    },
+    async answer({ request, verdict }: Seen) {
+      const ask = request.ask!, by = verdict.needs.flatMap(n => n.by)[0]
+      if (!by) throw new Error('nobody said yes')
+      if (ask.kind === 'secret') return { permit: await permitSecret(key, { app: ask.app, environment: ask.environment!, secret: ask.secret!, sealed: ask.sealed!, record: ask.record, approvedBy: by }, now()) }
+      if (ask.kind === 'look') {
+        if (!lookTool) throw new Error('the tool for a look is not built yet, so there is nothing that a permit could open')
+        await permitLook(store, key, lookTool, { app: ask.app, environment: ask.environment!, person: ask.person, approvedBy: by, record: ask.record, minutes: Number(ask.minutes) }, now())
+      }
+      return {}
+    },
+    // The nightly practice puts the same image live again and again. A person said yes to it once.
+    async practice(request) {
+      const cell = request.cell!
+      const permits = await readPermits(store, key, repo(cell.app), cell.image)
+      return permits.some(p => p.app === cell.app && p.environment === 'production' && p.image === cell.image && typeof p.approvedBy === 'string' && p.approvedBy !== '')
+    },
+  }
+}
+
+/** The permits beside an image that our key really signed. */
+export async function readPermits(store: Registry, key: Key, repository: string, digest: string): Promise<any[]> {
+  const out: any[] = [], publicKey = await key.publicKey()
+  for (const { dsseEnvelope: envelope } of (await besideImage(store, repository, digest)).bundles as any[]) {
+    const payload = Buffer.from(String(envelope?.payload ?? ''), 'base64'), signature = Buffer.from(String(envelope?.signatures?.[0]?.sig ?? ''), 'base64')
+    let right = false
+    try { right = verify('sha256', pae(String(envelope?.payloadType), payload), publicKey, signature) } catch { /* signed by somebody else, in another way */ }
+    if (!right) continue
+    const said = JSON.parse(payload.toString())
+    if (said.predicateType === PERMIT && said.subject?.[0]?.digest?.sha256 === digest.slice(7)) out.push(said.predicate)
+  }
+  return out
+}

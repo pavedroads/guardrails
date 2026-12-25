@@ -1,0 +1,39 @@
+// Asks that are no pull request: a look inside, a production secret, one more run of a job, "go on", the end of an app.
+// Pave tells us what somebody asks. Who may say yes, and what exactly they say yes to, is worked out here.
+import { known, type Company } from './company.ts'
+import type { Request } from './requests.ts'
+import { type Fact, makeSheet, plain } from './sheet.ts'
+import { full } from './words.ts'
+
+export type Ask = { record: string, kind: string, app: string, team?: string, person: string, text: string, environment?: string, minutes?: number, secret?: string, sealed?: string }
+
+const NAME = /^[a-z0-9][a-z0-9-]{0,62}$/
+/** Who agrees, as the table in design.md says it. */
+export const WHO: Record<string, string[]> = { look: ['other'], secret: ['other'], run: ['other'], 'go-on': ['live'], retire: ['lost:all of it'] }
+const HEADING: Record<string, (a: Ask) => string> = {
+  look: a => `Let ${full(a.person)} look into ${a.app} in ${a.environment}`, secret: a => `Set a secret of ${a.app} in ${a.environment}`, run: a => `Run a job of ${a.app} once more`,
+  'go-on': a => `Let the release of ${a.app} go on`, retire: a => `End ${a.app} for good, with everything in it`,
+}
+
+/** Undefined: this is no ask that we know, and nobody can say yes to it. */
+export function askRequest(raw: any, company: Company): Request | undefined {
+  const ask = raw as Ask
+  if (!/^R-\d{1,9}$/.test(ask?.record) || !WHO[ask.kind] || !NAME.test(ask.app ?? '') || !NAME.test(ask.person ?? '')) return undefined
+  const team = company.repositories.get(ask.app), problems: string[] = []
+  if (!team) problems.push(`${ask.app} does not stand in the list of repositories`)
+  if (!known(company, ask.person)) problems.push(`Nobody here is called ${ask.person}`)
+  const needsPlace = ask.kind === 'look' || ask.kind === 'secret'
+  if (needsPlace && !['development', 'staging', 'production'].includes(ask.environment ?? '')) problems.push('It does not say where')
+  if (ask.kind === 'look' && !(Number(ask.minutes) > 0 && Number(ask.minutes) <= 60)) problems.push('A look ends after 60 minutes at most')
+  if (ask.kind === 'secret' && !(/^[a-z0-9-]{1,63}\/[A-Z][A-Z0-9_]{0,62}$/.test(ask.secret ?? '') && /^sha256:[0-9a-f]{64}$/.test(ask.sealed ?? ''))) problems.push('It does not say which secret, or not what was sealed')
+  const facts: Fact[] = [
+    { label: 'App', value: `${ask.app}, team ${team ?? 'nobody'}` }, { label: 'Who asks', value: full(ask.person) }, ...(ask.environment ? [{ label: 'Where', value: ask.environment }] : []),
+    ...(ask.kind === 'look' ? [{ label: 'How long', value: `${Number(ask.minutes)} minutes` }] : []),
+    ...(ask.kind === 'secret' ? [{ label: 'Secret', value: String(ask.secret) }, { label: 'First 16 letters', value: String(ask.sealed).slice(7, 23) }, { label: 'Sealed value', value: String(ask.sealed) }] : []),
+    { label: 'In Pave\'s words', value: ask.text }, { label: 'Run record', value: ask.record },
+  ]
+  return {
+    id: ask.record, repository: ask.app, number: 0, head: ask.record, start: '', url: '', opener: 'pave', theirs: { title: '', text: '' }, record: ask.record, ask,
+    change: { repository: ask.app, files: [], writers: [ask.person], asks: WHO[ask.kind]!, problems }, sheet: makeSheet(plain(HEADING[ask.kind]!(ask), 160), facts, []),
+  }
+}

@@ -290,9 +290,9 @@ export class Hurry {
     if (step.startsWith('sign-in')) {
       // "Not me" ends every sign-in and lets them come again. Their key does not count until Security has confirmed it.
       const orders: ('out' | 'in')[] = e.what === 'not-me' ? ['out', 'in'] : [again ? 'in' : 'out']
-      for (const account of e.more.accounts?.length ? e.more.accounts : [e.about]) for (const order of orders)
-        if ((await send(await pave.order(account, e.by, order))).carried !== true) throw new Error('The sign-in does not take it yet')
-      return again ? 'They can sign in again' : e.what === 'not-me' ? 'Every sign-in of theirs has ended' : 'They can sign in nowhere'
+      // Pave keeps the paper and brings it there. It is sent once: a second "out" would throw them out again.
+      for (const account of e.more.accounts?.length ? e.more.accounts : [e.about]) for (const order of orders) if (!(await send(await pave.order(account, e.by, order))).paper) throw new Error('Pave did not take the order')
+      return again ? 'Pave has the order that opens it again' : e.what === 'not-me' ? 'Pave has the order that ends every one of theirs. They sign in anew' : 'Pave has the order that ends it'
     }
     const { app, version, image, record = again ? e.record : undefined } = e.more
     const said = await send(await pave.hurry({ order: again ? `${e.what} again` : e.what, about: e.about, by: e.by, reason: e.reason, n: e.n, ...(e.standIn ? { rehearsal: true } : {}), app, version, image, record }))

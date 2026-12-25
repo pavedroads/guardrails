@@ -14,7 +14,7 @@ async function hour(t: any, org: Record<string, string> = {}) {
   const pave: Pave = {
     async call(_, path, body) {
       if (it.silent) throw new Error('nobody there')
-      if (path === '/v1/approval/orders') { const paper = JSON.parse((body as any).paper); heard.push(paper); return Response.json({ paper: 'x', carried: true, ...(paper.to === 'pave' && !it.old ? { record: `R-${2000 + heard.length}`, ...(paper.order === 'not-me' ? { back: 'R-1099' } : {}) } : {}) }, { status: 202 }) }
+      if (path === '/v1/approval/orders') { const paper = JSON.parse((body as any).paper); heard.push(paper); return Response.json({ paper: 'x', ...(paper.to === 'pave' && !it.old ? { record: `R-${2000 + heard.length}`, ...(paper.order === 'not-me' ? { back: 'R-1099' } : {}) } : {}) }, { status: 202 }) }
       if (path === '/v1/approval/asks') return Response.json([])
       if (path.startsWith('/v1/approval/records')) return Response.json(it.records)
       return Response.json({})
@@ -70,7 +70,8 @@ describe('Going back and stopping wait for nobody', () => {
     assert.deepEqual(s.approval.keep.answers(`refunds/${waits.number}`, (await sofia.v.page(`refunds/${waits.number}`)).digest), [])
     // Pave sends every call back, and every sign-in of theirs ends.
     assert.deepEqual(s.heard.filter(h => h.to === 'pave').map(h => [h.order, h.about, h.record]), [['not-me', 'sofia-marques', 'R-1077']])
-    assert.deepEqual(s.papers('people'), ['out', 'in'])
+    await s.later(); await s.later()
+    assert.deepEqual(s.papers('people'), ['out', 'in'], 'once, or they would be thrown out again and again')
     assert.match(await sofia.page(said.to), /every call goes back to the version before: R-1099/)
     // The image is blocked: another release with it gets no permit, whoever says yes.
     const again = s.release('R-1078'), yuki = await s.person('yuki-tanaka')
@@ -214,7 +215,7 @@ describe('What works while Pave is down', () => {
     s.it.silent = false
     await s.later(); await s.approval.round()
     assert.deepEqual([s.papers('pave'), s.papers('people'), s.issues('org').length], [['out'], ['out'], 1])
-    assert.match(await amara.page(to!), /They can sign in nowhere/)
+    assert.match(await amara.page(to!), /Sign-in: Pave has the order that ends it/)
   })
   test('GitHub is silent too: with the teams of a moment ago, whoever is out is out, and the page goes on', async t => {
     const s = await hour(t), amara = await s.person('amara-mensah'), owen = await s.person('owen-price')

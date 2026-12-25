@@ -2,16 +2,17 @@
 import type { Around, World } from './world.ts'
 import type { GitHub, Rights } from './github.ts'
 import { type Verdict, isRehearsal, judge, mayNot } from './judge.ts'
-import type { Answer, Keep } from './keep.ts'
+import type { Answer, Earlier, Keep } from './keep.ts'
 import { askRequest } from './asks.ts'
 import { type Cell, type Request, type Pull, isPractice, readCommit, readRequest, PAVE } from './requests.ts'
 import { toOutside } from './app-file.ts'
-import { plain } from './sheet.ts'
+import { newSince, plain } from './sheet.ts'
 import { checkOf } from './table.ts'
 import { shortName, speaksFor } from './company.ts'
 import { list } from './words.ts'
 
-export type Seen = { request: Request, verdict: Verdict, answers: Answer[], world: World, proofs: Proof[], state: 'waits' | 'passes' | 'no', title: string, at: number }
+/** `again`: whose yes was for something else, so they are asked again. */
+export type Seen = { request: Request, verdict: Verdict, answers: Answer[], again: Earlier[], world: World, proofs: Proof[], state: 'waits' | 'passes' | 'no', title: string, at: number }
 /** One thing we looked at ourselves, and what we found. `holds`: nothing goes on before it is right, and `says` is a whole sentence. */
 export type Proof = { what: string, says: string, holds: boolean, missing?: true }          // missing: two people can stand in for it
 export type Production = { look: (request: Request, world: World) => Promise<Proof[]>, own: (cell: Cell, world: World) => Promise<Proof[]>, back: (cell: Cell) => Promise<string | undefined>, permit: (seen: Seen) => Promise<string>, answer: (seen: Seen) => Promise<object>, practice: (request: Request) => Promise<boolean>, version?: (request: Request, world: World, person?: boolean) => Promise<Proof[]> }
@@ -108,9 +109,10 @@ export class Desk {
     const verdict = judge(request.change, world.company, this.facts(world, answers))
     const no = answers.filter(a => a.answer === 'no')
     // What was let in once stays let in, for exactly this commit: the merge may take a minute.
+    const again = verdict.needs.some(n => n.by.length < n.count) ? this.#o.keep.earlier(request.id, request.sheet.digest).filter(e => !e.taken) : []
     const seen: Seen = {
-      request, verdict, answers, world, proofs, at: Date.now(), state: no.length ? 'no' : verdict.state,
-      title: no.length ? `${list(no.map(a => shortName(world.company, a.account)), 'and')} said no: ${no.at(-1)!.reason}` : verdict.title,
+      request, verdict, answers, world, proofs, at: Date.now(), state: no.length ? 'no' : verdict.state, again,
+      title: no.length ? `${list(no.map(a => shortName(world.company, a.account)), 'and')} said no: ${no.at(-1)!.reason}` : `${again.length ? `It has changed since ${list(again.map(e => shortName(world.company, e.account)), 'and')} said yes. ` : ''}${verdict.title}`,
     }
     this.open.set(request.id, seen)
     return seen
@@ -188,8 +190,9 @@ export class Desk {
     this.#o.keep.tell(record, { record, answer: seen.state === 'no' ? 'no' : 'yes', by, ...(verdict.note === 'rehearsal' || verdict.note === 'no second person' ? { note: verdict.note } : {}), ...(seen.state === 'no' ? { reason: answers.findLast(a => a.answer === 'no')!.reason } : {}), ...more })
   }
 
-  #summary({ request, verdict, proofs }: Seen): string {
-    const lines = [...proofs.map(p => p.holds || p.missing ? p.says : `${p.what}: ${p.says}`), ...verdict.needs.map(n => `${n.count > 1 ? `${n.count} people` : 'One person'} ${n.id.startsWith('line') || n.id === 'security' || n.id === 'guard' ? 'who did not write it ' : ''}${n.by.length >= n.count ? 'said yes' : 'still to say yes'}`)]
+  #summary({ request, verdict, proofs, again, world }: Seen): string {
+    const fresh = (e: Earlier): string => { const { now, gone } = newSince(e.text, request.sheet), all = [...now, ...gone.map(l => `gone: ${l}`)]; return `New since ${shortName(world.company, e.account)} said yes: ${all.length ? `${all.slice(0, 5).join('; ')}${all.length > 5 ? `; and ${all.length - 5} more` : ''}` : 'the commit. What this page names is the same'}` }
+    const lines = [...again.map(fresh), ...proofs.map(p => p.holds || p.missing ? p.says : `${p.what}: ${p.says}`), ...verdict.needs.map(n => `${n.count > 1 ? `${n.count} people` : 'One person'} ${n.id.startsWith('line') || n.id === 'security' || n.id === 'guard' ? 'who did not write it ' : ''}${n.by.length >= n.count ? 'said yes' : 'still to say yes'}`)]
     return [`The yes is given on [our own page](${this.#o.address}/requests/${request.id}), with a passkey. "Approve" here on GitHub counts as a comment.`, '', ...lines.map(l => `- ${quiet(l)}`)].join('\n')
   }
 

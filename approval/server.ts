@@ -196,8 +196,8 @@ export class Approval {
     }
     const hurry = await hurryPage(this.hurry, path, me, standIn, world)
     if (hurry) return hurry
-    const seen = await this.#seen(path), before = this.keep.lastYes(seen.request.id, me), refusal = this.desk.mayNot(seen, me, standIn)
-    return requestPage(seen, { me, mayNo: this.desk.maySayNo(seen, me, standIn), waitsForPave: false, ...(refusal ? { refusal } : {}), ...(before && before.head !== seen.request.head ? { before: { head: before.head, at: before.at } } : {}) })
+    const seen = await this.#seen(path), before = this.keep.earlier(seen.request.id, seen.request.sheet.digest).find(e => e.account === me), refusal = this.desk.mayNot(seen, me, standIn)
+    return requestPage(seen, { me, mayNo: this.desk.maySayNo(seen, me, standIn), waitsForPave: false, ...(refusal ? { refusal } : {}), ...(before ? { before } : {}) })
   }
 
   #security = (me: string, standIn: boolean, company: Company): boolean => isSecurity(company, me, standIn)

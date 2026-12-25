@@ -20,6 +20,12 @@ export function makeSheet(heading: string, facts: Fact[], changes: string[]): Sh
   return { ...clean, text, digest: createHash('sha256').update(text).digest('hex') }
 }
 
+/** What stands here and did not stand in the text that somebody signed before, and what has gone. The commit is another one each time, so it is no news. */
+export function newSince(was: string, { text }: Sheet): { now: string[], gone: string[] } {
+  const lines = (all: string): string[] => all.split('\n').filter(l => !/^(Commit: |What changes:$)/.test(l)).map(l => l.replace(/^- /, '')), before = lines(was), after = lines(text)
+  return { now: after.filter(l => !before.includes(l)), gone: before.filter(l => !after.includes(l)) }
+}
+
 /** Each value of a file that will be another one: `api: copies: 2 → 3`. `shown`: facts that stand on the page already, by their whole name, because a component may be called `image` too. */
 export function valuesOf(file: File, shown: string[] = []): string[] {
   const before = readFile(file.before)

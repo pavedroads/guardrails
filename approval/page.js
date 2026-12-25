@@ -1,19 +1,18 @@
 // The browser's half of a yes. It needs no package: Chrome 129, Firefox 119 and Safari 18.4 bring these functions themselves.
-export const tell = text => { document.querySelector('#say').textContent = text }
+export const tell = text => { const say = document.querySelector('#say'); if (say) say.textContent = text }
 
-// A visit lasts four minutes, and the next one needs no click. What somebody had typed is there again when they come back.
-const typed = document.querySelector('#reason'), kept = typed && sessionStorage.getItem(location.pathname)
-if (kept) {
+// A visit lasts four minutes, and the next one needs no click. Whoever pressed a button meanwhile comes back here: nothing has gone out, and what they had typed is there again.
+const typed = document.querySelector('#reason'), kept = sessionStorage.getItem(location.pathname)
+if (kept !== null) {
   sessionStorage.removeItem(location.pathname)
-  typed.value ||= kept
-  typed.closest('details')?.setAttribute('open', '')
-  tell('You are signed in again, and your words are still here.')
+  if (kept && typed) { typed.value ||= kept; typed.closest('details')?.setAttribute('open', '') }
+  tell(`You are signed in again${kept && typed ? ', and your words are still here' : ''}. Nothing has gone out yet, so press once more.`)
 }
 
 export async function send(path, body = {}) {
   const answer = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   if (answer.status === 401) {
-    if (typed?.value) sessionStorage.setItem(location.pathname, typed.value)
+    sessionStorage.setItem(location.pathname, typed?.value ?? '')
     location.assign(`/sign-in?to=${location.pathname}`)
     throw new Error('Sign in once more.')
   }

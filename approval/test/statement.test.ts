@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createPublicKey, generateKeyPairSync, sign as ecdsa, verify } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -74,7 +74,7 @@ describe("the key service", () => {
     } finally { server.closeAllConnections(); server.close(); }
   });
   test("lets us in with a password from a file, and is not asked again while the pass counts", async () => {
-    const file = join(mkdtempSync(join(tmpdir(), "key-service-")), "password"), asked: string[] = [];
+    const folder = mkdtempSync(join(tmpdir(), "key-service-")), file = join(folder, "password"), asked: string[] = [];
     const server = createServer((ask, answer) => {
       let text = "";
       ask.on("data", piece => { text += piece; }).on("end", () => {
@@ -92,6 +92,6 @@ describe("the key service", () => {
       assert.equal(await pass(), "a-pass");
       assert.equal(await pass(), "a-pass");
       assert.deepEqual(asked, ["POST /v1/auth/userpass/login/pave-approval", "POST /v1/auth/userpass/login/pave-approval"]);
-    } finally { server.closeAllConnections(); server.close(); }
+    } finally { server.closeAllConnections(); server.close(); rmSync(folder, { recursive: true }); }
   });
 });

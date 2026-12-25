@@ -20,7 +20,7 @@ export type More = { accounts?: string[], team?: string, app?: string, version?:
 export type Event = { n: number, what: What, about: string, more: More, by: string, standIn: boolean, reason: string, at: string, record?: string, ended?: string }
 export type Step = { step: string, done?: string, says?: string }
 export type EndYes = { account: string, standIn: boolean, at: string }
-export type Mine = { id: number, heading: string, request: string, at: string, state: 'waits' | 'went on' | 'asked again' }
+export type Mine = { id: number, heading: string, request: string, image: boolean, at: string, state: 'waits' | 'went on' | 'asked again' }
 export type Place = { app: string, environment: string, version: string, image: string }
 /** One thing that somebody can do here: what it says on the page and on the button, and what the passkey signs. */
 export type Choice = { what: What, about: string, heading: string, button: string, why: string, now: string[], later: string[], more: More, refusal?: string }
@@ -163,7 +163,7 @@ export class Hurry {
   /** The last yeses with my name. */
   mine(me: string): Mine[] {
     return (this.#db.prepare("SELECT rowid AS id, * FROM answers WHERE account = ? AND answer = 'yes' ORDER BY at DESC, rowid DESC LIMIT 20").all(me) as any[]).map(a => ({
-      id: a.id, heading: String(a.text).split('\n')[0]!, request: a.request, at: a.at, state: a.void ? 'asked again' : this.#used(a) ? 'went on' : 'waits',
+      id: a.id, heading: String(a.text).split('\n')[0]!, request: a.request, image: /^Image: /m.test(a.text), at: a.at, state: a.void ? 'asked again' : this.#used(a) ? 'went on' : 'waits',
     }))
   }
   #used = (a: { request: string, head: string }): boolean => { const [, repository, number] = /^(.+)\/(\d+)$/.exec(a.request) ?? []; return repository ? this.#o.keep.wasLetIn(repository, Number(number), a.head) !== undefined : this.#o.keep.fact(`answered ${a.request}`) === 'passes' }

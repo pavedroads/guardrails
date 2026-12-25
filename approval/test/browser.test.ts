@@ -45,7 +45,7 @@ async function browser(t: any, at: string) {
     return result.value
   }
   const go = async (address: string, there: string): Promise<void> => { await run(`location.assign(${JSON.stringify(address)})`); await again(there, () => run(`document.readyState === 'complete' && location.href.includes(${JSON.stringify(there)})`)) }
-  return { send, run, go, trouble, said: () => again('what the page says', () => run('document.querySelector("#say").textContent')) as Promise<string> }
+  return { send, run, go, trouble, said: () => again('what the page says', () => run('(text => text === "One moment." ? "" : text)(document.querySelector("#say").textContent)')) as Promise<string> }
 }
 
 test('a real browser makes a passkey without a certificate, and says yes and no with it', { skip: !CHROME && 'CHROME names no browser' }, async t => {

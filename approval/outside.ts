@@ -59,7 +59,7 @@ export class Outside {
   }
 
   async run(): Promise<Trouble[]> {
-    const company = await this.#company(), all: Trouble[] = [], { log } = this.#o
+    const company = await this.company(), all: Trouble[] = [], { log } = this.#o
     let whole = true
     this.#blind = new Set()
     const parts: { what: string, word: string, look: () => Promise<Trouble[]> }[] = [
@@ -77,12 +77,24 @@ export class Outside {
     for (const key of new Set(all.map(t => t.key))) try { await this.#open(all.filter(t => t.key === key), company) } catch (error) { log(`${key}: ${(error as Error).message}`) }
     // Whoever saw only half of it can't say that something is over.
     if (whole) try { await this.#over(all) } catch (error) { log(`${(error as Error).message}`) }
+    try { await this.#sign() } catch (error) { this.#setNote('sign', ''); log(`the sign of life: ${(error as Error).message}`) }
     return all
+  }
+
+  /** Whoever looks can't tell that nobody looks. So a closed issue gets the time of the last look every ten minutes, and nobody-looks.ts reads it on GitHub. An issue, because this program may write nothing else. */
+  async #sign(): Promise<void> {
+    const { github, now, dry } = this.#o, last = this.#note('signed at'), at = now()
+    if (dry || (last && at.getTime() - Date.parse(last) < 10 * MINUTE)) return
+    const about = { title: 'The last look from outside', body: `The approval machine looked at everything from outside at ${clock(at.toISOString())}. It writes this every ten minutes.\n\nIs it older than half an hour? Then nobody looks, and an alarm opens here: ${this.#o.look.site}/alarms/nobody-looks/\n\n${signOf(at)}` }
+    let number = this.#note('sign') || (await lastSign(github))?.number
+    number ||= (await github.send('POST', 'guardrails', 'issues', { ...about, labels: [SIGN] }, RIGHTS)).number
+    await github.send('PATCH', 'guardrails', `issues/${number}`, { ...about, state: 'closed' }, RIGHTS)
+    this.#setNote('sign', String(number)); this.#setNote('signed at', at.toISOString())
   }
   /** What this look could not see: clusters whose figures are missing, and apps whose file can't be read. */
   #blind = new Set<string>()
 
-  async #company(): Promise<Company | undefined> {
+  async company(): Promise<Company | undefined> {
     const { github } = this.#o, files = new Map<string, string>()
     try {
       for (const path of ['accounts.yaml', 'repositories.yaml', 'rota.yaml', 'teams/security.yaml', 'teams/platform.yaml']) { const text = await github.file('org', path, 'main'); if (text !== undefined) files.set(path, text) }
@@ -147,7 +159,8 @@ export class Outside {
     for (const cluster of look.clusters) if (!arrive.has(cluster)) this.#blind.add(cluster)
     for (const cluster of look.clusters) {
       const since = this.#since(`figures ${cluster}`, !arrive.has(cluster))
-      if (since) out.push(none(cluster, 'the sign that rings all the time is missing', since))
+      // The sign goes out five minutes after the last figure.
+      if (since) out.push(none(cluster, 'the sign that rings all the time is missing', new Date(Date.parse(since) - 5 * MINUTE).toISOString()))
     }
     for (const { labels, annotations, activeAt } of all) {
       if (labels.alertname === 'FiguresArrive' || !/^[a-z-]{3,60}$/.test(labels.alarm ?? '')) continue
@@ -279,10 +292,17 @@ export class Outside {
     }
   }
 }
-const mark = (trouble: Trouble): string => `<!-- pave-outside ${trouble.security ? `security ${trouble.word} ${createHash('sha256').update(trouble.key).digest('hex').slice(0, 12)}` : trouble.key.replace(/[^\w ./-]/g, '')} -->`
+export const mark = (trouble: Trouble): string => `<!-- pave-outside ${trouble.security ? `security ${trouble.word} ${createHash('sha256').update(trouble.key).digest('hex').slice(0, 12)}` : trouble.key.replace(/[^\w ./-]/g, '')} -->`
+
+const SIGN = 'sign-of-life', signOf = (at: Date): string => `<!-- looked ${at.toISOString()} -->`
+/** The issue with the last sign, and its time. A stranger may write an issue here too, and it is none. */
+export async function lastSign(github: GitHub): Promise<{ number: number, at: string | undefined } | undefined> {
+  const issue = (await github.all('guardrails', `issues?state=all&labels=${SIGN}`, { rights: RIGHTS })).find(i => i.user?.login === US)
+  return issue && { number: issue.number, at: /<!-- looked (\S+) -->/.exec(String(issue.body))?.[1] }
+}
 
 /** The runs that nobody starts by hand, and how often they are due. */
-export const TIMED: Timed[] = [{ repository: 'org', file: 'people.yml', hours: 1 }, { repository: 'org', file: 'settings.yml', hours: 1 }, { repository: 'porthos', file: 'look.yml', hours: 24 }]
+export const TIMED: Timed[] = [{ repository: 'org', file: 'people.yml', hours: 1 }, { repository: 'org', file: 'settings.yml', hours: 1 }, { repository: 'porthos', file: 'look.yml', hours: 24 }, { repository: 'guardrails', file: 'nobody-looks.yml', hours: 1 }]
 
 if (import.meta.main) {
   const settings = JSON.parse(readFileSync(`${process.env.CREDENTIALS_DIRECTORY}/settings.json`, 'utf8')), domain = new URL(settings.address).host.replace(/^approve\./, ''), dry = process.argv[2] === 'dry'

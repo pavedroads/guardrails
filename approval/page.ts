@@ -85,7 +85,7 @@ export function homePage(me: string, mine: Seen[], others: Seen[], news: News[],
   return shell('Paved Roads approvals', `
 <h1>${mine.length ? `${mine.length === 1 ? 'One request waits' : `${mine.length} requests wait`} for you` : looking ? 'We are still looking' : 'Nothing waits for you'}</h1>
 ${looking ? '<p>We have just started. In two minutes everything that waits for you stands here.</p>' : ''}
-${news.map(n => `<p class="state no">${safe(n.says)}${n.page ? ` <a href="${safe(n.page)}">What to do now</a>` : ''}</p>`).join('')}
+${news.map(n => `<p class="state no">${safe(n.says)}${n.read ? ` <a href="${safe(n.read)}">Read it here</a>.` : ''}${n.page ? ` <a href="${safe(n.page)}">What to do now</a>` : ''}</p>`).join('')}
 <ul class="list">${mine.map(row).join('')}</ul>
 ${others.length ? `<h2>Open, and not yours to answer</h2>\n<ul class="list">${others.map(row).join('')}</ul>` : ''}`, me)
 }

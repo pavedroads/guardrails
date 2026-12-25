@@ -94,6 +94,19 @@ describe('The first yes of an owner', () => {
     await me.yes(s.id, s.key('an-owner'))
     assert.equal(s.github.check('org', s.head).conclusion, 'neutral')
   })
+  test('they merge before the yes: the page tells them, and a yes to the commit on main puts it right', async t => {
+    const s = await begun(t, where('org')); await withKeys(s, 'an-owner')
+    s.approval.keep.setFact('first key', 'today'); await s.approval.round()
+    const commit = s.github.merge('org', Number(s.id.split('/')[1])), me = await s.visitor('an-owner'), past = (): unknown => JSON.parse(s.approval.keep.fact('came past us')!)
+    s.approval.around.forget(); await s.approval.round()
+    assert.deepEqual(past(), [{ repository: 'org', commit }])
+    assert.match((await me.ask('GET', '/')).text, new RegExp(`The commit ${commit.slice(0, 12)} in org came past us\\. .* <a href="/requests/org/${commit}">Read it here</a>`))
+    assert.match(plainly((await me.page(`org/${commit}`)).text), /everywhereBut: \[org, specs\] → \[org\]/)
+    assert.equal(await me.yes(`org/${commit}`, s.key('an-owner')), 'Yes. It goes on now, and you can close this page.')
+    s.approval.around.forget(); await s.approval.round()
+    assert.deepEqual(past(), [])
+    assert.doesNotMatch((await me.ask('GET', '/')).text, /came past us/)
+  })
 })
 
 describe('One touch is for one change', () => {
@@ -375,7 +388,7 @@ describe('Only what came through here counts', () => {
     await s.approval.round()
     assert.deepEqual(past(), [{ repository: 'deployments', commit }])
     const amara = await s.visitor('amara-mensah')
-    assert.match((await amara.ask('GET', '/')).text, /in deployments came past us\. Nobody said yes to it here, and the clusters follow it all the same\. Security reads it now, and takes it back when nobody knows it\. <a href="[^"]+\/alarms\/commit-came-past-us\/">What to do now<\/a>/)
+    assert.match((await amara.ask('GET', '/')).text, /in deployments came past us\. Nobody said yes to it here, and the clusters follow it all the same\. Security reads it now, and takes it back when nobody knows it\. <a href="\/requests\/deployments\/[0-9a-f]{40}">Read it here<\/a>\. <a href="[^"]+\/alarms\/commit-came-past-us\/">What to do now<\/a>/)
     assert.equal((await s.approval.around.now()).company.repositories.get('refunds'), 'checkout', 'and everything else goes on')
   })
   const BAD: [string, string, string][] = [['yaml that nobody can read', 'teams/merchants.yaml', 'members: {ines-carvalho: approver\n'], ['a name that stands there twice', 'teams/merchants.yaml', teamText('merchants', m => `${m}, Ines-Carvalho: product`)], ['no list at all', 'accounts.yaml', 'nobody\n'], ['one repository twice', 'repositories.yaml', `${files().get('repositories.yaml')}Refunds: settlement\n`]]

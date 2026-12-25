@@ -386,3 +386,17 @@ describe('A practice app', () => {
     assert.deepEqual([s.github.check('refunds', right).conclusion, s.github.check('refunds', wrong).status], ['success', 'in_progress'])
   })
 })
+
+describe('The health of the page', () => {
+  test('a page that has just started is well, and one that has not looked round for five minutes is not', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-28T09:00:00Z') })
+    const s = await begin(t), health = async () => (await (await fetch(`${s.at}/health`)).json() as { ok: boolean, lastRound: string | null })
+    assert.deepEqual(await health(), { ok: true, lastRound: null }, 'its first round takes a minute or two, and the page opens meanwhile')
+    t.mock.timers.setTime(Date.parse('2026-12-28T09:05:01Z'))
+    assert.equal((await health()).ok, false, 'no round ended in five minutes')
+    await s.approval.round()
+    assert.deepEqual(await health(), { ok: true, lastRound: '2026-12-28T09:05:01.000Z' })
+    t.mock.timers.setTime(Date.parse('2026-12-28T09:10:02Z'))
+    assert.equal((await health()).ok, false, 'the rounds stopped')
+  })
+})

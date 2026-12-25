@@ -37,6 +37,7 @@ export class Approval {
   readonly pave: Pave | undefined
   #seed: string
   lastRound = 0
+  readonly #started = Date.now()
 
   constructor(settings: Settings, parts: { github: GitHub, seed?: string, pave?: Pave, production?: (a: Approval) => Production, log?: (line: string) => void }) {
     this.settings = settings
@@ -107,7 +108,7 @@ export class Approval {
     let me: string | undefined
     try {
       if (url.pathname === '/favicon.ico') return void a.writeHead(204).end()              // or a browser begins a second sign-in beside the first
-      if (url.pathname === '/health') return send(200, 'application/json', JSON.stringify({ ok: Date.now() - this.lastRound < 300_000, lastRound: this.lastRound ? new Date(this.lastRound).toISOString() : null }))
+      if (url.pathname === '/health') return send(200, 'application/json', JSON.stringify({ ok: Date.now() - Math.max(this.lastRound, this.#started) < 300_000, lastRound: this.lastRound ? new Date(this.lastRound).toISOString() : null }))
       if (q.headers.host !== new URL(this.settings.address).host) throw new Stop(421, `This page has one address: ${this.settings.address}`)
       if (wantsPage && files[url.pathname]) return send(200, files[url.pathname]![0], readFileSync(new URL(files[url.pathname]![1], here), 'utf8'))
       if (wantsPage && url.pathname === '/sign-in') { const start = this.visitors.start(url.searchParams.get('to') ?? '/'); return go(start.location, start.cookie) }

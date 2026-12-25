@@ -12,7 +12,7 @@ import { hurryAnswer, hurryPage } from './hurry-page.ts'
 import { Keep } from './keep.ts'
 import { openKeys, signAsApp, signCall } from './keys.ts'
 import { NewKeys } from './new-keys.ts'
-import { homePage, keysPage, requestPage, wordPage } from './page.ts'
+import { byHand, homePage, keysPage, requestPage, wordPage } from './page.ts'
 import { Passkeys, Refused } from './passkeys.ts'
 import { production } from './production.ts'
 import { proofChecker } from './proofs.ts'
@@ -263,7 +263,7 @@ export class Approval {
     if (refusal) throw new Stop(403, refusal)
     this.keep.answered({ request: request.id, digest: request.sheet.digest, head: request.head, account: me, standIn: yes.standIn, answer: 'yes', reason: '' }, yes.what, yes.proof)
     const now = await this.#settle(request)
-    return { say: now?.state === 'passes' ? 'Yes. It goes on now, and you can close this page.' : `Your yes is kept. ${now?.title ?? ''}`.trim() }
+    return { say: now?.state !== 'passes' ? `Your yes is kept. ${now?.title ?? ''}`.trim() : byHand(request) ? 'Yes. Now it can be merged on GitHub. Nobody does that by itself.' : 'Yes. It goes on now, and you can close this page.' }
   }
 
   /** The yes is kept already. When GitHub does not answer now, the next round does the rest. */

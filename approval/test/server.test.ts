@@ -16,7 +16,7 @@ describe('Every yes is given on our own page with the second factor', () => {
     assert.equal(s.github.check('refunds', head).details_url, `${ADDRESS}/requests/refunds/${number}`)
     const sofia = await s.visitor('sofia-marques')
     assert.match((await sofia.page(`refunds/${number}`)).text, /You are asked\. Your passkey signs the lines above/)
-    assert.equal(await sofia.yes(`refunds/${number}`, s.key('sofia-marques')), 'Yes. It goes on now, and you can close this page.')
+    assert.equal(await sofia.yes(`refunds/${number}`, s.key('sofia-marques')), 'Yes. Now it can be merged on GitHub. Nobody does that by itself.')
     assert.deepEqual([s.github.check('refunds', head).conclusion, s.github.check('refunds', head).output.title], ['neutral', 'Rehearsal: Leila wrote it, Sofia read it.'])
   })
   test('An agent clicks for its person', async t => {
@@ -50,6 +50,49 @@ describe('Every yes is given on our own page with the second factor', () => {
     const leila = await s.visitor('leila-haddad')
     assert.match((await leila.page(`refunds/${number}`)).text, /No\. You wrote it\. Sofia, Yuki, Owen, Marta, Ravi or Chloe can read it\./)
     await assert.rejects(leila.yes(`refunds/${number}`, s.key('leila-haddad')), /No\. You wrote it\./)
+  })
+})
+
+describe('The first yes of an owner', () => {
+  const where = (names: string, why = 'one after the other'): string => `# ${why}\nmain: everywhere\napproval: {everywhereBut: [${names}]}\n`, plainly = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+  const begun = async (t: any, after: string) => {
+    const s = await begin(t, { 'teams/security.yaml': teamText('security', m => m.replace('amara-mensah: security', 'amara-mensah: {role: security, playedBy: an-owner}')) })
+    s.github.push('org', 'main', 'an-owner', { 'settings/rules/where.yaml': where('org, specs') })
+    const head = s.github.push('org', 'a-line', 'an-owner', { 'settings/rules/where.yaml': after }), number = s.github.pull('org', 'a-line', 'an-owner', { title: 'Ask for approval <b>in</b> specs' })
+    s.github.green('org', head, 'repository')
+    return { ...s, id: `org/${number}`, head }
+  }
+  test('they find it in the list, read what it sets, and hear that nobody merges it for them', async t => {
+    const s = await begun(t, where('org')), me = await s.visitor('an-owner')
+    assert.match(plainly((await me.ask('GET', '/keys')).text), /You have none here yet\. The one that you sign in with is another one, and says yes to nothing\./)
+    await withKeys(s, 'an-owner'); await s.approval.round()
+    assert.match((await me.ask('GET', '/')).text, new RegExp(`<a href="/requests/${s.id}">Read a change in org</a><q>Ask for approval &#60;b&#62;in&#60;/b&#62; specs</q><span>${s.id}\\. an-owner wrote it\\. an-owner can say yes\\.</span>`))
+    const before = (await me.page(s.id)).text
+    assert.match(before, /<ul class="changes"><li>settings\/rules\/where\.yaml: approval everywhereBut: \[org, specs\] → \[org\]<\/li><\/ul>/)
+    assert.doesNotMatch(before, /Merge it on GitHub/)
+    assert.equal(await me.yes(s.id, s.key('an-owner')), 'Yes. Now it can be merged on GitHub. Nobody does that by itself.')
+    assert.match(plainly((await me.page(s.id)).text), /May be merged\. an-owner wrote it, an-owner said yes\. No second person\..* Nobody merges it by itself\. Merge it on GitHub/)
+    assert.deepEqual([s.github.check('org', s.head).conclusion, s.github.check('org', s.head).output.title], ['neutral', 'an-owner wrote it, an-owner said yes. No second person.'])
+  })
+  test('of a long list the page says what goes and what comes', async t => {
+    const s = await begun(t, where('org')), me = await s.visitor('an-owner'), many = 'agents, clusters, guardrails, org, pave'
+    s.github.push('org', 'main', 'an-owner', { 'settings/rules/where.yaml': where(`${many}, specs`) })
+    const lines = async (branch: string, names: string): Promise<string> => { s.github.green('org', s.github.push('org', branch, 'an-owner', { 'settings/rules/where.yaml': where(names) }), 'repository'); return /<ul class="changes">(.*?)<\/ul>/.exec((await me.page(`org/${s.github.pull('org', branch, 'an-owner')}`)).text)![1]! }
+    assert.equal(await lines('one-less', many), '<li>settings/rules/where.yaml: approval everywhereBut: specs → gone, 5 others stay</li>')
+    assert.equal(await lines('one-more', `${many}, porthos, specs`), '<li>settings/rules/where.yaml: approval everywhereBut: none → porthos, 6 others stay</li>')
+  })
+  test('a file in which only a comment is another one is named too', async t => {
+    const s = await begun(t, where('org, specs', 'another reason')), me = await s.visitor('an-owner')
+    assert.match((await me.page(s.id)).text, /<ul class="changes"><li>settings\/rules\/where\.yaml \(\d+ lines? in, \d+ out\)<\/li><\/ul>/)
+  })
+  test('they say no, think again, and their yes counts without a new commit', async t => {
+    const s = await begun(t, where('org')); await withKeys(s, 'an-owner'); await s.approval.round()
+    const me = await s.visitor('an-owner')
+    await me.no(s.id, 'Not before I have slept')
+    assert.deepEqual([s.github.check('org', s.head).conclusion, s.github.check('org', s.head).output.title], ['failure', 'an-owner said no: Not before I have slept'])
+    assert.match((await me.page(s.id)).text, /id="yes">Say yes</)
+    await me.yes(s.id, s.key('an-owner'))
+    assert.equal(s.github.check('org', s.head).conclusion, 'neutral')
   })
 })
 

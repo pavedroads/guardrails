@@ -23,7 +23,7 @@ type Around = { github: GitHub, organisation: string, company: Company, lists: L
 
 // The files whose text decides who is asked, or that a person wants to see value by value.
 const READ: [RegExp, RegExp][] = [
-  [/./, /^app\.yaml$/], [/^deployments$/, /^apps\/.+\.yaml$/], [/^org$/, /^([a-z-]+|teams\/[a-z0-9-]+)\.yaml$/], [/^guardrails$/, /^(blocked|build-versions|(partners|exceptions|rules)\/[a-z0-9-]+)\.yaml$/],
+  [/./, /^app\.yaml$/], [/^deployments$/, /^apps\/.+\.yaml$/], [/^org$/, /^([a-z-]+|teams\/[a-z0-9-]+|settings\/[a-z0-9/-]+)\.yaml$/], [/^guardrails$/, /^(blocked|build-versions|(partners|exceptions|rules)\/[a-z0-9-]+)\.yaml$/],
   [/^images$/, /^[a-z0-9-]+\.yaml$/], [/^agents$/, /^[a-z0-9-]+\/agent\.yaml$/],
 ]
 const wanted = (repository: string, path: string): boolean => READ.some(([r, p]) => r.test(repository) && p.test(path))
@@ -213,9 +213,10 @@ function describe(request: Omit<Request, 'sheet'>, pull: Pull | undefined, liste
     facts.push({ label: 'App', value: `${cell.app}, team ${team || 'nobody'}` }, { label: 'Version', value: first ? cell.version : `${plain(cell.before.version, 40)} → ${cell.version}` }, { label: 'Image', value: cell.image }, { label: 'Run record', value: cell.record })
     changes = valuesOf(change.files[0]!, ['version', 'image', 'record'])
   } else {
-    const seen = change.files.filter(f => f.before !== undefined || f.after !== undefined)
-    changes = seen.flatMap(f => valuesOf(f).map(line => seen.length > 1 || f.path !== 'app.yaml' ? `${f.path}: ${line}` : line))
-    const others = listed.filter(f => !seen.some(s => s.path === f.filename)), shown = others.slice(0, 30)
+    const seen = change.files.filter(f => f.before !== undefined || f.after !== undefined).map(f => ({ path: f.path, lines: valuesOf(f) }))
+    changes = seen.flatMap(f => f.lines.map(line => seen.length > 1 || f.path !== 'app.yaml' ? `${f.path}: ${line}` : line))
+    // Where only a comment is another one, no value changes. The file is named all the same.
+    const others = listed.filter(f => !seen.some(s => s.path === f.filename && s.lines.length)), shown = others.slice(0, 30)
     changes.push(...shown.map(f => `${f.filename} (${f.status === 'added' ? 'new, ' : f.status === 'removed' ? 'gone, ' : f.status === 'renamed' ? `was ${f.previous_filename}, ` : ''}${f.status === 'removed' ? '' : `${f.additions} ${f.additions === 1 ? 'line' : 'lines'}`}${f.status === 'added' || f.status === 'removed' ? '' : ` in, ${f.deletions} out`})`.replace(', )', ')')))
     if (others.length > shown.length) changes.push(`${others.length - shown.length} more ${others.length - shown.length === 1 ? 'file' : 'files'}. All of them together: ${createHash('sha256').update(JSON.stringify(others.map(f => [f.filename, f.sha]))).digest('hex').slice(0, 16)}`)
     const size = (pull?.labels ?? []).map(l => l.name).filter(n => ['patch', 'minor', 'major'].includes(n)).join(', ')

@@ -78,7 +78,7 @@ test('a real browser makes a passkey without a certificate, and says yes and no 
   await anew('#yes', `/refunds/${one.number}`)
   assert.equal(await page.said(), 'You are signed in again. Nothing has gone out yet, so press once more.')
   await page.run('document.querySelector("#yes").click()')
-  await again('Yes. It goes on now, and you can close this page.', async () => await page.said() === 'Yes. It goes on now, and you can close this page.')
+  await again('Yes. Now it can be merged on GitHub. Nobody does that by itself.', async () => await page.said() === 'Yes. Now it can be merged on GitHub. Nobody does that by itself.')
   assert.equal(s.github.check('refunds', one.head).conclusion, 'neutral')
   await page.go(`${ADDRESS}/requests/refunds/${two.number}`, `/refunds/${two.number}`)
   // The visit ends while somebody still writes. After the sign-in their words are there, and one press more is enough.

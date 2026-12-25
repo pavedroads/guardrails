@@ -139,6 +139,11 @@ describe('One real person alone is not held up', () => {
     assert.equal(said(page, alone(), company()), 'waits (no second person): an-owner wrote it. an-owner can say yes.')
     assert.equal(said(page, alone(yes('an-owner')), company()), 'passes (no second person): an-owner wrote it, an-owner said yes. No second person.')
   })
+  test('an owner who also plays somebody in an invented team is one person, under one name', () => {
+    const cast = company({ 'teams/platform.yaml': teamText('platform', m => m.replace('tom-okafor: platform', 'tom-okafor: {role: platform, playedBy: an-owner}')) })
+    assert.equal(said(page, alone(), cast), 'waits (no second person): an-owner wrote it. an-owner can say yes.')
+    assert.equal(said(page, alone(yes('an-owner')), cast), 'passes (no second person): an-owner wrote it, an-owner said yes. No second person.')
+  })
   test('it ends when a second one counts', () => {
     const c = company({ 'strong-accounts.yaml': 'github: {platform: an-owner, security: another-owner}\n' }), two = (yeses: Yes[]): Facts => ({ yeses, real: ['an-owner', 'another-owner'], alone: false })
     assert.equal(judge(page, c, two(yes('an-owner'))).state, 'waits')

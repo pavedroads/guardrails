@@ -272,8 +272,9 @@ describe('A name is the same name in capital letters', () => {
     assert.notEqual(atWork({ 'repositories.yaml': after }).repositories.get('refunds'), 'settlement')
   })
   test('a repository that changes hands in capital letters is no new one', () => {
-    const after = REPOSITORIES.replace('refunds: checkout', 'Refunds: settlement')
-    assert.equal(judge({ repository: 'org', writers: ['ravi-shah'], byPave: true, files: [{ path: 'repositories.yaml', before: REPOSITORIES, after }] }, atWork(), work()).state, 'waits')
+    const moves = (line: string) => { const v = judge({ repository: 'org', writers: ['ben-whitfield'], byPave: true, files: [{ path: 'repositories.yaml', before: REPOSITORIES, after: REPOSITORIES.replace('refunds: checkout', line) }] }, atWork(), work()); return [v.state, v.title] }
+    assert.deepEqual(moves('Refunds: settlement'), moves('refunds: settlement'))
+    assert.match(moves('Refunds: Settlement')[1]!, /Sofia.*Marta/, 'an approver of each team')
   })
 })
 

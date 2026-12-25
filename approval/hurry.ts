@@ -29,7 +29,7 @@ export type Choice = { what: What, about: string, heading: string, button: strin
 
 const STEPS: Record<What, string[]> = { out: ['issue', 'pave', 'sign-in'], block: ['issue', 'pave'], agent: ['issue', 'pave'], 'not-me': ['issue', 'pave', 'sign-in'] }
 const BACK: Record<What, string[]> = { out: ['pave again', 'sign-in again', 'issue again'], block: ['pave again', 'issue again'], agent: ['pave again', 'issue again'], 'not-me': ['issue again'] }
-const OVER = 'It was over before this went out', LATE = 'It was over before the sign-in had done it'
+const OVER = 'It was over before this went out', LATE = 'It was over before the sign-in had done it', NO_LINE = 'It says so when their line stands in org again'
 const ISSUES: Rights = { issues: 'write' }, DIGEST = /^sha256:[0-9a-f]{64}$/, NAME = /^[a-z0-9][a-z0-9-]{0,62}$/
 type Options = { keep: Keep, passkeys: Passkeys, github: GitHub, address: string, pave?: Pave, site?: string, log?: (line: string) => void }
 
@@ -257,8 +257,8 @@ export class Hurry {
     for (let all = due(); all.length; all = due().filter(s => s.tries === 0)) for (const { n, step, tries } of all) {
       try { this.#done(n, step, await this.#step(this.one(n)!, step)) }
       catch (error) {
-        const wait = step.startsWith('sign-in') ? 10_000 : Math.min(300_000, 10_000 * 2 ** tries)      // somebody waits for this door to close, so each round looks after it
-        this.#db.prepare('UPDATE hurry_steps SET says = ?, tries = ?, next = ? WHERE n = ? AND step = ?').run(plain((error as Error).message, 200), tries + 1, new Date(Date.now() + wait).toISOString(), n, step)
+        const { message } = error as Error, wait = step.startsWith('sign-in') || message === NO_LINE ? 10_000 : Math.min(300_000, 10_000 * 2 ** tries)      // somebody waits at this door, so each round looks after it
+        this.#db.prepare('UPDATE hurry_steps SET says = ?, tries = ?, next = ? WHERE n = ? AND step = ?').run(plain(message, 200), tries + 1, new Date(Date.now() + wait).toISOString(), n, step)
       }
     }
   }
@@ -285,7 +285,7 @@ export class Hurry {
     if (again && this.steps(e.n).find(s => s.step === step.slice(0, -6))?.says === OVER) return 'Nothing had gone out'
     if (step.startsWith('issue')) {
       const { company } = await this.around.now()
-      if (again && !this.listed(e, await this.around.now()) && e.what === 'out') throw new Error('It says so when their line stands in org again')
+      if (again && !this.listed(e, await this.around.now()) && e.what === 'out') throw new Error(NO_LINE)
       if (again) return this.#tellEnd(e)
       const { repository, title, body, assignees } = this.issue(e, company)
       const all = await github.all(repository, 'issues?state=all&labels=alarm', { rights: ISSUES }), same = all.find(i => String(i.body).includes(`<!-- in a hurry ${e.n} ${e.at} -->`))

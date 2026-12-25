@@ -14,23 +14,27 @@ function onItsWay(o: Order, silent: string): string {
 }
 
 /** One account of theirs. After "that was not me" two orders follow each other: the first ends every sign-in, and the second lets them come again. */
-function oneAccount(e: Event, first: Order, second: Order | undefined, silent: string): string {
+function oneAccount(e: Event, first: Order, second: Order | undefined, silent: string, line?: boolean): string {
   if (first.went === 'nobody') return 'they have no account there, so there is nothing to do'
   if (first.went === 'out again') return 'it stays closed, because Security has put them out once more'
-  if (first.order === 'in') return isDone(first) ? `open since ${time(first.at)}` : `still closed. ${onItsWay(first, silent)}`
+  if (first.order === 'in') {
+    if (!isDone(first)) return `still closed. ${onItsWay(first, silent)}`
+    return line === undefined ? `open since ${time(first.at)}` : line ? 'open, with their line in org' : `nothing keeps them out since ${time(first.at)}. It opens with their line in org`
+  }
   if (!isDone(first)) return `still open. ${onItsWay(first, silent)}`
   if (e.what !== 'not-me') return `closed since ${time(first.at)}. A pass that they still hold ends by itself within ten minutes`
   const ended = `every one of theirs ended at ${time(first.at)}.`
   return isDone(second) ? `${ended} They can sign in anew` : `${ended} They can't sign in anew yet. ${second ? onItsWay(second, silent) : 'The order for that follows'}`
 }
 
-/** One line for each of their accounts. Nothing: no order went out yet, it was over before, or Pave can't say how it went. Then the words of the step count. */
-export function signIn(e: Event, step: Step, all: Order[]): { done: boolean, says: string }[] {
+/** One line for each of their accounts. Nothing: no order went out yet, it was over before, or Pave can't say how it went. Then the words of the step count.
+ *  `line`: does the line of this real person stand in org? Undefined: it never left. */
+export function signIn(e: Event, step: Step, all: Order[], line?: boolean): { done: boolean, says: string }[] {
   const mine = all.filter(o => o.step === step.step), accounts = [...new Set(mine.map(o => o.account))], silent = /^Pave does not/.test(step.says ?? '') ? 'Pave' : 'the sign-in'
   if (step.done && !mine.every(o => isDone(o) && o.went !== 'taken')) return []
   return accounts.map(account => {
     const [first, second] = mine.filter(o => o.account === account)
-    return { done: isDone(first) && (e.what !== 'not-me' || isDone(second)), says: `${accounts.length > 1 ? `${account}: ` : ''}${oneAccount(e, first!, second, silent)}` }
+    return { done: isDone(first) && (e.what !== 'not-me' || isDone(second)), says: `${accounts.length > 1 ? `${account}: ` : ''}${oneAccount(e, first!, second, silent, line)}` }
   })
 }
 

@@ -143,7 +143,7 @@ function inClusters(e: Event, { listed }: World): { done: boolean, says: string 
 function theirLine(hurry: Hurry, e: Event, world: World): { done: boolean, says: string } | undefined {
   if (e.what !== 'out' || !e.ended || e.standIn || hurry.isOut(e.about)) return undefined
   const record = hurry.recordOf(e.n, 'pave again')
-  if (hurry.listed(e, world)) return { done: true, says: 'it stands in org' }
+  if (hurry.listed(e, world)) return { done: true, says: 'it stands in org. The sign-in reads it within half a minute' }
   return { done: false, says: `it is not back in org yet, and without it they get in nowhere. ${record ? `Pave asks for it, and one from Security reads it: <a href="/requests/${record}">${record}</a>` : 'Pave asks for it as soon as it answers'}` }
 }
 
@@ -151,7 +151,7 @@ function happened(hurry: Hurry, e: Event, me: string, standIn: boolean, world: W
   const { company } = world, steps = hurry.steps(e.n), orders = hurry.orders(e.n), ends = hurry.ends(e.n), refusal = hurry.mayEnd(e, me, standIn, world), there = inClusters(e, world), line = theirLine(hurry, e, world), key = e.what === 'not-me' && !e.ended
   const waits = steps.some(s => !s.done) || there?.done === false || line?.done === false, item = (done: boolean, name: string, says: string): string => `<li class="${done ? 'fine' : 'missing'}"><b>${done ? 'Done' : 'Waits'}</b> ${name}: ${says}</li>`
   const say = (s: Step): string => /^https:\/\/github\.com\/pavedroads\/[\w.-]+\/issues\/\d+$/.test(s.says ?? '') ? `<a href="${safe(s.says)}">An issue calls ${e.what === 'not-me' ? 'Security' : 'whoever has to know'}</a>` : safe(s.says ?? 'On its way')
-  const items = steps.flatMap(s => { const said = s.step.startsWith('sign-in') ? signIn(e, s, orders) : []; return said.length ? said.map(one => item(one.done, STEP[s.step]!, safe(one.says))) : [item(Boolean(s.done), safe(STEP[s.step] ?? s.step), say(s))] })
+  const items = steps.flatMap(s => { const said = s.step.startsWith('sign-in') ? signIn(e, s, orders, line?.done) : []; return said.length ? said.map(one => item(one.done, STEP[s.step]!, safe(one.says))) : [item(Boolean(s.done), safe(STEP[s.step] ?? s.step), say(s))] })
   return page(heading(hurry, e, world), `
 <h1>${safe(heading(hurry, e, world))}</h1>
 <p class="state ${e.ended ? 'passes' : 'no'}"><b>${clock(e.at)}.</b> ${safe(shortName(company, e.by))}: ${safe(e.reason)}${e.standIn ? ' (rehearsal)' : ''}</p>

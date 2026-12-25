@@ -44,6 +44,6 @@ export function byHand(e: Event, steps: Step[], all: Order[], by: string): strin
   if (!late.length) return ''
   return `<h2>Do this now</h2>
 <p>${late[0]!.order === 'out' ? 'Whoever has their laptop can still sign in. Do not wait: somebody from Platform closes the sign-in by hand' : 'They can\'t sign in yet. Somebody from Platform can open the sign-in by hand'}, on the machine of the clusters:</p>
-${late.map(o => `<p class="exactly">/srv/tools/kubectl --context k3d-platform -n sign-in exec deploy/people -- /nodejs/bin/node /app/main.ts ${o.order} ${safe(o.account)} ${safe(by)}</p>`).join('\n')}
+${late.map(o => `<p class="exactly"><code>/srv/tools/kubectl --context k3d-platform -n sign-in exec deploy/people -- /nodejs/bin/node /app/main.ts ${o.order} ${safe(o.account)} ${safe(by)}</code></p>`).join('\n')}
 <p class="small">The order goes on trying by itself, and both together do no harm. This answers with an error too? <a href="${WIKI}">"In a hurry" in the wiki of Platform</a> says what else there is.</p>`
 }

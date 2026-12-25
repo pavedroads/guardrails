@@ -1,0 +1,105 @@
+// A small GitHub for tests: repositories, branches, commits as whole trees, pull requests, runs, checks and issues. It answers what pave-approval asks, and nothing else.
+import { createHash } from 'node:crypto'
+import { createServer } from 'node:http'
+
+type Tree = Record<string, string>
+type Commit = { sha: string, tree: Tree, parent?: string, date: string }
+export type Repo = { commits: Map<string, Commit>, branches: Record<string, string>, activity: any[], pulls: any[], runs: any[], checks: any[], issues: any[], private?: boolean }
+const sha = (text: string): string => createHash('sha1').update(text).digest('hex')
+
+export class FakeGitHub {
+  repos = new Map<string, Repo>()
+  asked: string[] = []
+  down = false
+  #server = createServer((q, a) => void this.#answer(q, a))
+  address = ''
+  #n = 0
+
+  async start(t: { after: (f: () => void) => void }): Promise<this> {
+    await new Promise<void>(done => this.#server.listen(0, '127.0.0.1', done))
+    this.address = `http://127.0.0.1:${(this.#server.address() as any).port}`
+    t.after(() => { this.#server.close(); this.#server.closeAllConnections() })
+    return this
+  }
+  repo(name: string, tree: Tree = {}): Repo {
+    const had = this.repos.get(name)
+    if (had) return had
+    const repo: Repo = { commits: new Map(), branches: {}, activity: [], pulls: [], runs: [], checks: [], issues: [] }
+    this.repos.set(name, repo)
+    this.push(name, 'main', 'the-beginning', tree)
+    return repo
+  }
+  /** A commit on a branch, sent by this account. A file that is undefined goes. */
+  push(name: string, branch: string, actor: string, change: Record<string, string | undefined>, at = new Date()): string {
+    const repo = this.repos.get(name)!, before = repo.branches[branch], parent = before ?? repo.branches.main
+    const tree: Tree = { ...(parent ? repo.commits.get(parent)!.tree : {}) }
+    for (const [path, text] of Object.entries(change)) if (text === undefined) delete tree[path]; else tree[path] = text
+    const id = sha(`${name} ${this.#n++} ${JSON.stringify(tree)}`)
+    repo.commits.set(id, { sha: id, tree, ...(parent ? { parent } : {}), date: at.toISOString() })
+    repo.branches[branch] = id
+    repo.activity.unshift({ activity_type: before ? 'push' : 'branch_creation', actor: { login: actor }, before: before ?? '0'.repeat(40), after: id, ref: `refs/heads/${branch}`, timestamp: at.toISOString() })
+    for (const p of repo.pulls) if (p.head.ref === branch && p.state === 'open') p.head.sha = id
+    return id
+  }
+  pull(name: string, branch: string, opener: string, more: any = {}): number {
+    const repo = this.repos.get(name)!, number = repo.pulls.length + 1
+    repo.pulls.push({ number, state: 'open', draft: false, title: 'A change', body: '', labels: [], html_url: `https://github.com/pavedroads/${name}/pull/${number}`, user: { login: opener, type: opener.endsWith('[bot]') ? 'Bot' : 'User' }, base: { ref: 'main' }, head: { ref: branch, sha: repo.branches[branch], repo: { full_name: `pavedroads/${name}` } }, ...more })
+    return number
+  }
+  green(name: string, head: string, file: 'app' | 'tool' | 'repository', version = 'v1.0.0', more: any = {}) {
+    this.repos.get(name)!.runs.push({ id: ++this.#n, head_sha: head, event: 'pull_request', path: '.github/workflows/ci.yml', status: 'completed', conclusion: 'success', referenced_workflows: [{ path: `pavedroads/workflows/.github/workflows/${file}.yml@${version}`, ref: `refs/tags/${version}` }], ...more })
+  }
+  /** Squash and merge, as we do. Gives back the commit on main. */
+  merge(name: string, number: number, actor = 'pavedroads-pave[bot]'): string {
+    const repo = this.repos.get(name)!, p = repo.pulls[number - 1], head = repo.commits.get(p.head.sha)!.tree
+    const change = Object.fromEntries([...new Set([...Object.keys(repo.commits.get(repo.branches.main!)!.tree), ...Object.keys(head)])].map(path => [path, head[path]]))
+    p.state = 'closed'; p.merged_at = new Date().toISOString(); p.merge_commit_sha = this.push(name, 'main', actor, change)
+    return p.merge_commit_sha
+  }
+  check(name: string, head: string): any { return this.repos.get(name)!.checks.filter(c => c.head_sha === head && c.name === 'approval').at(-1) }
+
+  async #answer(q: any, a: any): Promise<void> {
+    let text = ''; for await (const part of q) text += part
+    const url = new URL(q.url, 'http://x'), body = text ? JSON.parse(text) : undefined, query = url.searchParams
+    this.asked.push(`${q.method} ${q.url}`)
+    const send = (status: number, json: unknown): void => { const said = typeof json === 'string' ? json : JSON.stringify(json), mark = `"${sha(said)}"`; q.headers['if-none-match'] === mark ? a.writeHead(304).end() : a.writeHead(status, { etag: mark }).end(said) }
+    if (this.down) return send(502, {})
+    if (url.pathname === '/app/installations') return send(200, [{ id: 7, account: { login: 'pavedroads' } }])
+    if (url.pathname.endsWith('/access_tokens')) return send(201, { token: 'test', expires_at: new Date(Date.now() + 3_600_000).toISOString() })
+    if (url.pathname === '/installation/repositories') return send(200, { repositories: [...this.repos].map(([name, r]) => ({ name, archived: false, disabled: false, private: r.private === true, default_branch: 'main' })) })
+    const [, name = '', rest = ''] = /^\/repos\/pavedroads\/([^/]+)\/(.*)$/.exec(url.pathname) ?? [], repo = this.repos.get(name)
+    if (!repo) return send(404, { message: 'Not Found' })
+    const page = <T>(all: T[]): T[] => all.slice((Number(query.get('page') ?? 1) - 1) * Number(query.get('per_page') ?? 30)).slice(0, Number(query.get('per_page') ?? 30))
+    const find = (ref: string): Commit | undefined => repo.commits.get(repo.branches[ref] ?? ref)
+    const line = (ref: string): Commit[] => { const out: Commit[] = []; for (let c = find(ref); c; c = c.parent ? repo.commits.get(c.parent) : undefined) out.push(c); return out }
+    const show = (c: Commit): any => ({ sha: c.sha, commit: { committer: { date: c.date }, verification: { verified: true } }, author: null })
+    let m: RegExpExecArray | null
+    if (rest === 'pulls') return send(200, page(repo.pulls.filter(p => p.state === (query.get('state') ?? 'open'))))
+    if ((m = /^pulls\/(\d+)$/.exec(rest))) return repo.pulls[Number(m[1]) - 1] ? send(200, repo.pulls[Number(m[1]) - 1]) : send(404, {})
+    if ((m = /^pulls\/(\d+)\/files$/.exec(rest))) {
+      const p = repo.pulls[Number(m[1]) - 1], after = find(p.head.sha)!.tree, mine = line(p.head.sha), before = line('main').find(c => mine.some(x => x.sha === c.sha))!.tree
+      const paths = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(k => before[k] !== after[k])
+      return send(200, page(paths.map(filename => ({ filename, sha: sha(after[filename] ?? ''), status: before[filename] === undefined ? 'added' : after[filename] === undefined ? 'removed' : 'modified', additions: 1, deletions: 1, patch: [...(before[filename] ?? '').split('\n').filter(l => l && !(after[filename] ?? '').split('\n').includes(l)).map(l => `-${l}`), ...(after[filename] ?? '').split('\n').filter(l => l && !(before[filename] ?? '').split('\n').includes(l)).map(l => `+${l}`)].join('\n') }))))
+    }
+    if ((m = /^compare\/(.+)\.\.\.(.+)$/.exec(rest))) {
+      const head = line(m[2]!), base = line(m[1]!), common = base.find(b => head.some(h => h.sha === b.sha))!
+      const commits = head.slice(0, head.findIndex(h => h.sha === common.sha)).reverse()
+      return send(200, { status: common.sha === base[0]!.sha ? (commits.length ? 'ahead' : 'identical') : 'diverged', merge_base_commit: { sha: common.sha }, commits: commits.map(show), total_commits: commits.length })
+    }
+    if ((m = /^contents\/(.+)$/.exec(rest))) { const file = find(query.get('ref') ?? 'main')?.tree[decodeURIComponent(m[1]!)]; return file === undefined ? send(404, {}) : send(200, file) }
+    if ((m = /^git\/trees\/(.+)$/.exec(rest))) return send(200, { truncated: false, tree: Object.keys(find(m[1]!)!.tree).map(path => ({ path, type: 'blob' })) })
+    if (rest === 'activity') return send(200, page(repo.activity.filter(x => x.ref === query.get('ref'))))
+    if (rest === 'actions/runs') { const all = repo.runs.filter(r => r.head_sha === query.get('head_sha')); return send(200, { workflow_runs: page(all) }) }
+    if (rest === 'commits') return send(200, page(line(query.get('sha') ?? 'main').filter((c, i, all) => !query.get('path') || c.tree[query.get('path')!] !== all[i + 1]?.tree[query.get('path')!]).map(show)))
+    if ((m = /^commits\/([^/]+)\/pulls$/.exec(rest))) return send(200, repo.pulls.filter(p => p.merge_commit_sha === m![1]))
+    if ((m = /^commits\/([^/]+)\/check-runs$/.exec(rest))) return send(200, { check_runs: repo.checks.filter(c => c.head_sha === find(m![1]!)?.sha && c.name === query.get('check_name')).slice(-1) })
+    if ((m = /^commits\/([^/]+)$/.exec(rest))) { const c = find(m[1]!); return c ? send(200, show(c)) : send(404, {}) }
+    if (rest === 'check-runs' && q.method === 'POST') { const check = { id: repo.checks.length + 1, app: { id: 6385411 }, ...body }; repo.checks.push(check); return send(201, check) }
+    if ((m = /^check-runs\/(\d+)$/.exec(rest)) && q.method === 'PATCH') return send(200, Object.assign(repo.checks[Number(m[1]) - 1], body))
+    if (rest === 'issues' && q.method === 'POST') { const issue = { number: repo.issues.length + 1, state: 'open', user: { login: 'pavedroads-pave-approval[bot]', type: 'Bot' }, performed_via_github_app: { id: 6385411 }, assignees: [], ...body, labels: (body.labels ?? []).map((name: string) => ({ name })) }; repo.issues.push(issue); return send(201, issue) }
+    if (rest === 'issues') return send(200, page(repo.issues.filter(i => (query.get('state') === 'all' || i.state === (query.get('state') ?? 'open')) && (query.get('labels') ?? '').split(',').filter(Boolean).every(l => i.labels.some((x: any) => x.name === l)))))
+    if ((m = /^issues\/(\d+)$/.exec(rest)) && q.method === 'PATCH') return send(200, Object.assign(repo.issues[Number(m[1]) - 1], body))
+    if ((m = /^issues\/(\d+)\/comments$/.exec(rest)) && q.method === 'POST') { (repo.issues[Number(m[1]) - 1].said ??= []).push(body.body); return send(201, {}) }
+    send(404, { message: `not played: ${q.method} ${q.url}` })
+  }
+}

@@ -1,0 +1,32 @@
+:root { color-scheme: light dark; --ground: #fbfaf7; --paper: #fff; --ink: #1d2420; --soft: #5d675f; --line: #dcdfd8; --yes: #1f6b46; --yes-ink: #fff; --wait: #8a5a00; --no: #a32a20 }
+@media (prefers-color-scheme: dark) { :root { --ground: #14181a; --paper: #1c2224; --ink: #e8ebe6; --soft: #a3ada6; --line: #333c3e; --yes: #6fce9c; --yes-ink: #0e1f17; --wait: #e8b44f; --no: #f08a7e } }
+* { box-sizing: border-box }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; overflow-wrap: anywhere }
+header { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; align-items: baseline; padding: .75rem 1rem; border-bottom: 1px solid var(--line); background: var(--paper) }
+header a:first-child { font-weight: 600; color: inherit; text-decoration: none; margin-right: auto }
+header span { color: var(--soft) }
+main { max-width: 42rem; margin: 0 auto; padding: 1rem 1rem 3rem }
+h1 { font-size: 1.6rem; line-height: 1.2; margin: 1rem 0 .75rem }
+h2 { font-size: 1.05rem; margin: 1.5rem 0 .5rem }
+a { color: inherit }
+.state { margin: 0 0 1rem; padding: .6rem .8rem; background: var(--paper); border-left: 4px solid var(--wait) }
+.state.passes { border-color: var(--yes) }
+.state.no, .holds b, .refusal { border-color: var(--no) }
+.holds b { color: var(--no) } .fine b { color: var(--yes) }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: 0 }
+dt { color: var(--soft) } dd { margin: 0; font-variant-numeric: tabular-nums }
+ul { padding: 0; margin: 0; list-style: none }
+li { padding: .35rem 0; border-top: 1px solid var(--line) } li:first-child { border-top: 0 }
+.changes li { font-family: ui-monospace, monospace; font-size: .92rem }
+.list li { padding: .7rem 0; display: grid; gap: .2rem } .list a { font-weight: 600 } .list span { color: var(--soft) }
+.answer { margin: 1.5rem 0; padding: 1rem; background: var(--paper); border: 1px solid var(--line); border-radius: .5rem }
+.answer p { margin: 0 0 .75rem } .answer p:last-child { margin: .75rem 0 0 } .answer p:empty { display: none }
+button { font: inherit; font-weight: 600; min-height: 2.75rem; padding: .5rem 1.4rem; border: 0; border-radius: .4rem; background: var(--yes); color: var(--yes-ink); cursor: pointer }
+button.quiet, button.confirm { background: none; color: inherit; border: 1px solid var(--soft) }
+button:disabled { opacity: .5; cursor: default }
+:focus-visible { outline: 3px solid var(--wait); outline-offset: 2px }
+details { margin: 1rem 0 } summary { cursor: pointer; padding: .4rem 0 }
+label { display: block; margin: .5rem 0 .25rem }
+textarea { width: 100%; font: inherit; padding: .5rem; margin-bottom: .5rem; color: inherit; background: var(--ground); border: 1px solid var(--soft); border-radius: .4rem }
+.theirs { color: var(--soft) } blockquote { margin: 0; padding: .25rem .8rem; border-left: 3px solid var(--line); white-space: pre-wrap }
+@media (max-width: 30rem) { dl { grid-template-columns: 1fr; gap: 0 } dd { margin-bottom: .5rem } .answer button { width: 100% } }

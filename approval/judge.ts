@@ -146,7 +146,7 @@ export function wrote(change: Change, c: Company): string {
   const names = [...new Set(change.writers.map(w => shortName(c, nameIn(c, ownerOf(change, c), w))))]
   if (change.robot) return `${change.robot} wrote it`
   if (change.strangers) return names.length ? `${list(names, 'and')} and somebody from outside wrote it` : 'Somebody from outside wrote it'
-  return `${list(names, 'and') || 'Nobody we know'} ${change.byPave ? 'asked for it' : 'wrote it'}`
+  return `${list(names, 'and') || (change.byPave ? 'Pave' : 'Nobody we know')} ${change.byPave ? 'asked for it' : 'wrote it'}`
 }
 
 /** A real account that plays somebody in this team goes by the name of the invented person. */

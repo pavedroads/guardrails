@@ -1,0 +1,14 @@
+{
+  "organisation": "pavedroads",
+  "app": 6385411,
+  "address": "http://approve.pavedroads.localhost:7080",
+  "listen": "0.0.0.0:7081",
+  "issuer": "http://login.pavedroads.localhost:7080/realms/pavedroads",
+  "api": "http://api.pavedroads.localhost:7080",
+  "store": "https://store.pavedroads.internal",
+  "keyService": "http://127.0.0.1:8200",
+  "data": "/var/lib/pave-approval",
+  "secrets": "/etc/pave-approval",
+  "everywhere": false,
+  "tries": { "rbac-test-public": "checkout" }
+}

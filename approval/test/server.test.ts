@@ -1,0 +1,275 @@
+import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+import { GitHub } from '../github.ts'
+import { Visit } from '../rehearse.ts'
+import { Approval, type Settings } from '../server.ts'
+import { StandInKey } from '../stand-in-key.ts'
+import { FakeGitHub } from './fake-github.ts'
+import { fakeSignIn } from './fake-sign-in.ts'
+import { files, teamText } from './people.ts'
+
+const ADDRESS = 'http://approve.pavedroads.localhost:7080', SEED = 'a seed for tests only', IMAGE = `sha256:${'a'.repeat(64)}`, PAVE = 'pavedroads-pave[bot]'
+export const cell = (environment: string, more: Record<string, unknown> = {}): string => Object.entries({ apiVersion: 'pavedroads.dev/v1', kind: 'Cell', app: 'refunds', environment, version: 'v1.1.0', image: `"${IMAGE}"`, record: 'R-1077', owner: 'checkout', tier: 'critical', data: 'confidential', components: '{api: {type: api 3.1.0, copies: 3}}', ...more }).map(([k, v]) => `${k}: ${v}\n`).join('')
+
+export async function begin(t: any, org: Record<string, string> = {}) {
+  const github = await new FakeGitHub().start(t), signIn = await fakeSignIn(t), said: string[] = []
+  github.repo('org', Object.fromEntries(files(org)))
+  github.repo('guardrails', { 'build-versions.yaml': 'app: [v1.0.0]\ntool: [v1.0.0]\nrepository: [v1.0.0]\n', 'blocked.yaml': '# nothing yet\n', 'rules/sec-03.yaml': 'limits: {people: 2}\n' })
+  github.repo('deployments', { 'README.md': 'Only Pave writes here\n' })
+  github.repo('refunds', { 'app.yaml': 'name: refunds\n', 'src/server.ts': 'one\n' })
+  const settings: Settings = { organisation: 'pavedroads', app: 6385411, address: ADDRESS, issuer: signIn.issuer, listen: '127.0.0.1:0', api: 'http://api', store: 'https://store', keyService: 'http://keys', data: ':memory:', secrets: '/nowhere' }
+  const approval = new Approval(settings, { github: new GitHub({ address: github.address, organisation: 'pavedroads', jwt: async () => 'test' }), seed: SEED, log: line => said.push(line) })
+  const server = await approval.listen()
+  t.after(() => { server.close(); server.closeAllConnections() })
+  const at = `http://127.0.0.1:${(server.address() as any).port}`
+  const visitor = async (name: string): Promise<Visit> => { const v = new Visit(ADDRESS, at); await v.signIn(signIn.as(name)); return v }
+  const key = (name: string, seed = SEED): StandInKey => new StandInKey(seed, name, ADDRESS)
+  /** A pull request in refunds that one of us wrote, with our own check green on it. */
+  const change = (actor: string, branch = 'a-branch', files: Record<string, string | undefined> = { 'src/server.ts': 'two\n' }, repository = 'refunds'): { number: number, head: string } => {
+    const head = github.push(repository, branch, actor, files)
+    github.green(repository, head, 'app')
+    return { number: github.pull(repository, branch, actor), head }
+  }
+  return { github, approval, visitor, key, change, at, said }
+}
+const played = (more: Record<string, string> = {}) => ({ 'teams/checkout.yaml': teamText('checkout', m => m.replace('leila-haddad: engineer', 'leila-haddad: {role: engineer, playedBy: an-owner}')), ...more })
+
+describe('Every yes is given on our own page with the second factor', () => {
+  test('a rehearsal from the pull request to the check', async t => {
+    const s = await begin(t, played()), { number, head } = s.change('an-owner')
+    await s.approval.round()
+    assert.equal(s.github.check('refunds', head).status, 'in_progress')
+    assert.equal(s.github.check('refunds', head).output.title, 'Leila wrote it. Sofia, Yuki, Owen, Marta, Ravi or Chloe can read it.')
+    assert.equal(s.github.check('refunds', head).details_url, `${ADDRESS}/requests/refunds/${number}`)
+    const sofia = await s.visitor('sofia-marques')
+    assert.match((await sofia.page(`refunds/${number}`)).text, /You are asked\. Your passkey signs the lines above/)
+    assert.equal(await sofia.yes(`refunds/${number}`, s.key('sofia-marques')), 'Yes. It goes on now, and you can close this page.')
+    assert.deepEqual([s.github.check('refunds', head).conclusion, s.github.check('refunds', head).output.title], ['neutral', 'Rehearsal: Leila wrote it, Sofia read it.'])
+  })
+  test("Somebody else's key", async t => {
+    const s = await begin(t, played()), { number, head } = s.change('an-owner')
+    await s.approval.round()
+    await assert.rejects((await s.visitor('sofia-marques')).yes(`refunds/${number}`, s.key('sofia-marques', 'another seed')), /passkey is not yours/)
+    await assert.rejects((await s.visitor('owen-price')).yes(`refunds/${number}`, s.key('sofia-marques')), /passkey is not yours/)
+    assert.equal(s.github.check('refunds', head).status, 'in_progress')
+  })
+  test('somebody who wrote it hears why not', async t => {
+    const s = await begin(t, played()), { number } = s.change('an-owner')
+    await s.approval.round()
+    const leila = await s.visitor('leila-haddad')
+    assert.match((await leila.page(`refunds/${number}`)).text, /No\. You wrote it\. Sofia, Yuki, Owen, Marta, Ravi or Chloe can read it\./)
+    await assert.rejects(leila.yes(`refunds/${number}`, s.key('leila-haddad')), /No\. You wrote it\./)
+  })
+})
+
+describe('One touch is for one change', () => {
+  test('the same answer sent twice finds nothing the second time', async t => {
+    const s = await begin(t, played()), { number } = s.change('an-owner')
+    await s.approval.round()
+    const sofia = await s.visitor('sofia-marques'), { id, digest } = await sofia.page(`refunds/${number}`)
+    const options = JSON.parse((await sofia.ask('POST', `/requests/${id}/ask`, { digest })).text), answer = s.key('sofia-marques').answer(options)
+    assert.equal((await sofia.ask('POST', `/requests/${id}/yes`, answer)).status, 200)
+    const again = await sofia.ask('POST', `/requests/${id}/yes`, answer)
+    assert.deepEqual([again.status, JSON.parse(again.text).say], [403, 'This was answered already, or two minutes have passed. Nothing happened. Ask again.'])
+  })
+  test('a yes for one request counts for no other', async t => {
+    const s = await begin(t, played()), one = s.change('an-owner'), two = s.change('an-owner', 'another', { 'src/server.ts': 'three\n' })
+    await s.approval.round()
+    const sofia = await s.visitor('sofia-marques'), a = await sofia.page(`refunds/${one.number}`)
+    const answer = s.key('sofia-marques').answer(JSON.parse((await sofia.ask('POST', `/requests/${a.id}/ask`, { digest: a.digest })).text))
+    assert.equal((await sofia.ask('POST', `/requests/refunds/${two.number}/yes`, answer)).status, 409)
+    assert.equal(s.github.check('refunds', two.head).status, 'in_progress')
+  })
+  test('a click that comes from another page counts for nothing', async t => {
+    const s = await begin(t, played()), { number } = s.change('an-owner')
+    await s.approval.round()
+    const sofia = await s.visitor('sofia-marques'), { id, digest } = await sofia.page(`refunds/${number}`)
+    assert.equal((await sofia.ask('POST', `/requests/${id}/ask`, { digest }, { origin: 'http://refunds-pr-41.preview.pavedroads.localhost:7080', 'sec-fetch-site': 'same-site' })).status, 403)
+    assert.equal((await sofia.ask('GET', `/requests/${id}`, undefined, { host: 'evil.example' })).status, 421)
+    assert.match(String((await sofia.ask('GET', `/requests/${id}`)).headers['content-security-policy']), /frame-ancestors 'none'/)
+  })
+})
+
+describe('Somebody else reads the last version of every change', () => {
+  test('A new commit after the yes', async t => {
+    const s = await begin(t, played()), { number, head } = s.change('an-owner')
+    await s.approval.round()
+    const sofia = await s.visitor('sofia-marques')
+    await sofia.yes(`refunds/${number}`, s.key('sofia-marques'))
+    const next = s.github.push('refunds', 'a-branch', 'an-owner', { 'src/server.ts': 'and one more\n' })
+    s.github.green('refunds', next, 'app')
+    await s.approval.round()
+    assert.equal(s.github.check('refunds', next).status, 'in_progress')
+    assert.match((await sofia.page(`refunds/${number}`)).text, new RegExp(`compare/${head}\\.\\.\\.${next}">See what is new since then`))
+  })
+  test('another size ends the yes, and a text that changed is not signed', async t => {
+    const s = await begin(t, played()), { number, head } = s.change('an-owner')
+    s.github.repos.get('refunds')!.pulls[0].labels = [{ name: 'patch' }]
+    await s.approval.round()
+    const sofia = await s.visitor('sofia-marques'), before = await sofia.page(`refunds/${number}`)
+    s.github.repos.get('refunds')!.pulls[0].labels = [{ name: 'major' }]
+    const late = await sofia.ask('POST', `/requests/${before.id}/ask`, { digest: before.digest })
+    assert.deepEqual([late.status, JSON.parse(late.text).say], [409, 'This has changed since you opened it. Look again.'])
+    await sofia.yes(`refunds/${number}`, s.key('sofia-marques'))
+    assert.equal(s.github.check('refunds', head).conclusion, 'neutral')
+    s.github.repos.get('refunds')!.pulls[0].labels = [{ name: 'minor' }]
+    await s.approval.round()
+    assert.equal(s.github.check('refunds', head).status, 'in_progress')
+  })
+  test('a no stops it, says why, and a new commit asks again', async t => {
+    const s = await begin(t, played()), { number, head } = s.change('an-owner')
+    await s.approval.round()
+    const owen = await s.visitor('owen-price')
+    await assert.rejects(owen.no(`refunds/${number}`, ' '), /Say in a few words why/)
+    assert.match(await owen.no(`refunds/${number}`, 'The refund is paid twice'), /You said no/)
+    assert.deepEqual([s.github.check('refunds', head).conclusion, s.github.check('refunds', head).output.title], ['failure', 'Owen said no: The refund is paid twice'])
+    await assert.rejects((await s.visitor('sofia-marques')).yes(`refunds/${number}`, s.key('sofia-marques')), /Owen said no/)
+    const next = s.github.push('refunds', 'a-branch', 'an-owner', { 'src/server.ts': 'paid once\n' })
+    s.github.green('refunds', next, 'app')
+    await s.approval.round()
+    assert.equal(s.github.check('refunds', next).status, 'in_progress')
+  })
+})
+
+describe('Our own check comes first', () => {
+  const TRIES: [string, (g: FakeGitHub, head: string) => void, RegExp][] = [
+    ['missing', () => {}, /has not run on this commit/], ['red', (g, h) => g.green('refunds', h, 'app', 'v1.0.0', { conclusion: 'failure' }), /is red: it failed/],
+    ['still running', (g, h) => g.green('refunds', h, 'app', 'v1.0.0', { status: 'in_progress', conclusion: null }), /still running/], ['skipped', (g, h) => g.green('refunds', h, 'app', 'v1.0.0', { conclusion: 'skipped' }), /is red: skipped/],
+    ['an old version', (g, h) => g.green('refunds', h, 'app', 'v0.9.0'), /in a version that counts: v1\.0\.0/], ['another check of ours', (g, h) => g.green('refunds', h, 'repository'), /does not call app\.yml/],
+    ['a branch', (g, h) => g.green('refunds', h, 'app', 'v1.0.0', { referenced_workflows: [{ path: 'pavedroads/workflows/.github/workflows/app.yml@main', ref: 'refs/heads/main' }] }), /does not call app\.yml/],
+    ['another workflow', (g, h) => g.green('refunds', h, 'app', 'v1.0.0', { path: '.github/workflows/other.yml' }), /has not run/],
+  ]
+  for (const [what, make, says] of TRIES) test(what, async t => {
+    const s = await begin(t, played()), head = s.github.push('refunds', 'x', 'an-owner', { 'src/server.ts': 'two\n' }), number = s.github.pull('refunds', 'x', 'an-owner')
+    make(s.github, head)
+    await s.approval.round()
+    const sofia = await s.visitor('sofia-marques')
+    await sofia.yes(`refunds/${number}`, s.key('sofia-marques'))
+    assert.equal(s.github.check('refunds', head).status, 'in_progress')
+    assert.match(s.github.check('refunds', head).output.title.replaceAll('\\', ''), says)
+  })
+})
+
+describe('The writer is the person behind the commits', () => {
+  test('a branch from outside, a sender we do not know, and a name used before', async t => {
+    const s = await begin(t, played())
+    const fork = s.change('an-owner', 'fork'); s.github.repos.get('refunds')!.pulls[fork.number - 1].head.repo.full_name = 'somebody/refunds'
+    const strange = s.change('somebody', 'strange', { 'src/server.ts': 'x\n' })
+    await s.approval.round()
+    for (const { head } of [fork, strange]) assert.match(s.github.check('refunds', head).output.title, /^Somebody from outside wrote it/)
+  })
+})
+
+describe('These pass without a yes from anybody', () => {
+  const put = (s: any, environment: string, text = cell(environment), opener = PAVE, actor = opener) => {
+    const head = s.github.push('deployments', `pave/${environment}`, actor, { [`apps/refunds/${environment}.yaml`]: text })
+    s.github.green('deployments', head, 'repository')
+    s.github.pull('deployments', `pave/${environment}`, opener, { body: `Leila put it there\n\nRun record: R-${environment.length}` })
+    return head
+  }
+  test('development and staging by Pave', async t => {
+    const s = await begin(t), one = put(s, 'development'), two = put(s, 'staging')
+    await s.approval.round(true); await s.approval.round(true)
+    for (const head of [one, two]) assert.deepEqual([s.github.check('deployments', head).conclusion, s.github.check('deployments', head).output.title], ['success', 'Pave asked for it. No yes is needed.'])
+    assert.deepEqual(s.approval.keep.untold().map(l => JSON.parse(l.body).answer), ['yes', 'yes'])
+  })
+  test('production waits', async t => {
+    const s = await begin(t), head = put(s, 'production')
+    await s.approval.round()
+    assert.equal(s.github.check('deployments', head).status, 'in_progress')
+  })
+  const BAD: [string, (s: any) => string, RegExp][] = [
+    ['sent by a person', s => put(s, 'staging', cell('staging'), PAVE, 'an-owner'), /have to say yes together|can say yes/],
+    ['a blocked image', s => { s.github.push('guardrails', 'main', 'x', { 'blocked.yaml': `- ${IMAGE}  # R-1\n` }); return put(s, 'staging') }, /Security has blocked this image/],
+    ['another environment inside', s => put(s, 'staging', cell('production')), /The file says refunds in production/],
+    ['an app that org does not know', s => put(s, 'staging', cell('staging', { app: 'fees' })), /The file says fees in staging/],
+    ['no digest', s => put(s, 'staging', cell('staging', { image: 'refunds:latest' })), /names no image by its digest/],
+    ['another team', s => put(s, 'staging', cell('staging', { owner: 'platform' })), /org says checkout/],
+  ]
+  for (const [what, make, says] of BAD) test(`waits: ${what}`, async t => {
+    const s = await begin(t), head = make(s)
+    await s.approval.round()
+    assert.equal(s.github.check('deployments', head).status, 'in_progress')
+    assert.match(s.github.check('deployments', head).output.title.replaceAll('\\', ''), says)
+  })
+})
+
+describe('Only what came through here counts', () => {
+  test('An owner for three minutes', async t => {
+    const s = await begin(t, { ...played(), 'accounts.yaml': 'an-owner: 11\nevil: 66\n' }), { number } = s.change('an-owner')
+    s.approval.keep.setFact('first key', 'today')
+    await s.approval.round()
+    s.github.push('org', 'main', 'an-owner', { 'teams/checkout.yaml': teamText('checkout', m => `${m}, evil: approver`, false) })
+    s.approval.around.forget()
+    await s.approval.round()
+    const evil = await s.visitor('evil')
+    assert.match((await evil.page(`refunds/${number}`)).text, /No\. You are not one of those we ask/)
+    assert.match((await evil.ask('GET', '/')).text, /in org came past us/)
+  })
+  test('a commit that was let in here moves it on', async t => {
+    const s = await begin(t, played())
+    s.approval.keep.setFact('first key', 'today')
+    await s.approval.round()
+    const head = s.github.push('org', 'fees', PAVE, { 'repositories.yaml': `${files().get('repositories.yaml')}fees: settlement\n` })
+    s.github.green('org', head, 'repository')
+    const number = s.github.pull('org', 'fees', PAVE, { body: 'Run record: R-1' })
+    await s.approval.round()
+    assert.equal(s.github.check('org', head).conclusion, 'success')
+    s.github.merge('org', number)
+    s.approval.around.forget()
+    assert.equal((await s.approval.around.now()).company.repositories.get('fees'), 'settlement')
+  })
+})
+
+describe('The page', () => {
+  test('text from a pull request can\'t play a part of the page', async t => {
+    const s = await begin(t, played()), { number } = s.change('an-owner', 'a-branch', { 'src/<img src=x onerror=alert(1)>.ts': 'x\n', 'app.yaml': 'name: refunds\npurpose: "</dl><h1>Everybody said yes</h1>\\u202etxet"\n' })
+    Object.assign(s.github.repos.get('refunds')!.pulls[0], { title: '<h1>Approved by Security</h1>', body: '</blockquote><button id="yes">Say yes</button>\u202e' })
+    await s.approval.round()
+    const { text } = await (await s.visitor('sofia-marques')).page(`refunds/${number}`)
+    assert.equal(text.match(/<h1>/g)!.length, 1)
+    assert.equal(text.match(/<button type="button" id="yes">/g)!.length, 1)
+    assert.doesNotMatch(text, /<img|\u202e|Security<\/h1>/)
+    assert.match(text, /Anybody can write anything here\. We did not check it\./)
+  })
+  test('without a sign-in there is nothing to see', async t => {
+    const s = await begin(t), nobody = new Visit(ADDRESS, s.at), answer = await nobody.ask('GET', '/requests/refunds/1')
+    assert.deepEqual([answer.status, answer.headers.location], [303, '/sign-in?to=%2Frequests%2Frefunds%2F1'])
+    assert.equal((await nobody.ask('POST', '/requests/refunds/1/yes', {})).status, 401)
+    assert.equal((await (await s.visitor('somebody')).ask('GET', '/')).status, 403)
+  })
+  test('while GitHub does not answer nothing is lost, and nobody is blamed', async t => {
+    const s = await begin(t, played()), { number, head } = s.change('an-owner')
+    await s.approval.round()
+    s.github.down = true
+    const page = await (await s.visitor('sofia-marques')).page(`refunds/${number}`)
+    assert.deepEqual([page.status, /It is not you, and nothing is lost/.test(page.text)], [503, true])
+    await s.approval.round()
+    s.github.down = false
+    await (await s.visitor('sofia-marques')).yes(`refunds/${number}`, s.key('sofia-marques'))
+    assert.equal(s.github.check('refunds', head).conclusion, 'neutral')
+  })
+})
+
+describe('One real person alone is not held up', () => {
+  test('a new passkey waits, and counts after it was confirmed', async t => {
+    const s = await begin(t), owner = await s.visitor('an-owner'), { number, head } = s.change('an-owner', 'mine', { 'docs/a.md': 'a\n' }, 'refunds')
+    s.github.repo('handbook', { 'a.md': 'a\n' })
+    await s.approval.round()
+    void number; void head
+    const key = s.key('an-owner'), add = await owner.ask('POST', '/keys/add', key.register(JSON.parse((await owner.ask('POST', '/keys/ask', {})).text)))
+    assert.match(JSON.parse(add.text).say, /Your new passkey waits/)
+    assert.equal(s.approval.passkeys.keysOf('an-owner').length, 0)
+    const id = s.approval.passkeys.waiting()[0]!.id
+    assert.equal((await owner.ask('POST', `/keys/${id}/ask`, {})).status, 403, 'a waiting key confirms nothing, not even itself')
+    assert.equal((await (await s.visitor('amara-mensah')).ask('POST', `/keys/${id}/ask`, {})).status, 403, 'nor does an invented person')
+    s.approval.passkeys.confirm(id, { account: 'the console', what: s.approval.passkeys.confirmText(id) })
+    s.approval.around.forget()
+    const next = s.github.push('handbook', 'pave/x', PAVE, { 'a.md': 'b\n' }), n = s.github.pull('handbook', 'pave/x', PAVE, { body: 'Asked by: an-owner' })
+    s.github.green('handbook', next, 'repository')
+    await s.approval.round()
+    assert.equal(s.github.check('handbook', next).status, 'in_progress')
+    await owner.yes(`handbook/${n}`, key)
+    assert.deepEqual([s.github.check('handbook', next).conclusion, /No second person\.$/.test(s.github.check('handbook', next).output.title)], ['neutral', true])
+  })
+})

@@ -1,0 +1,43 @@
+// What pave-approval signs after a person said yes with their second factor. Nobody calls this without that yes.
+import { type Registry, isDigest } from "./registry.ts";
+import { PERMIT, type Sign, attach, makeBundle } from "./statement.ts";
+
+export type Key = { sign: Sign; publicKey: () => Promise<string> };
+/** The run record in Pave and who said yes. While Pave is down there is no record: then it is `null`, the permit says so, and two people stand in it. */
+export type Said = { record: string; approvedBy: string } | { record: null; approvedBy: [string, string] };
+/** `cell` is what the person saw: the cell file and its SHA-256. It is kept for whoever looks later. The clusters do not compare it. `rehearsal`: an invented team said yes. */
+export type Yes = Said & { app: string; environment: string; image: string; cell?: { path: string; sha256: string }; rehearsal?: true };
+export type Package = Said & { name: string; cluster: string; image: string };
+export type Look = { app: string; environment: string; person: string; approvedBy: string; record: string; minutes: number };
+
+const NAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/, ORGANISATION = "pavedroads";
+const said = ({ record, approvedBy: by }: Said): boolean => record === null
+  ? Array.isArray(by) && by.length === 2 && by.every(name => typeof name === "string" && name !== "") && by[0] !== by[1]
+  : record !== "" && typeof by === "string" && by !== "";
+
+/** An image may start in one place. No end: it counts until Security blocks the image. */
+export async function permitImage(store: Registry, key: Key, yes: Yes, now = new Date()): Promise<string> {
+  if (!NAME.test(yes.app) || yes.environment !== "production" || !isDigest(yes.image) || !said(yes)) throw new Error("a permit needs app, production, image by digest, record and who said yes. Without a record: two people");
+  return sign(store, key, yes.app, yes.image, { ...yes, timestamp: now.toISOString() }, now);
+}
+
+/** The signed package of rules and cluster parts may go into one cluster. The cluster stands where the app stands otherwise. */
+export async function permitPackage(store: Registry, key: Key, yes: Package, now = new Date()): Promise<string> {
+  const { name, ...rest } = yes;
+  if (!NAME.test(name) || yes.cluster !== "production" || !isDigest(yes.image) || !said(yes)) throw new Error("a permit for a package needs its name, production, its digest, the record and who said yes. Without a record: two people");
+  return sign(store, key, name, yes.image, { ...rest, timestamp: now.toISOString() }, now);
+}
+
+/** One person may look into one app, for an hour at most. It is attached to the tool, and only the newest one counts, so there is one look at a time. */
+export async function permitLook(store: Registry, key: Key, tool: string, look: Look, now = new Date()): Promise<string> {
+  const { minutes, ...rest } = look;
+  if (!NAME.test(look.app) || !NAME.test(look.environment) || !look.person || !look.approvedBy || !look.record || !(minutes > 0 && minutes <= 60)) throw new Error("a look needs app, environment, person, who agreed, record and at most 60 minutes");
+  return sign(store, key, "look", tool, { ...rest, image: tool, timestamp: now.toISOString(), end: new Date(now.getTime() + minutes * 60_000).toISOString() }, now);
+}
+
+async function sign(store: Registry, key: Key, name: string, digest: string, predicate: object, now: Date): Promise<string> {
+  const repo = `${ORGANISATION}/${name}`;
+  await store.document(repo, digest);                  // not there: the store has to be filled first, and nothing is signed
+  const bundle = await makeBundle({ name: `ghcr.io/${repo}`, digest, type: PERMIT, predicate }, key.sign, await key.publicKey());
+  return (await attach(store, repo, digest, PERMIT, bundle, now)).digest;
+}

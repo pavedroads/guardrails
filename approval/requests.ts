@@ -1,0 +1,146 @@
+// One pull request, read by ourselves from GitHub. What it says about itself is a quotation; what counts is what GitHub knows about it.
+import { createHash } from 'node:crypto'
+import { parse } from 'yaml'
+import type { Company } from './company.ts'
+import type { GitHub } from './github.ts'
+import { ownerOf, wrote } from './judge.ts'
+import { type Fact, type Sheet, makeSheet, plain, valuesOf } from './sheet.ts'
+import { type Change, type File, checkOf } from './table.ts'
+
+export const PAVE = 'pavedroads-pave[bot]'
+export type Lists = { versions: Record<string, string[]>, blocked: string[], people: number, touches: number }
+export type Pull = { number: number, title: string, body: string | null, html_url: string, draft: boolean, user: { login: string, type: string }, labels: { name: string }[], head: { ref: string, sha: string, repo: { full_name: string } | null }, base: { ref: string } }
+export type Cell = { app: string, environment: string, path: string, version: string, image: string, record: string, before?: any }
+export type Request = {
+  id: string, repository: string, number: number, head: string, start: string, url: string, opener: string
+  theirs: { title: string, text: string }
+  change: Change, cell?: Cell, record?: string, sheet: Sheet
+}
+type Around = { github: GitHub, organisation: string, company: Company, lists: Lists, asker?: (record: string) => string | undefined, try?: true }
+
+// The files whose text decides who is asked, or that a person wants to see value by value.
+const READ: [RegExp, RegExp][] = [
+  [/./, /^app\.yaml$/], [/^deployments$/, /^apps\/.+\.yaml$/], [/^org$/, /^([a-z-]+|teams\/[a-z0-9-]+)\.yaml$/], [/^guardrails$/, /^(blocked|build-versions|(partners|exceptions|rules)\/[a-z0-9-]+)\.yaml$/],
+  [/^images$/, /^[a-z0-9-]+\.yaml$/], [/^agents$/, /^[a-z0-9-]+\/agent\.yaml$/],
+]
+const wanted = (repository: string, path: string): boolean => READ.some(([r, p]) => r.test(repository) && p.test(path))
+
+export async function readRequest(around: Around, repository: string, pull: Pull): Promise<Request> {
+  const { github, organisation, company } = around, head = pull.head.sha, problems: string[] = []
+  const compared = (await github.get(repository, `compare/main...${head}?per_page=1`)).json, start = String(compared.merge_base_commit.sha)
+  const listed = await github.all(repository, `pulls/${pull.number}/files`, { most: 3000 })
+  if (!listed.length) problems.push('There is nothing in this change')
+  const files: File[] = []
+  for (const f of listed) {
+    // Another name for a file is one file less and one more.
+    const names = f.status === 'renamed' ? [f.previous_filename, f.filename] : [f.filename]
+    for (const path of names) {
+      const file: File = { path }
+      if (wanted(repository, path)) {
+        const [before, now, after] = await Promise.all([github.file(repository, path, start), github.file(repository, path, 'main'), github.file(repository, path, head)])
+        if (before !== now) problems.push(`${plain(path)} changed on main meanwhile. Take main into this branch first`)
+        if (before !== undefined) file.before = before
+        if (after !== undefined) file.after = after
+        for (const text of [before, after]) try { if (text !== undefined) parse(text) } catch { problems.push(`${plain(path)} can't be read`) }
+      }
+      files.push(file)
+    }
+  }
+  const sent = await senders(github, organisation, repository, pull)
+  const byPave = pull.user.login === PAVE && pull.user.type === 'Bot' && sent.every(s => s === PAVE) && sent.length > 0
+  const robot = sent.length > 0 && sent.every(s => s === 'dependabot[bot]') && listed.every(onlyVersions) ? 'Dependabot' : undefined
+  const record = byPave ? /^Run record: (R-\d+)$/m.exec(pull.body ?? '')?.[1] : undefined
+  const asked = byPave ? (record && around.asker?.(record)) || /^Asked by: ([a-z0-9-]+)$/m.exec(pull.body ?? '')?.[1] : undefined
+  const people = sent.filter(s => company.accounts.has(s.toLowerCase())).map(s => s.toLowerCase())
+  const change: Change = {
+    repository, files, problems, byPave,
+    writers: byPave ? (asked ? [asked] : []) : robot ? [] : people,
+    ...(robot ? { robot } : {}),
+    ...(!byPave && !robot && (people.length < sent.length || !sent.length) ? { strangers: true } : {}),
+  }
+  if (!around.try) problems.push(...await ownCheck(around, repository, head))
+  const cell = byPave && repository === 'deployments' ? cellOf(change) : undefined
+  if (cell) problems.push(...looksRight(cell, change, company, around.lists))
+  if (byPave && isPractice(change, cell) && !(cell?.environment === 'production')) change.practice = true
+  const request = { id: `${repository}/${pull.number}`, repository, number: pull.number, head, start, url: pull.html_url, opener: pull.user.login, theirs: { title: plain(pull.title, 200), text: plain(pull.body ?? '', 600) }, change, ...(cell ? { cell } : {}), ...(record ? { record } : {}) }
+  return { ...request, sheet: describe(request, pull, listed, company) }
+}
+
+/** Whoever sent the commits of this branch to GitHub. The names inside the commits say nothing: anybody can write any name there. Empty: nobody can tell. */
+export async function senders(github: GitHub, organisation: string, repository: string, pull: Pull): Promise<string[]> {
+  if (pull.head.repo?.full_name !== `${organisation}/${repository}`) return []          // from a copy outside
+  const all = await github.all(repository, `activity?ref=${encodeURIComponent(`refs/heads/${pull.head.ref}`)}`)
+  // Newest first. A branch of the same name may have lived and gone before.
+  const gone = all.findIndex(a => a.activity_type === 'branch_deletion'), now = gone < 0 ? all : all.slice(0, gone)
+  if (now[0]?.after !== pull.head.sha) return []                                        // GitHub does not know yet, or no longer
+  if (now.at(-1)?.activity_type !== 'branch_creation') return []                        // the beginning is missing
+  return [...new Set(now.map(a => String(a.actor?.login ?? '')))].filter(Boolean)
+}
+
+/** A robot's line may change a version, a digest or a check sum, and nothing beside it. */
+export function onlyVersions(file: { filename: string, patch?: string, status: string }): boolean {
+  const name = file.filename.split('/').at(-1)!
+  if (file.status !== 'modified') return false
+  if (/^(package-lock\.json|uv\.lock|go\.sum)$/.test(name)) return true                 // the check of locks in the shared build looks inside
+  if (!/^(package\.json|pyproject\.toml|go\.mod|pom\.xml|Dockerfile|.+\.ya?ml)$/.test(name) || !file.patch) return false
+  const plainly = (line: string): string => line.slice(1).replace(/@[0-9a-f]{40}\b/g, '@#').replace(/sha256:[0-9a-f]{64}/g, 'sha256:#').replace(/\bv?\d+(\.\d+)*([-+.][0-9A-Za-z.]+)?\b/g, '#')
+  const lines = file.patch.split('\n'), gone = lines.filter(l => l.startsWith('-')).map(plainly), come = lines.filter(l => l.startsWith('+')).map(plainly)
+  return gone.length > 0 && gone.length === come.length && gone.every((l, i) => l === come[i])
+}
+
+/** The whole run that calls our shared check has to be green on this commit, whatever else runs beside it (decisions 160 and 219). */
+export async function ownCheck(around: Pick<Around, 'github' | 'organisation' | 'lists'>, repository: string, head: string): Promise<string[]> {
+  const kind = checkOf(repository), counts = around.lists.versions[kind] ?? []
+  const runs = await around.github.all(repository, `actions/runs?head_sha=${head}&event=pull_request`, { in: 'workflow_runs' })
+  const ours = runs.filter(r => r.path === '.github/workflows/ci.yml').sort((a, b) => b.id - a.id)[0]
+  if (!ours) return counts.length ? [`Our own check, ${kind}.yml, has not run on this commit`] : []
+  if (ours.status !== 'completed') return ['Our own check is still running']
+  if (ours.conclusion !== 'success') return [`Our own check is red: ${ours.conclusion === 'failure' ? 'it failed' : plain(ours.conclusion, 30)}`]
+  if (!counts.length) return []
+  const called = (ours.referenced_workflows ?? []).some((w: any) => counts.some(v => String(w.path).startsWith(`${around.organisation}/workflows/.github/workflows/${kind}.yml@`) && w.ref === `refs/tags/${v}`))
+  return called ? [] : [`Our own check does not call ${kind}.yml in a version that counts: ${counts.join(', ')}`]
+}
+
+function cellOf(change: Change): Cell | undefined {
+  const [file] = change.files, [, app, environment] = /^apps\/([a-z0-9-]+)\/([a-z]+)\.yaml$/.exec(file?.path ?? '') ?? []
+  if (change.files.length !== 1 || !app || !environment || !file!.after) return undefined
+  try {
+    const now = parse(file!.after), before = file!.before ? parse(file!.before) : undefined
+    return { app, environment, path: file!.path, version: String(now.version), image: String(now.image), record: String(now.record), ...(before ? { before } : {}) }
+  } catch { return undefined }
+}
+
+/** Is it what it says it is? Its place, its app, its image. */
+function looksRight(cell: Cell, change: Change, company: Company, lists: Lists): string[] {
+  const now = parse(change.files[0]!.after!), out: string[] = []
+  if (now.kind !== 'Cell' || now.app !== cell.app || now.environment !== cell.environment) out.push(`The file says ${plain(now.app, 60)} in ${plain(now.environment, 30)}, and it lies under ${cell.path}`)
+  if (!/^sha256:[0-9a-f]{64}$/.test(cell.image)) out.push('It names no image by its digest')
+  if (lists.blocked.includes(cell.image)) out.push('Security has blocked this image')
+  const team = company.repositories.get(cell.app)
+  if (!team) out.push(`${cell.app} does not stand in the list of repositories`)
+  else if (now.owner !== team) out.push(`The file says that ${plain(now.owner, 60)} answers for it, and org says ${team}`)
+  return out
+}
+
+export const isPractice = (change: Change, cell?: Cell): boolean => (cell?.app ?? change.repository).startsWith('practice-')
+
+function describe(request: Omit<Request, 'sheet'>, pull: Pull, listed: any[], company: Company): Sheet {
+  const { change, cell, repository } = request, team = ownerOf(change, company), facts: Fact[] = []
+  let heading = `Read a change in ${repository}`, changes: string[] = []
+  if (cell) {
+    const first = !cell.before, where = cell.environment === 'production' ? 'live' : `into ${cell.environment}`
+    heading = change.goesBack ? `Take ${cell.app} back to ${cell.version}` : first ? `Put ${cell.app} ${where} for the first time` : `Put ${cell.app} ${cell.version} ${where}`
+    facts.push({ label: 'App', value: `${cell.app}, team ${team || 'nobody'}` }, { label: 'Version', value: first ? cell.version : `${plain(cell.before.version, 40)} -> ${cell.version}` }, { label: 'Image', value: cell.image }, { label: 'Run record', value: cell.record })
+    changes = valuesOf(change.files[0]!).filter(line => !/^(version|image|record): /.test(line))
+  } else {
+    const seen = change.files.filter(f => f.before !== undefined || f.after !== undefined)
+    changes = seen.flatMap(f => valuesOf(f).map(line => seen.length > 1 || f.path !== 'app.yaml' ? `${f.path}: ${line}` : line))
+    const others = listed.filter(f => !seen.some(s => s.path === f.filename)), shown = others.slice(0, 30)
+    changes.push(...shown.map(f => `${f.filename} (${f.status === 'added' ? 'new, ' : f.status === 'removed' ? 'gone, ' : f.status === 'renamed' ? `was ${f.previous_filename}, ` : ''}${f.additions} lines in, ${f.deletions} out)`))
+    if (others.length > shown.length) changes.push(`${others.length - shown.length} more files. All of them together: ${createHash('sha256').update(JSON.stringify(others.map(f => [f.filename, f.sha]))).digest('hex').slice(0, 16)}`)
+    const size = pull.labels.map(l => l.name).filter(n => ['patch', 'minor', 'major'].includes(n)).join(', ')
+    facts.push({ label: 'Repository', value: `${repository}, team ${team || 'nobody'}` }, ...(size ? [{ label: 'Size', value: size }] : []))
+  }
+  facts.push({ label: 'Who', value: wrote(change, company) }, { label: 'Pull request', value: `${request.id} into ${pull.base.ref}` }, { label: 'Commit', value: request.head })
+  return makeSheet(heading, facts, changes)
+}

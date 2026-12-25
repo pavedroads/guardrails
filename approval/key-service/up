@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# key-service/up: puts OpenBao on the approval machine, as root. Safe to run again: what is there stays.
+#   key-service/up                    the service and its three keys
+#   key-service/up app < app.pem      brings in the key of the GitHub App pave-approval, once. It touches no disk here
+#   key-service/up public FOLDER      writes the public halves: permit.pub and approval.jwks.json
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+version=2.7.4
+sum=7798f67147dbde874f3169ded29fa1fb9978034a5eda2f03c190e2f8e4361816
+export BAO_ADDR=http://127.0.0.1:8200
+
+let_in() { jq -n --rawfile p "/etc/openbao/$1.password" '{password: $p}' | curl -fsS -d @- "$BAO_ADDR/v1/auth/userpass/login/$1" | jq -r .auth.client_token; }
+answers() { for _ in $(seq 30); do curl -fsS -o /dev/null "$BAO_ADDR/v1/sys/health" 2>/dev/null && return; sleep 1; done; journalctl -u openbao -n 30 --no-pager >&2; return 1; }
+
+service() {
+  if ! command -v bao > /dev/null; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get install -y -qq curl xz-utils openssl > /dev/null
+    deb=$(mktemp -d)/openbao.deb
+    curl -fsSL -o "$deb" "https://github.com/openbao/openbao/releases/download/v$version/openbao_${version}_linux_amd64.deb"
+    echo "$sum  $deb" | sha256sum -c --quiet
+    chmod 755 "$(dirname "$deb")"; chmod 644 "$deb"
+    apt-get install -y -qq "$deb" > /dev/null
+  fi
+  for who in pave-approval bring-app-key; do [[ -s /etc/openbao/$who.password ]] || openssl rand -hex 32 | tr -d '\n' > "/etc/openbao/$who.password"; done
+  chown root:openbao /etc/openbao/*.password; chmod 0440 /etc/openbao/*.password
+  install -m 0640 -o root -g openbao openbao.hcl /etc/openbao/openbao.hcl
+  install -d -m 0750 -o openbao -g openbao /var/log/openbao
+  systemctl enable --now openbao
+  answers
+  curl -fsS "$BAO_ADDR/v1/sys/health" | jq -r '"OpenBao \(.version): ready \(.initialized), locked \(.sealed)"'
+}
+
+app() {
+  export BAO_TOKEN; BAO_TOKEN=$(let_in bring-app-key)
+  openssl pkcs8 -topk8 -nocrypt -outform DER | base64 -w0 | bao transit import transit/keys/pave-approval-app @/dev/stdin type=rsa-2048 > /dev/null
+  echo "the key of the App is in, and nobody gets it out"
+}
+
+public() {
+  export BAO_TOKEN; BAO_TOKEN=$(let_in pave-approval)
+  mkdir -p "$1"
+  bao read -format=json transit/keys/permit | jq -r '.data.keys["1"].public_key' > "$1/permit.pub"
+  bao read -format=json transit/keys/pave-approval-calls | jq '{keys: [{kty: "OKP", crv: "Ed25519", x: (.data.keys["1"].public_key | gsub("\\+"; "-") | gsub("/"; "_") | gsub("="; "")), kid: "pave-approval-calls", alg: "EdDSA", use: "sig"}]}' > "$1/approval.jwks.json"
+  chmod 0644 "$1"/permit.pub "$1"/approval.jwks.json
+}
+
+case "${1:-}" in
+  '') service ;;
+  app) app ;;
+  public) public "$2" ;;
+  *) echo "key-service/up [app | public FOLDER]" >&2; exit 2 ;;
+esac

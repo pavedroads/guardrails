@@ -50,7 +50,7 @@ A pull request into `main` SHALL pass only when everybody who wrote in it has so
 - **THEN** `approval` waits again, and shows Sofia what is new
 
 ### Requirement: Our own check comes first
-`approval` SHALL let a change in only when the whole run that calls our shared file is green on the same commit, a repository's own checks included. The run SHALL call it by a version in `build-versions.yaml`, never by a branch. Whether it is `app.yml`, `tool.yml` or `repository.yml` (`platform-workflows/app-build`) follows from two lists in `specs/release`, never from the change. A run that is missing, skipped or made by another workflow SHALL count as red. So GitHub has to ask for `approval` only.
+`approval` SHALL let a change in only when the whole run that calls our shared file is green on the same commit, a repository's own checks included. The run SHALL call it by a version in `build-versions.yaml`, never by a branch. Whether it is `app.yml`, `tool.yml` or `repository.yml` (`platform-workflows/app-build`) follows from two lists in `specs/release`, never from the change. A run that is missing, skipped or made by another workflow SHALL count as red. So GitHub asks for `approval` only.
 
 #### Scenario: Read, but not clean
 - **WHEN** Tom says yes to Mateo's change in `platform-clusters`, and `repository.yml` is red, because it holds a private address

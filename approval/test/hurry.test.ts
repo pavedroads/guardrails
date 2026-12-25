@@ -21,7 +21,7 @@ async function hour(t: any, org: Record<string, string> = {}) {
     },
     order: async (name, by, order = 'out') => JSON.stringify({ to: 'people', order, name, by }), hurry: async order => JSON.stringify({ to: 'pave', ...order }),
   }
-  const s = await begin(t, played(org), { pave, production: () => ({ look: async () => [], back: async () => undefined, permit: async (seen: Seen) => { permits.push(seen.request.cell!.image); return 'a permit' }, answer: async () => ({}), practice: async () => false }) })
+  const s = await begin(t, played(org), { pave, production: () => ({ look: async () => [], own: async () => [], back: async () => undefined, permit: async (seen: Seen) => { permits.push(seen.request.cell!.image); return 'a permit' }, answer: async () => ({}), practice: async () => false }) })
   s.github.repo('payments')
   s.github.repo('agents', { 'upkeep/agent.yaml': 'name: upkeep\nlevels: {versions: {checkout: 2}}\n' })
   s.github.push('deployments', 'main', PAVE, { 'apps/payments/production.yaml': cell('production', { app: 'payments', version: 'v2.0.0', image: `"${OTHER}"` }), 'apps/payments/staging.yaml': cell('staging', { app: 'payments', version: 'v2.0.0', image: `"${OTHER}"` }) })

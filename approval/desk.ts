@@ -14,7 +14,7 @@ import { list } from './words.ts'
 export type Seen = { request: Request, verdict: Verdict, answers: Answer[], world: World, proofs: Proof[], state: 'waits' | 'passes' | 'no', title: string, at: number }
 /** One thing we looked at ourselves, and what we found. `holds`: nothing goes on before it is right, and `says` is a whole sentence. */
 export type Proof = { what: string, says: string, holds: boolean, missing?: true }          // missing: two people can stand in for it
-export type Production = { look: (request: Request, world: World) => Promise<Proof[]>, back: (cell: Cell) => Promise<string | undefined>, permit: (seen: Seen) => Promise<string>, answer: (seen: Seen) => Promise<object>, practice: (request: Request) => Promise<boolean>, version?: (request: Request, world: World, person?: boolean) => Promise<Proof[]> }
+export type Production = { look: (request: Request, world: World) => Promise<Proof[]>, own: (cell: Cell, world: World) => Promise<Proof[]>, back: (cell: Cell) => Promise<string | undefined>, permit: (seen: Seen) => Promise<string>, answer: (seen: Seen) => Promise<object>, practice: (request: Request) => Promise<boolean>, version?: (request: Request, world: World, person?: boolean) => Promise<Proof[]> }
 type Options = {
   github: GitHub, keep: Keep, around: Around, organisation: string, app: number, address: string
   asker?: (record: string) => string | undefined
@@ -94,6 +94,11 @@ export class Desk {
       proofs.push(...await production.look(request, world))
       change.problems!.push(...proofs.filter(p => p.holds).map(p => p.says))
     } else if (live && !change.pause) change.problems!.push('Nobody here can check the proofs yet')
+    // Development and staging need no yes, but they take only what our build made from main of this very app. An app that only stops names nothing new.
+    else if (request.cell && !change.pause) {
+      proofs.push(...production ? await production.own(request.cell, world) : [{ what: 'Built', says: 'Nobody here can check the proofs yet', holds: true }])
+      change.problems!.push(...proofs.filter(p => p.holds).map(p => p.says))
+    }
     if (repository === 'org' && world.real.length > 1) request.change.leavesOneAlone = this.#o.around.realAfter(world, request.change.files) < 2
     this.#o.hurry?.covers(request)
     return this.judged(request, world, proofs)

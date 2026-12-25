@@ -177,10 +177,15 @@ describe('These pass without a yes from anybody', () => {
     return head
   }
   test('development and staging by Pave', async t => {
-    const s = await begin(t), one = put(s, 'development'), two = put(s, 'staging')
+    const s = await begin(t, {}, { production: () => ({ own: async () => [] }) as any }), one = put(s, 'development'), two = put(s, 'staging')
     await s.approval.round(true); await s.approval.round(true)
     for (const head of [one, two]) assert.deepEqual([s.github.check('deployments', head).conclusion, s.github.check('deployments', head).output.title], ['success', 'Pave asked for it. No yes is needed.'])
     assert.deepEqual(s.approval.keep.untold().map(l => JSON.parse(l.body).answer), ['yes', 'yes'])
+  })
+  test('without somebody who can look at the image, development waits too', async t => {
+    const s = await begin(t), head = put(s, 'development')
+    await s.approval.round()
+    assert.match(s.github.check('deployments', head).output.title, /^Nobody here can check the proofs yet/)
   })
   test('production waits', async t => {
     const s = await begin(t), head = put(s, 'production')

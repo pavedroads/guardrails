@@ -178,6 +178,53 @@ describe('Any approver of the team puts it live', () => {
   })
 })
 
+describe('Development and staging take only an image of this very app', () => {
+  const ask = async (t: any, change: Parameters<typeof release>[1], image: (r: Awaited<ReturnType<typeof release>>) => string | Promise<string>, environment = 'staging') => {
+    const r = await release(t, { ...change, staging: 0 }), text = r.text(environment, 'v1.1.0', await image(r), 'R-1076')
+    const head = r.github.push('deployments', 'pave/R-1076', PAVE, { [`apps/${change?.app ?? 'refunds'}/${environment}.yaml`]: text })
+    r.github.green('deployments', head, 'repository')
+    r.github.pull('deployments', 'pave/R-1076', PAVE, { body: 'Asked by: leila-haddad\n\nRun record: R-1076' })
+    return { ...r, head, round: async () => { await r.approval.round(true); return r.check(head) } }
+  }
+  for (const [app, team] of [['refunds', 'checkout'], ['practice-letters', 'platform']] as const) for (const environment of ['development', 'staging']) test(`its own image goes to ${environment} by itself: ${app}`, async t => {
+    const r = await ask(t, { app, team }, r => r.two, environment), { state, title, summary } = await r.round()
+    assert.deepEqual([state, title], app === 'refunds' ? ['success', 'Leila asked for it. No yes is needed.'] : ['neutral', 'Practice: Leila asked for it. This is a practice app.'])
+    assert.match(summary, new RegExp(`Built: from ${app} at [0-9a-f]{7} on main`))
+  })
+  /** An image of the app `fees`, built and signed as it should be, and copied to where the images of refunds lie. */
+  const foreign = async (r: Awaited<ReturnType<typeof release>>): Promise<string> => {
+    const digest = r.store.image(r.repo, { layers: ['fees'] })
+    await attach(r.store.registry, r.repo, digest, BUILD_RECORD, Buffer.from(JSON.stringify({ type: BUILD_RECORD, signer: APP, repository: 'fees', branch: 'main', commit: 'f'.repeat(40), image: digest, predicate: {} })))
+    return digest
+  }
+  const BAD: [string, Parameters<typeof release>[1], (r: Awaited<ReturnType<typeof release>>) => string | Promise<string>, RegExp][] = [
+    ['the image of another app, copied to the images of this one', {}, foreign, /^There is no build record that counts for this image\. An environment of refunds takes only what our build made from main of refunds\. Merge the change there/],
+    ['the image of another app, only by its number', {}, r => r.store.image('pavedroads/fees', { layers: ['fees'] }), /^This image is not among the images of refunds in our store\. An environment of refunds takes only/],
+    ['an image that nobody signed', { built: null }, r => r.two, /^There is no build record that counts/],
+    ['built from another branch than main', { branch: 'a-branch' }, r => r.two, /^There is no build record that counts/],
+    ['built by a workflow of their own', { built: 'https://github.com/pavedroads/refunds/.github/workflows/own.yml@refs/heads/main' }, r => r.two, /^There is no build record that counts/],
+  ]
+  for (const environment of ['development', 'staging']) for (const [what, change, image, says] of BAD) test(`waits in ${environment}: ${what}`, async t => {
+    const { state, title } = await (await ask(t, change, image, environment)).round()
+    assert.equal(state, 'in_progress')
+    assert.match(title, says)
+  })
+  test('the image comes into our store a moment later: the next look lets it through', async t => {
+    let put = (): string => ''
+    const r = await ask(t, {}, async r => { const digest = await foreign(r); put = () => digest; return digest })
+    assert.equal((await r.round()).state, 'in_progress')
+    await attach(r.store.registry, r.repo, put(), BUILD_RECORD, Buffer.from(JSON.stringify({ type: BUILD_RECORD, signer: APP, repository: 'refunds', branch: 'main', commit: r.commit, image: put(), predicate: {} })))
+    assert.equal((await r.round()).state, 'success')
+  })
+  test('our store does not answer: it waits with a sentence, and the other requests go on', async t => {
+    const r = await ask(t, {}, r => r.two)
+    await r.store.close()
+    const { state, title } = await r.round()
+    assert.equal(state, 'in_progress')
+    assert.match(title, /^We can't read our store right now, so we don't know where this image comes from\. We look again by ourselves/)
+  })
+})
+
 /** `back` of pave/api/release.ts at commit bc21bdd, word for word: what Pave writes when somebody goes back. */
 const back = (now: any, old: any): any => ({
   ...old, paused: now.paused, owner: now.owner, tier: now.tier, data: now.data,

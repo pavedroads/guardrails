@@ -329,13 +329,14 @@ describe('Only what came through here counts', () => {
 describe('The page', () => {
   test('text from a pull request can\'t play a part of the page', async t => {
     const s = await begin(t, played()), { number } = s.change('an-owner', 'a-branch', { 'src/<img src=x onerror=alert(1)>.ts': 'x\n', 'app.yaml': 'name: refunds\npurpose: "</dl><h1>Everybody said yes</h1>\\u202etxet"\n' })
-    Object.assign(s.github.repos.get('refunds')!.pulls[0], { title: '<h1>Approved by Security</h1>', body: '</blockquote><button id="yes">Say yes</button>\u202e' })
+    Object.assign(s.github.repos.get('refunds')!.pulls[0], { title: '<h1>Approved by Security</h1>', body: '</blockquote><button id="yes">Say yes</button>\u202e\r\nTwo.\n- three\u2028four' })
     await s.approval.round()
     const { text } = await (await s.visitor('sofia-marques')).page(`refunds/${number}`)
     assert.equal(text.match(/<h1>/g)!.length, 1)
     assert.equal(text.match(/<button type="button" id="yes">/g)!.length, 1)
     assert.doesNotMatch(text, /<img|\u202e|Security<\/h1>/)
     assert.match(text, /Anybody can write anything here\. We did not check it\./)
+    assert.match(text, /\u25a1\nTwo\.\n- three\u25a1four<\/p>/, 'a line end in the text stays one, and every other letter that nobody can see is a box')
   })
   test('without a sign-in there is nothing to see', async t => {
     const s = await begin(t), nobody = new Visit(ADDRESS, s.at), answer = await nobody.ask('GET', '/requests/refunds/1')
@@ -433,6 +434,20 @@ describe('A practice app', () => {
     const right = put('pave/R-1', 'version: 2\nupdates:\n  - {package-ecosystem: docker, directory: /}\n'), wrong = put('pave/R-2', 'version: 2\nregistries: {a: {url: evil.example}}\nupdates:\n  - {package-ecosystem: docker, directory: /}\n')
     await s.approval.round()
     assert.deepEqual([s.github.check('refunds', right).conclusion, s.github.check('refunds', wrong).status], ['success', 'in_progress'])
+  })
+})
+
+describe('The first two minutes after a start', () => {
+  test('the page says that it is still looking, and not that nothing waits or that a request is gone', async t => {
+    const s = await begin(t, played()), { number } = s.change('an-owner'), sofia = await s.visitor('sofia-marques')
+    assert.match((await sofia.ask('GET', '/')).text, /<h1>We are still looking<\/h1>\n<p>We have just started\. In two minutes everything that waits for you stands here\.<\/p>/)
+    const early = await sofia.page('R-1077')
+    assert.equal(early.status, 503)
+    assert.match(early.text, /<h1>Not right now<\/h1>\s*<p>We have just started and are still looking\. Try again in two minutes\.<\/p>/)
+    assert.equal((await sofia.page(`refunds/${number}`)).status, 200, 'a request that somebody names is looked up at once')
+    await s.approval.round()
+    assert.match((await sofia.ask('GET', '/')).text, /<h1>One request waits for you<\/h1>/)
+    assert.equal((await sofia.page('R-1077')).status, 404)
   })
 })
 

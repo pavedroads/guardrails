@@ -26,6 +26,7 @@ export type Settings = {
   organisation: string, app: number, address: string, issuer: string, listen: string, api: string, site?: string, store: string, keyService: string
   data: string, secrets: string, everywhere?: boolean, tries?: Record<string, string>, lookTool?: string, github?: string, byHand?: string
 }
+const STARTED = 'We have just started and are still looking. Try again in two minutes.'
 class Stop extends Error { readonly status: number; constructor(status: number, say: string) { super(say); this.status = status } }
 const here = new URL('.', import.meta.url)
 const files: Record<string, [string, string]> = { '/page.js': ['text/javascript', 'page.js'], '/page.css': ['text/css', 'page.css'], '/hurry.js': ['text/javascript', 'hurry.js'], '/hurry.css': ['text/css', 'hurry.css'] }
@@ -134,8 +135,9 @@ export class Approval {
       return send(200, 'application/json', JSON.stringify(await this.#answer(url.pathname, me, await body(q))))
     } catch (error) {
       const status = error instanceof Stop ? error.status : error instanceof Refused ? 403 : wantsPage && url.pathname === '/signed-in' ? 400 : /Sign in first|sign-in has ended/.test((error as Error).message) ? 401 : 503
-      if (status === 503) console.error(`${q.method} ${url.pathname}: ${(error as Error).message}`)
-      const say = status === 503 ? 'We can\'t look at this right now. It is not you, and nothing is lost. Try again in a minute.' : (error as Error).message
+      const ours = status !== 503 || error instanceof Stop
+      if (!ours) console.error(`${q.method} ${url.pathname}: ${(error as Error).message}`)
+      const say = ours ? (error as Error).message : 'We can\'t look at this right now. It is not you, and nothing is lost. Try again in a minute.'
       if (wantsPage) send(status, 'text/html', wordPage(status === 503 ? 'Not right now' : status === 404 ? 'Nothing here' : 'No', say, me, status === 400 ? { to: '/', says: 'Start again' } : undefined))
       else send(status, 'application/json', JSON.stringify({ say }))
     }
@@ -145,7 +147,7 @@ export class Approval {
     const [, one = '', two] = /^\/requests\/([A-Za-z0-9._-]+)(?:\/([0-9a-f]{40}|\d+)(?![0-9a-f]))?/.exec(path) ?? []
     const known = two ? undefined : this.desk.record(one)
     const seen = known?.request.ask ? await this.desk.askAgain(one) : known ? await this.desk.one(known.request.repository, known.request.number) : two?.length === 40 ? await this.desk.afterwards(one, two) : two ? await this.desk.one(one, Number(two)) : undefined
-    if (!seen) throw new Stop(404, 'No open request has this name. It may be merged or closed already.')
+    if (!seen) throw this.lastRound ? new Stop(404, 'No open request has this name. It may be merged or closed already.') : new Stop(503, STARTED)
     return seen
   }
 
@@ -153,7 +155,7 @@ export class Approval {
     const standIn = this.passkeys.keysOf(me, true).some(k => k.stand_in === 1), world = await this.around.now()
     if (path === '/') {
       const open = [...this.desk.open.values()].filter(s => s.state === 'waits'), mine = open.filter(s => !this.desk.mayNot(s, me, standIn))
-      return homePage(me, mine, open.filter(s => !mine.includes(s)), [...world.strangers.map(s => `The commit ${s.commit.slice(0, 12)} in ${s.repository} came past us. Until Security has looked at it, the files before it count.`), ...(this.#security(me, standIn, world.company) ? await keyNews(this.settings.byHand) : []), ...world.unreadable.map(u => `${u.path} in ${u.repository} can't be read, or it names somebody twice. The last one without a mistake counts until somebody mends it.`)])
+      return homePage(me, mine, open.filter(s => !mine.includes(s)), [...world.strangers.map(s => `The commit ${s.commit.slice(0, 12)} in ${s.repository} came past us. Until Security has looked at it, the files before it count.`), ...(this.#security(me, standIn, world.company) ? await keyNews(this.settings.byHand) : []), ...world.unreadable.map(u => `${u.path} in ${u.repository} can't be read, or it names somebody twice. The last one without a mistake counts until somebody mends it.`)], this.lastRound === 0)
     }
     if (path === '/keys') {
       const row = (k: any) => ({ id: k.id, account: k.account, made: k.made, confirmed: k.confirmed !== null, standIn: k.stand_in === 1 })

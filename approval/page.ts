@@ -61,10 +61,12 @@ ${request.ask ? '' : `<details class="theirs"><summary>What ${request.afterwards
 <p><a href="${safe(request.url)}${request.afterwards ? '' : '/files'}">Read every line on GitHub</a></p>`}`, mine.me)
 }
 
-export function homePage(me: string, mine: Seen[], others: Seen[], news: string[]): string {
+/** `looking`: the first round after a start has not ended, so nobody can say yet that nothing waits. */
+export function homePage(me: string, mine: Seen[], others: Seen[], news: string[], looking = false): string {
   const row = (s: Seen): string => `<li><a href="/requests/${safe(s.request.id)}">${safe(s.request.sheet.heading)}</a><span>${safe(s.request.id)}. ${safe(s.title)}</span></li>`
   return shell('Paved Roads approvals', `
-<h1>${mine.length ? `${mine.length === 1 ? 'One request waits' : `${mine.length} requests wait`} for you` : 'Nothing waits for you'}</h1>
+<h1>${mine.length ? `${mine.length === 1 ? 'One request waits' : `${mine.length} requests wait`} for you` : looking ? 'We are still looking' : 'Nothing waits for you'}</h1>
+${looking ? '<p>We have just started. In two minutes everything that waits for you stands here.</p>' : ''}
 ${news.map(n => `<p class="state no">${safe(n)}</p>`).join('')}
 <ul class="list">${mine.map(row).join('')}</ul>
 ${others.length ? `<h2>Open, and not yours to answer</h2>\n<ul class="list">${others.map(row).join('')}</ul>` : ''}`, me)

@@ -1,7 +1,7 @@
 # Files that another repository of ours owns. They stay byte for byte as they are there, and a test compares the sums.
 # our copy                   where it comes from                             SHA-256
-registry.ts                  workflows/lock/registry.ts                      90cb720e2364433cb3fac8f14a3588e906ad6f24e555fc5c8136724373d2cd00
+registry.ts                  workflows/lock/registry.ts                      9d355c74487eaeed6b8da3dead53efd727a7d62e740ced22d16e2296252470ec
 copies/people/stand-in.ts    clusters/sign-in/people/stand-in.ts             5e1d2c01fc3ae439cd799c6ad6a8c90abee450bf3bcef4d371653c6cbeff91b9
 copies/check/sign-in-as.ts   clusters/sign-in/check/sign-in-as.ts            368b24e222feeb995f28a25c7714b5bc5ff0e78f8ccdb85e6155017b4f3fbf47
-proofs.ts                    pave/api/proofs.ts                              dc6cb3d3ccef4d15041c2ddb376bfa12f85defd9f571e53ffd2293eb7c5d2c37
+proofs.ts                    pave/api/proofs.ts                              2a3df6cbfd4da1b24e2b90ecc020eb1fb6491092ad150c4ce2a86bb0ab59aa27
 trusted_root.json            pave/api/trusted_root.json                      6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66

@@ -201,10 +201,12 @@ export class Outside {
     for (const { repository, file, hours } of look.timed) {
       const { status, json } = await github.get(repository, `actions/workflows/${file}/runs?per_page=10`, { missing: true })
       const last = status === 200 ? json.workflow_runs.find((r: any) => ['schedule', 'repository_dispatch', 'push'].includes(r.event) && r.status === 'completed') : undefined
+      const late = (at: string | undefined): boolean => !(now().getTime() - Date.parse(at ?? '') <= (hours * 2 + 1) * HOUR)
       const trouble = (says: string): void => { out.push({ key: `timed-run-missing ${repository} ${file}`, word: 'timed-run-missing', says, since: last?.updated_at ?? now().toISOString(), repository, tier: 'standard' }) }
-      if (!last) trouble(`The timed run ${file} has never ended.`)
+      // A file that came a moment ago was not due yet.
+      if (!last) { if (late((await github.get(repository, `actions/workflows/${file}`, { missing: true })).json?.created_at)) trouble(`The timed run ${file} has never ended.`) }
       else if (last.conclusion !== 'success') trouble(`The timed run ${file} ended as "${last.conclusion}" at ${clock(last.updated_at)}.`)
-      else if (now().getTime() - Date.parse(last.updated_at) > (hours * 2 + 1) * HOUR) trouble(`The timed run ${file} ran last at ${clock(last.updated_at)}, and it is due every ${hours === 1 ? 'hour' : `${hours} hours`}.`)
+      else if (late(last.updated_at)) trouble(`The timed run ${file} ran last at ${clock(last.updated_at)}, and it is due every ${hours === 1 ? 'hour' : `${hours} hours`}.`)
     }
     this.#setNote('timed at', now().toISOString()); this.#setNote('timed', JSON.stringify(out))
     return out

@@ -230,6 +230,13 @@ describe('The check from outside', () => {
     s.run('org', 'settings.yml', { updated_at: '2026-12-28T06:00:00Z' }); s.github.repos.get('org')!.runs.splice(2)
     assert.deepEqual(await s.minutes(1), ['timed-run-missing org people.yml', 'timed-run-missing org settings.yml', 'timed-run-missing porthos look.yml'])
   })
+  test('a timed run that is new was not due yet. After three hours it is missing', async t => {
+    const s = await begin(t), org = s.github.repos.get('org')!
+    org.runs = org.runs.filter(r => !r.path.endsWith('people.yml')); org.born = { 'people.yml': '2026-12-28T09:40:00.000+01:00' }
+    assert.deepEqual(await s.minutes(1), [])
+    s.at('2026-12-28T11:41:00Z'); s.run('org', 'settings.yml')
+    assert.deepEqual(await s.minutes(1), ['timed-run-missing org people.yml'])
+  })
   test('at night only a critical alarm opens an issue. The others wait for the morning', async t => {
     const s = await begin(t)
     s.at('2026-12-29T02:00:00Z')

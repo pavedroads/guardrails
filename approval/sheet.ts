@@ -8,9 +8,9 @@ import type { File } from './table.ts'
 export type Fact = { label: string, value: string }
 export type Sheet = { heading: string, facts: Fact[], changes: string[], text: string, digest: string }
 
-/** Letters that can't be seen, or that turn the direction of a line, become a box that everybody can see. */
-export const plain = (text: unknown, most = 300): string => {
-  const seen = String(text ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}]/gu, '\u25a1')
+/** Letters that can't be seen, or that turn the direction of a line, become a box that everybody can see. `lines`: in a quotation a line end stays one. */
+export const plain = (text: unknown, most = 300, lines = false): string => {
+  const seen = (lines ? String(text ?? '').replace(/\r\n/g, '\n') : String(text ?? '')).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}]/gu, c => lines && c === '\n' ? c : '\u25a1')
   return seen.length > most ? `${seen.slice(0, most)} [${seen.length - most} more letters]` : seen
 }
 

@@ -2,6 +2,8 @@
 import { DatabaseSync } from 'node:sqlite'
 
 export type Answer = { request: string, digest: string, head: string, account: string, standIn: boolean, answer: 'yes' | 'no', reason: string, at: string }
+/** A yes for the same request when it said something else, with the text that they signed. `taken`: somebody took that yes back. */
+export type Earlier = { account: string, head: string, at: string, text: string, taken: boolean }
 export type LetIn = { repository: string, number: number, head: string, title: string, at: string }
 
 const now = (): string => new Date().toISOString()
@@ -35,9 +37,10 @@ export class Keep {
     const all = this.db.prepare('SELECT * FROM answers WHERE request = ? AND digest = ? AND void IS NULL ORDER BY at, rowid').all(request, digest) as any[]
     return [...new Map(all.map(a => [a.account, { ...a, standIn: a.stand_in === 1 } as Answer])).values()]
   }
-  lastYes(request: string, account: string): Answer | undefined {
-    const a = this.db.prepare("SELECT * FROM answers WHERE request = ? AND account = ? AND answer = 'yes' ORDER BY at DESC, rowid DESC LIMIT 1").get(request, account) as any
-    return a && { ...a, standIn: a.stand_in === 1 }
+  /** Everybody who said yes to this request before it became what it is now, and has not answered since. */
+  earlier(request: string, digest: string): Earlier[] {
+    const all = this.db.prepare("SELECT * FROM answers WHERE request = ? AND answer = 'yes' ORDER BY at, rowid").all(request) as any[], now = new Set(this.answers(request, digest).map(a => a.account))
+    return [...new Map(all.filter(a => !now.has(a.account)).map(a => [a.account, { account: a.account, head: a.head, at: a.at, text: a.text, taken: a.void !== null } as Earlier])).values()]
   }
   /** "That was not me", or Security puts somebody out: what nobody has used yet is asked again. */
   takeBack(account: string, why: string): number {

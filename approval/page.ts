@@ -2,7 +2,8 @@
 // Every word goes through `safe`. What comes from a pull request stands in a quotation, never as a heading, a label or a button.
 import type { Seen } from './desk.ts'
 import { shortName } from './company.ts'
-import type { Fact } from './sheet.ts'
+import type { Earlier } from './keep.ts'
+import { type Fact, newSince } from './sheet.ts'
 import { full, team as teamName } from './words.ts'
 
 export const safe = (text: unknown): string => String(text ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
@@ -36,7 +37,7 @@ export const wordPage = (title: string, text: string, me?: string, link?: { to: 
 const EXACT = ['Image', 'File', 'Run record', 'Pull request', 'Commit', 'Sealed value']
 const word = (seen: Seen): string => seen.state === 'waits' ? 'Waits' : seen.state === 'no' ? 'No' : 'Goes on'
 
-export type ForMe = { me: string, refusal?: string, mayNo: boolean, before?: { head: string, at: string }, waitsForPave: boolean }
+export type ForMe = { me: string, refusal?: string, mayNo: boolean, before?: Earlier, waitsForPave: boolean }
 
 export function requestPage(seen: Seen, mine: ForMe): string {
   const { request, proofs, world, answers } = seen, { sheet } = request
@@ -50,7 +51,7 @@ ${sheet.changes.length ? `<h2>What changes</h2>\n<ul class="changes">${sheet.cha
 ${proofs.length ? `<h2>What we looked at ourselves</h2>\n<ul class="proofs">${proofs.map(p => `<li class="${p.holds ? 'holds' : p.missing ? 'missing' : 'fine'}"><b>${p.holds ? 'Waits' : p.missing ? 'Missing' : 'Fine'}</b> ${p.holds || p.missing ? '' : `${safe(p.what)}: `}${safe(p.says)}</li>`).join('')}</ul>` : ''}
 <dl class="exact">${facts(f => EXACT.includes(f.label))}</dl>
 ${said.length ? `<h2>Who said what</h2>\n<ul>${said.join('')}</ul>` : ''}
-${mine.before ? `<p>You said yes at ${clock(mine.before.at)} to an older version. <a href="https://github.com/pavedroads/${safe(request.repository)}/compare/${safe(mine.before.head)}...${safe(request.head)}">See what is new since then</a>.</p>` : ''}
+${mine.before ? since(seen, mine.before) : ''}
 <section class="answer" data-request="${safe(request.id)}" data-digest="${safe(sheet.digest)}">
 ${mine.refusal ? `<p class="refusal">${safe(mine.refusal)}</p>` : `<p>You are asked. Your passkey signs the lines above, and nothing else.</p>\n<button type="button" id="yes">Say yes</button>`}
 ${mine.mayNo && seen.state !== 'passes' ? `<details><summary>Say no</summary><label for="reason">Why? They read this.</label><textarea id="reason" maxlength="300" rows="3"></textarea><button type="button" id="no" class="quiet">Say no</button></details>` : ''}
@@ -60,6 +61,14 @@ ${request.ask ? '' : `<details class="theirs"><summary>What ${request.afterwards
 <p>Anybody can write anything here. We did not check it.</p>
 <blockquote><p>${safe(request.theirs.title)}</p><p>${safe(request.theirs.text)}</p></blockquote></details>
 <p><a href="${safe(request.url)}${request.afterwards ? '' : '/files'}">Read every line on GitHub</a></p>`}`, mine.me)
+}
+
+/** Whoever is asked a second time reads only what is new. */
+function since({ request }: Seen, before: Earlier): string {
+  const { now, gone } = newSince(before.text, request.sheet), code = before.head !== request.head, rows = [...now.map(l => ['New', l]), ...gone.map(l => ['Gone', l])] as [string, string][]
+  const what = before.taken && !rows.length && !code ? 'That yes was taken back, and nothing else is different.' : rows.length ? `${before.taken ? 'That yes was taken back, and' : 'Since then'} this is different:` : 'The lines above are the same as then, and the code is not.'
+  return `<h2>Since your yes at ${clock(before.at)}</h2>
+<p>${what}${code ? ` <a href="https://github.com/pavedroads/${safe(request.repository)}/compare/${safe(before.head)}...${safe(request.head)}">Read what is new in the code</a>` : ''}</p>${rows.length ? `\n<ul class="changes">${rows.map(([word, l]) => `<li><b>${word}</b> ${safe(l)}</li>`).join('')}</ul>` : ''}`
 }
 
 /** `looking`: the first round after a start has not ended, so nobody can say yet that nothing waits. */

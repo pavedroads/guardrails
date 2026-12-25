@@ -103,7 +103,14 @@ describe('Somebody else reads the last version of every change', () => {
     s.github.green('refunds', next, 'app')
     await s.approval.round()
     assert.equal(s.github.check('refunds', next).status, 'in_progress')
-    assert.match((await sofia.page(`refunds/${number}`)).text, new RegExp(`compare/${head}\\.\\.\\.${next}">See what is new since then`))
+    // Sofia hears why somebody asks again, and what is new. So does whoever wrote it, on GitHub.
+    const text = (await sofia.page(`refunds/${number}`)).text, { title, summary } = s.github.check('refunds', next).output
+    assert.match(text, new RegExp(`<h2>Since your yes at .*</h2>\\n<p>The lines above are the same as then, and the code is not\\. <a href="[^"]*compare/${head}\\.\\.\\.${next}">Read what is new in the code</a></p>`))
+    assert.match(title, /^It has changed since Sofia said yes\. /)
+    assert.match(summary, /\n- New since Sofia said yes: the commit\. What this page names is the same\n/)
+    assert.doesNotMatch((await (await s.visitor('yuki-tanaka')).page(`refunds/${number}`)).text, /Since your yes/)
+    await sofia.yes(`refunds/${number}`, s.key('sofia-marques'))
+    assert.deepEqual([s.github.check('refunds', next).conclusion, /has changed/.test(s.github.check('refunds', next).output.title)], ['neutral', false])
   })
   test('another size ends the yes, and a text that changed is not signed', async t => {
     const s = await begin(t, played()), { number, head } = s.change('an-owner')
@@ -118,6 +125,8 @@ describe('Somebody else reads the last version of every change', () => {
     s.github.repos.get('refunds')!.pulls[0].labels = [{ name: 'minor' }]
     await s.approval.round()
     assert.equal(s.github.check('refunds', head).status, 'in_progress')
+    assert.match((await sofia.page(`refunds/${number}`)).text, /<p>Since then this is different:<\/p>\n<ul class="changes"><li><b>New<\/b> Size: minor<\/li><li><b>Gone<\/b> Size: major<\/li><\/ul>/)
+    assert.match(s.github.check('refunds', head).output.summary, /\n- New since Sofia said yes: Size: minor; gone: Size: major\n/)
   })
   test('a no stops it, says why, and a new commit asks again', async t => {
     const s = await begin(t, played()), { number, head } = s.change('an-owner')

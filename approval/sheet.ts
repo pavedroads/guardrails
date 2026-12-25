@@ -1,0 +1,29 @@
+// The sheet: what a person is asked about, as a list of plain lines. The page shows exactly these lines, and the key signs their digest.
+// Whatever comes from a pull request is a value beside one of our labels. It can never become a label, a heading or a line of its own.
+import { createHash } from 'node:crypto'
+import { parse } from 'yaml'
+import { difference } from './app-file.ts'
+import type { File } from './table.ts'
+
+export type Fact = { label: string, value: string }
+export type Sheet = { heading: string, facts: Fact[], changes: string[], text: string, digest: string }
+
+/** Letters that can't be seen, or that turn the direction of a line, become a box that everybody can see. */
+export const plain = (text: unknown, most = 300): string => {
+  const seen = String(text ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}]/gu, '\u25a1')
+  return seen.length > most ? `${seen.slice(0, most)} [${seen.length - most} more letters]` : seen
+}
+
+export function makeSheet(heading: string, facts: Fact[], changes: string[]): Sheet {
+  const clean = { heading: plain(heading), facts: facts.map(f => ({ label: f.label, value: plain(f.value) })), changes: changes.map(c => plain(c, 500)) }
+  const text = [clean.heading, ...clean.facts.map(f => `${f.label}: ${f.value}`), ...(clean.changes.length ? ['What changes:', ...clean.changes.map(c => `- ${c}`)] : [])].join('\n')
+  return { ...clean, text, digest: createHash('sha256').update(text).digest('hex') }
+}
+
+/** Each value of a file that will be another one: `api: copies: 2 -> 3`. */
+export function valuesOf(file: File): string[] {
+  let before: any, after: any
+  try { before = file.before ? parse(file.before) : undefined; after = file.after ? parse(file.after) : undefined } catch { return [`${file.path} can't be read`] }
+  const name = (fact: string): string => fact.replace(/^(components|resources|members) (\S+) ?/, (_, _part, one) => `${one}: `)
+  return difference(before, after).filter(l => !['apiVersion', 'kind'].includes(l.fact)).map(l => `${name(l.fact)}: ${before === undefined ? l.is : after === undefined ? `${l.was} -> gone` : `${l.was ?? 'none'} -> ${l.is ?? 'none'}`}`.replace(/: : /, ': '))
+}

@@ -1,0 +1,116 @@
+// GitHub, asked as the App pave-approval. The key of the App never comes here: the key service signs, and GitHub gives a token for one repository and one hour.
+export type Rights = Record<string, 'read' | 'write'>
+export type Answer = { status: number, json: any, text: string, same: boolean }
+
+const NEWEST = '2022-11-28'
+export class Said extends Error {
+  readonly status: number
+  constructor(message: string, status: number) { super(message); this.status = status }
+}
+
+export class GitHub {
+  readonly #address: string
+  readonly #organisation: string
+  readonly #jwt: () => Promise<string>
+  readonly #tokens = new Map<string, { token: string, until: number }>()
+  readonly #known = new Map<string, { mark: string, answer: Answer }>()
+  #installation = 0
+  /** What is left of our questions for this hour. */
+  left = 5000
+
+  constructor(options: { address?: string, organisation: string, jwt: () => Promise<string> }) {
+    this.#address = options.address ?? 'https://api.github.com'
+    this.#organisation = options.organisation
+    this.#jwt = options.jwt
+  }
+
+  async #ask(method: string, path: string, authorization: string, body?: object, headers: Record<string, string> = {}): Promise<Response> {
+    const answer = await fetch(path.startsWith('http') ? path : `${this.#address}${path}`, {
+      method, signal: AbortSignal.timeout(20_000), ...(body ? { body: JSON.stringify(body) } : {}),
+      headers: { accept: 'application/vnd.github+json', 'x-github-api-version': NEWEST, 'user-agent': 'pavedroads', authorization, ...headers },
+    })
+    const left = answer.headers.get('x-ratelimit-remaining')
+    if (left) this.left = Number(left)
+    return answer
+  }
+
+  /** For one repository, or for a few public questions about the organisation when no repository is named. */
+  async token(repository: string, rights: Rights): Promise<string> {
+    const key = `${repository} ${JSON.stringify(rights)}`, had = this.#tokens.get(key)
+    if (had && had.until > Date.now()) return had.token
+    const app = `Bearer ${await this.#jwt()}`
+    if (!this.#installation) {
+      const answer = await this.#ask('GET', '/app/installations', app), all = await answer.json() as any
+      const ours = Array.isArray(all) ? all.find(i => i.account?.login === this.#organisation) : undefined
+      if (!ours) throw new Said(`GitHub does not know our App: ${answer.status}`, answer.status)
+      this.#installation = ours.id
+    }
+    const answer = await this.#ask('POST', `/app/installations/${this.#installation}/access_tokens`, app, { ...(repository ? { repositories: [repository] } : {}), permissions: rights })
+    const said = await answer.json() as any
+    if (!answer.ok) throw new Said(`GitHub gives no token for ${repository}: ${answer.status} ${String(said.message).slice(0, 200)}`, answer.status)
+    this.#tokens.set(key, { token: said.token, until: Date.parse(said.expires_at) - 600_000 })
+    return said.token
+  }
+
+  /** Asks only for what is new: GitHub answers "the same as before" for nothing. */
+  async get(repository: string, path: string, options: { accept?: string, rights?: Rights, missing?: true } = {}): Promise<Answer> {
+    const address = path.startsWith('/') ? path : `/repos/${this.#organisation}/${repository}/${path}`, key = `${options.accept ?? ''} ${address}`
+    const known = this.#known.get(key), token = await this.token(repository, options.rights ?? READ)
+    const answer = await this.#ask('GET', address, `Bearer ${token}`, undefined, { ...(options.accept ? { accept: options.accept } : {}), ...(known ? { 'if-none-match': known.mark } : {}) })
+    if (answer.status === 304 && known) return { ...known.answer, same: true }
+    const text = await answer.text()
+    if (!answer.ok && !(options.missing && answer.status === 404)) throw new Said(`GitHub answers ${answer.status} to ${address}: ${text.slice(0, 200)}`, answer.status)
+    const out: Answer = { status: answer.status, text, json: options.accept?.includes('raw') || !text ? undefined : JSON.parse(text), same: false }
+    const mark = answer.headers.get('etag')
+    if (mark && answer.ok) {
+      if (this.#known.size > 3000) this.#known.clear()
+      this.#known.set(key, { mark, answer: out })
+    }
+    return out
+  }
+
+  /** All pages of a list. More than `most` entries is an error, never a short list. */
+  async all(repository: string, path: string, options: { rights?: Rights, in?: string, most?: number } = {}): Promise<any[]> {
+    const out: any[] = [], most = options.most ?? 1000
+    for (let page = 1; ; page++) {
+      const { json } = await this.get(repository, `${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`, options), some = options.in ? json[options.in] : json
+      out.push(...some)
+      if (some.length < 100) return out
+      if (out.length >= most) throw new Said(`${path} has more than ${most} entries`, 0)
+    }
+  }
+
+  /** Every repository that this App may see. */
+  async everyRepository(): Promise<{ name: string, archived: boolean, disabled: boolean, private: boolean, default_branch: string }[]> {
+    const out: any[] = [], token = `Bearer ${await this.token('', { metadata: 'read' })}`
+    for (let page = 1; ; page++) {
+      const answer = await this.#ask('GET', `/installation/repositories?per_page=100&page=${page}`, token), said = await answer.json() as any
+      if (!answer.ok) throw new Said(`GitHub does not list our repositories: ${answer.status}`, answer.status)
+      out.push(...said.repositories)
+      if (said.repositories.length < 100) return out
+    }
+  }
+
+  async send(method: 'POST' | 'PATCH', repository: string, path: string, body: object, rights: Rights): Promise<any> {
+    const answer = await this.#ask(method, `/repos/${this.#organisation}/${repository}/${path}`, `Bearer ${await this.token(repository, rights)}`, body), text = await answer.text()
+    if (!answer.ok) throw new Said(`GitHub answers ${answer.status} to ${method} ${path}: ${text.slice(0, 300)}`, answer.status)
+    return JSON.parse(text)
+  }
+
+  /** The text of a file at one commit. Undefined: there is none. */
+  async file(repository: string, path: string, ref: string): Promise<string | undefined> {
+    const { status, text } = await this.get(repository, `contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${ref}`, { accept: 'application/vnd.github.raw+json', missing: true })
+    return status === 404 ? undefined : text
+  }
+}
+
+export const READ: Rights = { contents: 'read', pull_requests: 'read', checks: 'read' }
+
+/** The App's own pass for GitHub, good for five minutes, signed by the key service. */
+export function appJwt(app: number, sign: (bytes: Buffer) => Promise<Buffer>): () => Promise<string> {
+  const text = (data: object): string => Buffer.from(JSON.stringify(data)).toString('base64url')
+  return async () => {
+    const now = Math.floor(Date.now() / 1000), paper = `${text({ alg: 'RS256', typ: 'JWT' })}.${text({ iat: now - 30, exp: now + 300, iss: String(app) })}`
+    return `${paper}.${(await sign(Buffer.from(paper))).toString('base64url')}`
+  }
+}

@@ -1,0 +1,82 @@
+// What pave-approval knows about people and rules: the files on main of `org` and `guardrails`, up to the last commit that came through here.
+import { parse } from 'yaml'
+import { type Company, readCompany, realPeople } from './company.ts'
+import type { GitHub } from './github.ts'
+import type { Keep } from './keep.ts'
+import type { Lists } from './requests.ts'
+
+export type World = { company: Company, lists: Lists, real: string[], alone: boolean, strangers: { repository: string, commit: string }[], at: number }
+type Options = { github: GitHub, keep: Keep, hasKey: (account: string) => boolean, app: number, now?: () => Date }
+
+export class Around {
+  readonly #o: Options
+  #files = new Map<string, Map<string, string>>()
+  #had?: World
+  constructor(options: Options) { this.#o = options }
+
+  /** At most half a minute old. While GitHub does not answer, the last one counts. */
+  async now(): Promise<World> {
+    if (this.#had && Date.now() - this.#had.at < 30_000) return this.#had
+    try { this.#had = await this.#look() } catch (error) { if (!this.#had || Date.now() - this.#had.at > 3_600_000) throw error }
+    return this.#had!
+  }
+  forget() { this.#had = undefined }
+
+  async #look(): Promise<World> {
+    const { github, keep, hasKey, now = () => new Date() } = this.#o, strangers: World['strangers'] = []
+    const org = await this.#believed('org', strangers), guard = await this.#believed('guardrails', strangers)
+    const files = await this.#read('org', org, path => /^([a-z-]+|teams\/[a-z0-9-]+)\.yaml$/.test(path))
+    const lists = await this.#read('guardrails', guard, path => /^(build-versions|blocked|rules\/sec-03)\.yaml$/.test(path))
+    const company = readCompany(files, now())
+    const keyed = (person: string): boolean => [...company.accounts].some(([account, who]) => who === person && hasKey(account))
+    const named = realPeople(company, () => true), real = realPeople(company, keyed)
+    // It ends for good when a second one counts, and does not come back when this service begins again with nothing in its hands.
+    if (!keep.fact('begun')) { keep.setFact('begun', new Date().toISOString()); if (named.length > 1) keep.setFact('second person', 'the files named two when this service began') }
+    if (real.length > 1) keep.setFact('second person', real.join(', '))
+    const sec03 = parse(lists.get('rules/sec-03.yaml') ?? '{}')?.limits ?? {}
+    return {
+      company, real, alone: !keep.fact('second person') && real.length < 2, strangers, at: Date.now(),
+      lists: { versions: parse(lists.get('build-versions.yaml') ?? '{}') ?? {}, blocked: (parse(lists.get('blocked.yaml') ?? '[]') ?? []).map(String), people: Number(sec03.people ?? 2), touches: Number(sec03.touches ?? 1) },
+    }
+  }
+
+  /** The newest commit on main, as long as each one since the last look came through here. Before the first real passkey there is nobody to ask, so main counts as it stands. */
+  async #believed(repository: string, strangers: World['strangers']): Promise<string> {
+    const { github, keep } = this.#o, name = `believed ${repository}`, head = String((await github.get(repository, 'commits/main')).json.sha)
+    const had = keep.fact(name)
+    if (!had || !keep.fact('first key')) { keep.setFact(name, head); return head }
+    if (had === head) return head
+    const { json } = await github.get(repository, `compare/${had}...${head}`)
+    if (json.status !== 'ahead') { strangers.push({ repository, commit: head }); return had }
+    let last = had
+    for (const commit of json.commits) {
+      if (!await cameThrough(github, this.#o.app, repository, commit.sha) && !keep.fact(`agreed ${repository} ${commit.sha}`)) { strangers.push({ repository, commit: commit.sha }); break }
+      last = commit.sha
+    }
+    keep.setFact(name, last)
+    return last
+  }
+
+  async #read(repository: string, commit: string, wanted: (path: string) => boolean): Promise<Map<string, string>> {
+    const key = `${repository} ${commit}`, had = this.#files.get(key)
+    if (had) return had
+    const { json } = await this.#o.github.get(repository, `git/trees/${commit}?recursive=1`), out = new Map<string, string>()
+    if (json.truncated) throw new Error(`${repository} has too many files to look at`)
+    for (const { path, type } of json.tree) if (type === 'blob' && wanted(path)) out.set(path, (await this.#o.github.file(repository, path, commit))!)
+    for (const old of this.#files.keys()) if (old.startsWith(`${repository} `)) this.#files.delete(old)
+    this.#files.set(key, out)
+    return out
+  }
+}
+
+/** Did this commit come into main through a pull request that our check let in? GitHub keeps our check, and only our App can set it. */
+export async function cameThrough(github: GitHub, app: number, repository: string, commit: string): Promise<string | undefined> {
+  const pulls = (await github.get(repository, `commits/${commit}/pulls`)).json
+  for (const pull of pulls) {
+    if (pull.merge_commit_sha !== commit || pull.base?.ref !== 'main' || !pull.merged_at) continue
+    const { json } = await github.get(repository, `commits/${pull.head.sha}/check-runs?check_name=approval&app_id=${app}&filter=latest`)
+    const check = json.check_runs.find((c: any) => c.app?.id === app && c.status === 'completed' && ['success', 'neutral'].includes(c.conclusion))
+    if (check) return String(check.output?.title ?? 'It was let in here')
+  }
+  return undefined
+}

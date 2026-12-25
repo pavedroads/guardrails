@@ -1,0 +1,139 @@
+// The desk: it looks at the open pull requests, asks the judge, and sets the check `approval`. After a yes come the permit, the check and the letter to Pave, in this order.
+import { cameThrough, type Around, type World } from './world.ts'
+import type { GitHub, Rights } from './github.ts'
+import { type Verdict, isRehearsal, judge, mayNot } from './judge.ts'
+import type { Answer, Keep } from './keep.ts'
+import { type Request, type Pull, isPractice, readRequest, PAVE } from './requests.ts'
+import { plain } from './sheet.ts'
+import { checkOf } from './table.ts'
+import { shortName, speaksFor } from './company.ts'
+import { list } from './words.ts'
+
+export type Seen = { request: Request, verdict: Verdict, answers: Answer[], world: World, proofs: Proof[], state: 'waits' | 'passes' | 'no', title: string, at: number }
+/** One thing we looked at ourselves, and what we found. `holds`: nothing goes on before it is right. */
+export type Proof = { what: string, says: string, holds: boolean }
+export type Production = { look: (request: Request, world: World) => Promise<Proof[]>, back: (request: Request) => Promise<string | undefined>, permit: (seen: Seen) => Promise<string>, practice: (request: Request) => Promise<boolean> }
+type Options = {
+  github: GitHub, keep: Keep, around: Around, organisation: string, app: number, address: string
+  asker?: (record: string) => string | undefined
+  production?: Production
+  withoutOwnCheck?: string[]             // a repository for tries only, which is thrown away
+  everywhere?: boolean                   // false: tools and lists wait for their yes only when Pave opened the pull request
+  log?: (line: string) => void
+}
+const WRITE: Rights = { checks: 'write', contents: 'read' }
+
+export class Desk {
+  readonly #o: Options
+  readonly open = new Map<string, Seen>()
+  #repositories: string[] = []
+  #listed = 0
+  constructor(options: Options) { this.#o = options }
+
+  /** One round. `quick`: only where a release waits. */
+  async round(quick = false): Promise<void> {
+    const { log = console.log } = this.#o
+    if (!quick || !this.#repositories.length) await this.repositories()
+    for (const repository of quick ? this.#repositories.filter(r => r === 'deployments') : this.#repositories)
+      try { await this.look(repository) } catch (error) { log(`${repository}: ${(error as Error).message}`) }
+  }
+
+  async repositories(): Promise<string[]> {
+    if (Date.now() - this.#listed < 60_000) return this.#repositories
+    const all = await this.#o.github.everyRepository()
+    this.#repositories = all.filter(r => !r.archived && !r.disabled && r.default_branch === 'main' && !['porthos-results'].includes(r.name)).map(r => r.name)
+    this.#listed = Date.now()
+    return this.#repositories
+  }
+
+  async look(repository: string): Promise<void> {
+    const pulls = await this.#o.github.all(repository, 'pulls?state=open&base=main&sort=created&direction=asc') as Pull[], heads = new Set<string>()
+    for (const id of this.open.keys()) if (id.startsWith(`${repository}/`) && !pulls.some(p => `${repository}/${p.number}` === id)) this.open.delete(id)
+    for (const pull of pulls) {
+      if (!this.#ours(repository, pull) || heads.has(pull.head.sha)) continue          // the same commit twice: the first pull request counts
+      heads.add(pull.head.sha)
+      try { await this.settle(await this.see(repository, pull)) } catch (error) { (this.#o.log ?? console.log)(`${repository}/${pull.number}: ${(error as Error).message}`) }
+    }
+  }
+  #ours = (repository: string, pull: Pull): boolean => this.#o.everywhere === true || repository === 'deployments' || checkOf(repository) === 'app' || pull.user.login === PAVE
+
+  /** Everything about one pull request, asked anew. */
+  async see(repository: string, pull: Pull): Promise<Seen> {
+    const { github, organisation, keep, production, asker, withoutOwnCheck } = this.#o, world = await this.#o.around.now()
+    const request = await readRequest({ github, organisation, company: world.company, lists: world.lists, ...(asker ? { asker } : {}), ...(withoutOwnCheck?.includes(repository) ? { try: true as const } : {}) }, repository, pull)
+    const live = request.cell?.environment === 'production', proofs: Proof[] = []
+    if (live && production) {
+      const back = await production.back(request)
+      if (back) request.change.goesBack = back
+      else if (isPractice(request.change, request.cell) && await production.practice(request)) request.change.practice = true
+      proofs.push(...await production.look(request, world))
+      request.change.problems!.push(...proofs.filter(p => p.holds).map(p => p.says))
+    } else if (live) request.change.problems!.push('Nobody here can check the proofs yet')
+    const answers = keep.answers(request.id, request.sheet.digest)
+    const verdict = judge(request.change, world.company, this.facts(world, answers))
+    const no = answers.filter(a => a.answer === 'no')
+    // What was let in once stays let in, for exactly this commit: the merge may take a minute.
+    const seen: Seen = {
+      request, verdict, answers, world, proofs, at: Date.now(), state: no.length ? 'no' : verdict.state,
+      title: no.length ? `${list(no.map(a => shortName(world.company, a.account)), 'and')} said no: ${no.at(-1)!.reason}` : verdict.title,
+    }
+    this.open.set(request.id, seen)
+    return seen
+  }
+
+  facts = (world: World, answers: Answer[]) => ({ yeses: answers.filter(a => a.answer === 'yes').map(a => ({ account: a.account, standIn: a.standIn })), real: world.real, alone: world.alone, people: world.lists.people, touches: world.lists.touches })
+
+  /** One request by its number, as it stands on GitHub this second. */
+  async one(repository: string, number: number): Promise<Seen | undefined> {
+    if (!(await this.repositories()).includes(repository)) return undefined
+    const { status, json } = await this.#o.github.get(repository, `pulls/${number}`, { missing: true })
+    if (status === 404 || json.state !== 'open' || json.base.ref !== 'main') return undefined
+    return this.see(repository, json)
+  }
+  /** The open pull request of a run record. */
+  record(record: string): Seen | undefined { return [...this.open.values()].find(s => s.request.record === record) }
+
+  /** May this person say yes here? Undefined: yes, they may. */
+  mayNot(seen: Seen, account: string, standIn: boolean): string | undefined {
+    if (seen.state === 'no' && !seen.answers.some(a => a.account === account && a.answer === 'no')) return `${seen.title}. A new commit asks everybody again.`
+    if (seen.request.cell?.environment === 'production' && seen.verdict.problems.length) return `No. ${seen.verdict.problems.join('. ')}.`
+    return mayNot(seen.request.change, seen.world.company, this.facts(seen.world, seen.answers), { account, standIn })
+  }
+  /** Whoever could give a yes can also say no, and so can everybody of the team that is asked. */
+  maySayNo = (seen: Seen, account: string, standIn: boolean): boolean => !this.mayNot(seen, account, standIn) || seen.verdict.needs.some(n => n.from.some(name => speaksFor(seen.world.company, account, standIn, name)))
+
+  async settle(seen: Seen): Promise<void> {
+    const { request, verdict, world } = seen, { keep, production } = this.#o
+    if (seen.state === 'passes' && request.cell?.environment === 'production' && production && !keep.permit(request.id, request.sheet.digest) && !request.change.goesBack && !request.change.practice)
+      keep.setPermit(request.id, request.sheet.digest, await production.permit(seen))
+    const conclusion = seen.state === 'no' ? 'failure' : seen.state === 'waits' ? undefined : verdict.note ? 'neutral' : 'success'
+    await this.#check(request, conclusion, seen.title, this.#summary(seen))
+    if (seen.state === 'waits') return
+    if (seen.state === 'passes') keep.letIn(request.repository, request.number, request.head, seen.title)
+    if (request.record) keep.tell(request.record, { record: request.record, answer: seen.state === 'no' ? 'no' : 'yes', by: seen.answers.map(a => a.account), ...(verdict.note ? { note: verdict.note } : {}), ...(seen.state === 'no' ? { reason: seen.answers.findLast(a => a.answer === 'no')!.reason } : {}) })
+    void world
+  }
+
+  #summary({ request, verdict, proofs }: Seen): string {
+    const lines = [...proofs.map(p => `${p.what}: ${p.says}`), ...verdict.needs.map(n => `${n.count > 1 ? `${n.count} people` : 'One person'} ${n.id.startsWith('line') || n.id === 'security' || n.id === 'guard' ? 'who did not write it ' : ''}${n.by.length >= n.count ? 'said yes' : 'still to say yes'}`)]
+    return [`The yes is given on [our own page](${this.#o.address}/requests/${request.id}), with a passkey. "Approve" here on GitHub counts as a comment.`, '', ...lines.map(l => `- ${quiet(l)}`)].join('\n')
+  }
+
+  async #check(request: Request, conclusion: string | undefined, title: string, summary: string): Promise<void> {
+    const { github, keep, address } = this.#o, { repository, head } = request
+    const body = { name: 'approval', head_sha: head, details_url: `${address}/requests/${request.id}`, ...(conclusion ? { status: 'completed', conclusion } : { status: 'in_progress' }), output: { title: quiet(title).slice(0, 250), summary } }
+    const said = JSON.stringify(body), had = keep.check(repository, head)
+    if (had?.said === said) return
+    // A check that has ended is not opened again: a new one takes its place.
+    const again = had && !had.said.includes('"status":"completed"')
+    const { id } = again ? await github.send('PATCH', repository, `check-runs/${had.id}`, body, WRITE) : await github.send('POST', repository, 'check-runs', body, WRITE)
+    keep.setCheck(repository, head, id, said)
+    ;(this.#o.log ?? console.log)(`${request.id} ${head.slice(0, 7)}: ${conclusion ?? 'waits'}. ${title}`)
+  }
+
+  letInHere = (repository: string, commit: string): Promise<string | undefined> => cameThrough(this.#o.github, this.#o.app, repository, commit)
+  rehearsal = (seen: Seen): boolean => isRehearsal(seen.request.change, seen.world.company)
+}
+
+/** Text on a page of GitHub: no name rings a bell there, and nothing becomes a link or a heading. */
+export const quiet = (text: string): string => plain(text, 2000).replace(/@/g, '(at)').replace(/([\\`*_{}[\]<>#|~])/g, '\\$1')

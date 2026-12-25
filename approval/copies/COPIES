@@ -1,0 +1,5 @@
+# Files that another repository of ours owns. They stay byte for byte as they are there, and a test compares the sums.
+# our copy                   where it comes from                             SHA-256
+registry.ts                  workflows/lock/registry.ts                      90cb720e2364433cb3fac8f14a3588e906ad6f24e555fc5c8136724373d2cd00
+copies/people/stand-in.ts    clusters/sign-in/people/stand-in.ts             5e1d2c01fc3ae439cd799c6ad6a8c90abee450bf3bcef4d371653c6cbeff91b9
+copies/check/sign-in-as.ts   clusters/sign-in/check/sign-in-as.ts            368b24e222feeb995f28a25c7714b5bc5ff0e78f8ccdb85e6155017b4f3fbf47

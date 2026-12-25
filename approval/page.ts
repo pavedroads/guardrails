@@ -1,0 +1,82 @@
+// The pages. Made on the server, without a script of their own; page.js only brings the key.
+// Every word goes through `safe`. What comes from a pull request stands in a quotation, never as a heading, a label or a button.
+import type { Seen } from './desk.ts'
+import { shortName } from './company.ts'
+import { full, team as teamName } from './words.ts'
+
+export const safe = (text: unknown): string => String(text ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
+
+export function shell(title: string, body: string, me?: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${safe(title)}</title>
+<link rel="stylesheet" href="/page.css">
+<script type="module" src="/page.js"></script>
+</head>
+<body>
+<header><a href="/">Paved Roads approvals</a>${me ? `<span>${safe(full(me))}</span><a href="/keys">My passkeys</a>` : ''}</header>
+<main>
+${body}
+</main>
+</body>
+</html>
+`
+}
+
+/** A page with one message: an error, or something that is over. */
+export const wordPage = (title: string, text: string, me?: string, link?: { to: string, says: string }): string =>
+  shell(title, `<h1>${safe(title)}</h1>\n<p>${safe(text)}</p>${link ? `\n<p><a href="${safe(link.to)}">${safe(link.says)}</a></p>` : ''}`, me)
+
+const word = (seen: Seen): string => seen.state === 'waits' ? 'Waits' : seen.state === 'no' ? 'No' : 'Goes on'
+
+export type ForMe = { me: string, refusal?: string, mayNo: boolean, before?: { head: string, at: string }, waitsForPave: boolean }
+
+export function requestPage(seen: Seen, mine: ForMe): string {
+  const { request, proofs, world, answers } = seen, { sheet } = request
+  const said = answers.map(a => `<li>${safe(shortName(world.company, a.account))} said ${a.answer} at ${clock(a.at)}${a.reason ? `: ${safe(a.reason)}` : ''}${a.standIn ? ' (rehearsal)' : ''}</li>`)
+  return shell(sheet.heading, `
+<h1>${safe(sheet.heading)}</h1>
+<p class="state ${seen.state}"><b>${word(seen)}</b> ${safe(seen.title)}</p>
+<dl>${sheet.facts.map(f => `<dt>${safe(f.label)}</dt><dd>${safe(f.value)}</dd>`).join('')}</dl>
+${sheet.changes.length ? `<h2>What changes</h2>\n<ul class="changes">${sheet.changes.map(c => `<li>${safe(c)}</li>`).join('')}</ul>` : ''}
+${proofs.length ? `<h2>What we looked at ourselves</h2>\n<ul class="proofs">${proofs.map(p => `<li class="${p.holds ? 'holds' : 'fine'}"><b>${p.holds ? 'Missing' : 'Fine'}</b> ${safe(p.what)}: ${safe(p.says)}</li>`).join('')}</ul>` : ''}
+${said.length ? `<h2>Who said what</h2>\n<ul>${said.join('')}</ul>` : ''}
+${mine.before ? `<p>You said yes at ${clock(mine.before.at)} to an older version. <a href="https://github.com/pavedroads/${safe(request.repository)}/compare/${safe(mine.before.head)}...${safe(request.head)}">See what is new since then</a>.</p>` : ''}
+<section class="answer" data-request="${safe(request.id)}" data-digest="${safe(sheet.digest)}">
+${mine.refusal ? `<p class="refusal">${safe(mine.refusal)}</p>` : `<p>You are asked. Your passkey signs the lines above, and nothing else.</p>\n<button type="button" id="yes">Say yes</button>`}
+${mine.mayNo && seen.state !== 'passes' ? `<details><summary>Say no</summary><label for="reason">Why? They read this.</label><textarea id="reason" maxlength="300" rows="3"></textarea><button type="button" id="no" class="quiet">Say no</button></details>` : ''}
+<p id="say" role="status" aria-live="polite"></p>
+</section>
+<details class="theirs"><summary>What the pull request says about itself</summary>
+<p>Anybody can write anything here. We did not check it.</p>
+<blockquote><p>${safe(request.theirs.title)}</p><p>${safe(request.theirs.text)}</p></blockquote></details>
+<p><a href="${safe(request.url)}/files">Read every line on GitHub</a></p>`, mine.me)
+}
+
+export function homePage(me: string, mine: Seen[], others: Seen[], news: string[]): string {
+  const row = (s: Seen): string => `<li><a href="/requests/${safe(s.request.id)}">${safe(s.request.sheet.heading)}</a><span>${safe(s.request.id)}. ${safe(s.title)}</span></li>`
+  return shell('Paved Roads approvals', `
+<h1>${mine.length ? `${mine.length === 1 ? 'One request waits' : `${mine.length} requests wait`} for you` : 'Nothing waits for you'}</h1>
+${news.map(n => `<p class="state no">${safe(n)}</p>`).join('')}
+<ul class="list">${mine.map(row).join('')}</ul>
+${others.length ? `<h2>Open, and not yours to answer</h2>\n<ul class="list">${others.map(row).join('')}</ul>` : ''}`, me)
+}
+
+export type KeyRow = { id: string, account: string, made: string, confirmed: boolean, standIn: boolean }
+export function keysPage(me: string, own: KeyRow[], waiting: KeyRow[], mayAdd: boolean): string {
+  const row = (k: KeyRow, button: boolean): string => `<li data-key="${safe(k.id)}"><span>${safe(full(k.account))}, made ${clock(k.made)}, number ${safe(k.id.slice(0, 12))}</span>${k.confirmed ? '<b>Counts</b>' : button ? '<button type="button" class="confirm">Confirm with my key</button>' : '<b>Waits for its yes</b>'}</li>`
+  const counts = own.some(k => k.confirmed)
+  return shell('My passkeys', `
+<h1>My passkeys</h1>
+<ul class="list keys">${own.map(k => row(k, counts)).join('') || '<li><span>You have none here yet.</span></li>'}</ul>
+${mayAdd ? '<p>A new passkey counts only after your old one, or somebody from Security, has confirmed it. The very first one of all is confirmed at the console of the approval machine.</p>\n<button type="button" id="new-key">Make a passkey on this device</button>' : '<p>You are played in a rehearsal, so your passkey is one of code. It counts for apps of invented teams only.</p>'}
+${waiting.length ? `<h2>Passkeys of others that wait for Security</h2>\n<p>Ask them in person, or in a call, before you confirm one.</p>\n<ul class="list keys">${waiting.map(k => row(k, true)).join('')}</ul>` : ''}
+<p id="say" role="status" aria-live="polite"></p>`, me)
+}
+
+/** 25 December 2026, 14:32 UTC */
+export const clock = (at: string): string => { const d = new Date(at); return `${d.toISOString().slice(11, 16)} UTC on ${d.getUTCDate()} ${d.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' })}` }
+export { teamName }

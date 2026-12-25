@@ -1,0 +1,31 @@
+[Unit]
+Description=pave-approval, the page where people say yes
+After=network-online.target openbao.service
+Wants=network-online.target
+
+[Service]
+User=pave-approval
+Group=pave-approval
+ExecStart=/opt/node/bin/node /opt/pave-approval/now/server.ts
+Environment=HOME=/var/lib/pave-approval NODE_EXTRA_CA_CERTS=/etc/pave-approval/store-ca.crt
+StateDirectory=pave-approval
+StateDirectoryMode=0700
+Restart=always
+RestartSec=5
+MemoryMax=700M
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -6,6 +6,7 @@ import { appThatEnds, pauseIn } from './cell-file.ts'
 import { appNamed, type Company } from './company.ts'
 import type { GitHub } from './github.ts'
 import { ownerOf, wrote } from './judge.ts'
+import { partnerFile } from './partner-file.ts'
 import { type Fact, type Sheet, makeSheet, plain, valuesOf } from './sheet.ts'
 import { type Change, type File, checkOf } from './table.ts'
 import type { Ask } from './asks.ts'
@@ -19,6 +20,7 @@ export type Request = {
   theirs: { title: string, text: string }
   change: Change, cell?: Cell, record?: string, ask?: Ask, afterwards?: true, sheet: Sheet
   former?: Sheet                       // the same text with the name that the repository had before. Somebody may have signed that one
+  price?: string                       // what Pave says about the money, for the page only. Nobody signs it
 }
 /** The texts that count for this request, whichever of them somebody has signed. The first one is what the page shows. */
 export const sheetsOf = ({ sheet, former }: Pick<Request, 'sheet' | 'former'>): Sheet[] => former ? [sheet, former] : [sheet]
@@ -61,8 +63,7 @@ export async function readRequest(around: Around, repository: string, pull: Pull
   const sent = await senders(github, repository, pull)
   const byPave = pull.user.login === PAVE && pull.user.type === 'Bot' && sent.every(s => s === PAVE) && sent.length > 0
   const robot = sent.length > 0 && sent.every(s => s === 'dependabot[bot]') && listed.every(onlyVersions) ? 'Dependabot' : undefined
-  // Pave writes the last line. What stands above it may hold somebody's own words.
-  const record = byPave ? /(?:^|\n)Run record: ((?:R|P|E)-\d+)\s*$/.exec(pull.body ?? '')?.[1] : undefined
+  const record = byPave ? recordIn(pull.body) : undefined
   const asked = byPave ? ((record && around.asker?.(record)) || /^Asked by: ([a-z0-9-]+)$/m.exec(pull.body ?? '')?.[1])?.toLowerCase() : undefined
   // Pave writes in its first line which agent did it, and names nobody who asked. Only Pave's own requests are read this way.
   const agent = byPave && !asked && !record ? /^An agent wrote this: ([a-z][a-z0-9-]*)\. /.exec(pull.body ?? '')?.[1] : undefined
@@ -92,9 +93,15 @@ export async function readRequest(around: Around, repository: string, pull: Pull
   if (byPave && repository === 'deployments' && files.length > 1 && !ends) problems.push(`It changes ${files.length} files at once. Pave has to bring one file at a time`)
   if (byPave && files.length === 1 && files[0]!.path === '.github/dependabot.yml') change.copied = isCopy(await github.file('org', 'settings/dependabot.yml', 'main'), await github.file(repository, '.github/dependabot.yml', head))
   const request = { id: `${repository}/${pull.number}`, repository, number: pull.number, head, start, url: pull.html_url, opener: pull.user.login, theirs: { title: plain(pull.title, 200), text: plain(pull.body ?? '', 600, true) }, change, ...(cell ? { cell } : {}), ...(record ? { record } : {}) }
-  const was = before(company, repository)
-  return { ...request, sheet: describe(request, pull, listed, company), ...(was ? { former: describe(request, pull, listed, company, was) } : {}) }
+  const was = before(company, repository), price = cell?.environment === 'production' ? priceIn(pull.body) : undefined
+  return { ...request, sheet: describe(request, pull, listed, company), ...(was ? { former: describe(request, pull, listed, company, was) } : {}), ...(price ? { price } : {}) }
 }
+
+/** Pave writes the last line of its pull requests. What stands above it may hold somebody's own words. */
+export const recordIn = (body: string | null): string | undefined => /(?:^|\n)Run record: ((?:R|P|E)-\d+)\s*$/.exec(body ?? '')?.[1]
+
+/** What a release costs, in Pave's own words. The settings of the app stand above that line, and a setting may hold any words. So the last one counts. */
+const priceIn = (body: string | null): string | undefined => [...(body ?? '').matchAll(/^- (It costs (?:as much as before|about £\d[\d,]* a month (?:more|less)))\r?$/gm)].at(-1)?.[1]
 
 /** A change that is on main already and that nobody else has read. It gets its yes afterwards, on its own page. */
 export async function readCommit(around: Around, repository: string, commit: string): Promise<Request | undefined> {
@@ -225,13 +232,14 @@ function describe(request: Omit<Request, 'sheet'>, pull: Pull | undefined, liste
     changes = valuesOf(change.files[0]!, ['version', 'image', 'record'])
   } else {
     const seen = change.files.filter(f => f.before !== undefined || f.after !== undefined).map(f => ({ path: f.path, lines: valuesOf(f) }))
-    changes = seen.flatMap(f => f.lines.map(line => seen.length > 1 || f.path !== 'app.yaml' ? `${f.path}: ${line}` : line))
+    const partners = request.repository === 'guardrails' ? change.files.map(partnerFile).filter(p => p !== undefined) : []
+    changes = [...partners.flatMap(p => p.says), ...seen.flatMap(f => f.lines.map(line => seen.length > 1 || f.path !== 'app.yaml' ? `${f.path}: ${line}` : line))]
     // Where only a comment is another one, no value changes. The file is named all the same.
     const others = listed.filter(f => !seen.some(s => s.path === f.filename && s.lines.length)), shown = others.slice(0, 30)
     changes.push(...shown.map(f => `${f.filename} (${f.status === 'added' ? 'new, ' : f.status === 'removed' ? 'gone, ' : f.status === 'renamed' ? `was ${f.previous_filename}, ` : ''}${f.status === 'removed' ? '' : `${f.additions} ${f.additions === 1 ? 'line' : 'lines'}`}${f.status === 'added' || f.status === 'removed' ? '' : ` in, ${f.deletions} out`})`.replace(', )', ')')))
     if (others.length > shown.length) changes.push(`${others.length - shown.length} more ${others.length - shown.length === 1 ? 'file' : 'files'}. All of them together: ${createHash('sha256').update(JSON.stringify(others.map(f => [f.filename, f.sha]))).digest('hex').slice(0, 16)}`)
     const size = (pull?.labels ?? []).map(l => l.name).filter(n => ['patch', 'minor', 'major'].includes(n)).join(', ')
-    facts.push({ label: 'Repository', value: `${called}, team ${team || 'nobody'}` }, ...(size ? [{ label: 'Size', value: size }] : []))
+    facts.push({ label: 'Repository', value: `${called}, team ${team || 'nobody'}` }, ...partners.map(p => ({ label: 'Partner', value: p.partner })), ...(size ? [{ label: 'Size', value: size }] : []))
   }
   facts.push({ label: 'Who', value: wrote(change, company) }, ...(pull ? [{ label: 'Pull request', value: `${called}/${request.number} into ${pull.base.ref}` }] : []), { label: 'Commit', value: request.head })
   return makeSheet(heading, facts, changes)

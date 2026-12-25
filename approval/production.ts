@@ -106,7 +106,7 @@ export function production({ github, numbers, keep, address, store, key, check, 
     const open: string[] = []
     for (const c of all) if (!await cameThrough(github, keep, app, name, c.sha)) open.push(String(c.sha))
     if (open.length) return holds(what, `Nobody else has read ${open.length === 1 ? 'the change' : `${open.length} changes, the first one is`} ${open[0]!.slice(0, 7)}. It can still be read at ${address}/requests/${name}/${open[0]}`)
-    return fine(what, all.length ? `${all.length === 1 ? 'one change' : `${all.length} changes`}, each let in here` : 'only the first files, which Pave put there')
+    return fine(what, all.length ? all.length === 1 ? 'one change, let in here' : `${all.length} changes, each let in here` : 'only the first files, which Pave put there')
   }
 
   async function porthos(image: string): Promise<{ until: string, looked: string, exceptions: string[] } | undefined> {

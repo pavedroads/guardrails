@@ -1,11 +1,11 @@
 // The pages. Made on the server, without a script of their own; page.js only brings the key.
 // Every word goes through `safe`. What comes from a pull request stands in a quotation, never as a heading, a label or a button.
 import type { Seen } from './desk.ts'
-import { shortName } from './company.ts'
+import { type Company, shortName } from './company.ts'
 import type { News } from './from-outside.ts'
-import type { Earlier } from './keep.ts'
+import type { Answer, Earlier, Past } from './keep.ts'
 import { sheetsOf } from './requests.ts'
-import { type Fact, newSince } from './sheet.ts'
+import { newSince, type Sheet, sheetOf } from './sheet.ts'
 import { full, team as teamName } from './words.ts'
 
 export const safe = (text: unknown): string => String(text ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
@@ -22,7 +22,7 @@ export function shell(title: string, body: string, me?: string, next?: string): 
 <script type="module" src="/page.js"></script>
 </head>
 <body>
-<header><a href="/">Paved Roads approvals</a>${me ? `<span>${safe(full(me))}</span><a href="/keys">My passkeys</a><a href="/hurry">In a hurry</a>` : ''}</header>
+<header><a href="/">Paved Roads approvals</a>${me ? `<span>${safe(full(me))}</span><a href="/keys">My passkeys</a><a href="/hurry">In a hurry</a><form method="post" action="/sign-out"><button>Sign out</button></form>` : ''}</header>
 <main>
 ${body}
 </main>
@@ -31,12 +31,17 @@ ${body}
 `
 }
 
+export type Link = { to: string, says: string }
+const ways = (links: Link[]): string => links.map(({ to, says }) => `\n<p><a href="${safe(to)}">${safe(says)}</a></p>`).join('')
 /** A page with one message: an error, or something that is over. */
-export const wordPage = (title: string, text: string, me?: string, link?: { to: string, says: string }, next?: string): string =>
-  shell(title, `<h1>${safe(title)}</h1>\n<p>${safe(text)}</p>${link ? `\n<p><a href="${safe(link.to)}">${safe(link.says)}</a></p>` : ''}`, me, next)
+export const wordPage = (title: string, text: string, me?: string, links: Link[] = [], next?: string): string => shell(title, `<h1>${safe(title)}</h1>\n<p>${safe(text)}</p>${ways(links)}`, me, next)
 
 /** The names of things that a program compares. They stand below what a person decides. */
 const EXACT = ['Image', 'File', 'Run record', 'Pull request', 'Commit', 'Sealed value']
+type Lines = Pick<Sheet, 'facts' | 'changes'>
+const facts = (sheet: Lines, exact = false): string => sheet.facts.filter(f => EXACT.includes(f.label) === exact).map(f => `<dt>${safe(f.label)}</dt><dd>${safe(f.value)}</dd>`).join('')
+const changes = (sheet: Lines): string => sheet.changes.length ? `<h2>What changes</h2>\n<ul class="changes">${sheet.changes.map(c => `<li>${safe(c)}</li>`).join('')}</ul>` : ''
+const whoSaid = (company: Company, answers: (Answer & { taken?: boolean })[]): string => answers.length ? `<h2>Who said what</h2>\n<ul>${answers.map(a => `<li>${safe(shortName(company, a.account))} said ${a.answer} at ${clock(a.at)}${a.reason ? `: ${safe(a.reason)}` : ''}${a.standIn ? ' (rehearsal)' : ''}${a.taken ? '. It was taken back' : ''}</li>`).join('')}</ul>` : ''
 /** Pave merges what Pave has opened. What a person has opened waits for a person, also after every yes. */
 export const byHand = ({ ask, afterwards, change }: Seen['request']): boolean => !ask && !afterwards && !change.byPave
 const word = (seen: Seen): string => seen.state === 'waits' ? 'Waits' : seen.state === 'no' ? 'No' : byHand(seen.request) ? 'May be merged' : 'Goes on'
@@ -48,16 +53,15 @@ const NO_KEY = { none: 'You are asked, and you have no passkey here yet. <a href
 
 export function requestPage(seen: Seen, mine: ForMe): string {
   const { request, proofs, world, answers } = seen, { sheet } = request
-  const said = answers.map(a => `<li>${safe(shortName(world.company, a.account))} said ${a.answer} at ${clock(a.at)}${a.reason ? `: ${safe(a.reason)}` : ''}${a.standIn ? ' (rehearsal)' : ''}</li>`)
-  const facts = (which: (f: Fact) => boolean): string => sheet.facts.filter(which).map(f => `<dt>${safe(f.label)}</dt><dd>${safe(f.value)}</dd>`).join('')
   return shell(sheet.heading, `
 <h1>${safe(sheet.heading)}</h1>
 <p class="state ${seen.state}"><b>${word(seen)}.</b> ${safe(seen.title)}</p>
-<dl>${facts(f => !EXACT.includes(f.label))}</dl>
-${sheet.changes.length ? `<h2>What changes</h2>\n<ul class="changes">${sheet.changes.map(c => `<li>${safe(c)}</li>`).join('')}</ul>` : ''}
+<dl>${facts(sheet)}</dl>
+${changes(sheet)}
+${request.price ? `<p>${safe(`Pave's pull request says: ${request.price}. We did not check it.`)}</p>` : ''}
 ${proofs.length ? `<h2>What we looked at ourselves</h2>\n<ul class="proofs">${proofs.map(p => `<li class="${p.holds ? 'holds' : p.missing ? 'missing' : 'fine'}"><b>${p.holds ? 'Waits' : p.missing ? 'Missing' : 'Fine'}</b> ${p.holds || p.missing ? '' : `${safe(p.what)}: `}${safe(p.says)}</li>`).join('')}</ul>` : ''}
-<dl class="exact">${facts(f => EXACT.includes(f.label))}</dl>
-${said.length ? `<h2>Who said what</h2>\n<ul>${said.join('')}</ul>` : ''}
+<dl class="exact">${facts(sheet, true)}</dl>
+${whoSaid(world.company, answers)}
 ${mine.before ? since(seen, mine.before) : ''}
 <section class="answer" data-request="${safe(request.id)}" data-digest="${safe(sheet.digest)}">
 ${mine.refusal ? `<p class="refusal">${safe(mine.refusal)}</p>` : mine.noKey ? `<p class="refusal">${NO_KEY[mine.noKey]}</p>` : `<p>You are asked. Your passkey signs the lines above, and nothing else.</p>\n<button type="button" id="yes">Say yes</button>`}
@@ -69,6 +73,17 @@ ${request.ask ? '' : `<details class="theirs"><summary>What ${request.afterwards
 <p>Anybody can write anything here. We did not check it.</p>
 <blockquote><p>${safe(request.theirs.title)}</p><p>${safe(request.theirs.text)}</p></blockquote></details>
 <p><a href="${safe(request.url)}${request.afterwards ? '' : '/files'}">Read every line on GitHub</a></p>`}`, mine.me)
+}
+
+/** A request that is over: the text that people answered, line by line as they read it, and who said what. Nothing on it can be answered. `before`: what it said at another time. */
+export function overPage(company: Company, last: Past | undefined, before: Past[], cameOfIt: { state: Seen['state'], word: string, says: string }, links: Link[], me: string): string {
+  const one = ({ text, answers }: Past): string => { const sheet = sheetOf(text); return `<dl>${facts(sheet)}</dl>\n${changes(sheet)}\n<dl class="exact">${facts(sheet, true)}</dl>\n${whoSaid(company, answers)}` }
+  const heading = last ? sheetOf(last.text).heading : 'This is over'
+  return shell(heading, `
+<h1>${safe(heading)}</h1>
+<p class="state ${cameOfIt.state}"><b>${safe(cameOfIt.word)}</b> ${safe(cameOfIt.says)}</p>
+${last ? one(last) : ''}${ways(links)}
+${before.map(text => `<details><summary>What it said before</summary>\n${one(text)}</details>`).join('\n')}`, me)
 }
 
 /** Whoever is asked a second time reads only what is new. */

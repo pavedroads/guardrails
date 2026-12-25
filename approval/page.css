@@ -24,6 +24,7 @@ li { padding: .35rem 0; border-top: 1px solid var(--line) } li:first-child { bor
 .answer p { margin: 0 0 .75rem } .answer p:last-child { margin: .75rem 0 0 } .answer p:empty { display: none }
 button { font: inherit; font-weight: 600; min-height: 2.75rem; padding: .5rem 1.4rem; border: 0; border-radius: .4rem; background: var(--yes); color: var(--yes-ink); cursor: pointer }
 button.quiet, button.confirm { background: none; color: inherit; border: 1px solid var(--soft) }
+header button { min-height: 0; padding: 0; background: none; color: inherit; font-weight: 400; text-decoration: underline }
 button:disabled { opacity: .5; cursor: default }
 :focus-visible { outline: 3px solid var(--wait); outline-offset: 2px }
 details { margin: 1rem 0 } summary { cursor: pointer; padding: .4rem 0 }

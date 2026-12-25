@@ -88,7 +88,7 @@ describe('Going back and stopping wait for nobody', () => {
     // Security is called at once, and the public text names nobody.
     const [alarm] = s.issues('guardrails')
     assert.equal(alarm.title, 'Alarm: something for Security (rehearsal)')
-    assert.match(alarm.body, /For: Amara Mensah and Daniel Cho\./)
+    assert.match(alarm.body, /For: Amara Mensah and Daniel Cho \(both invented, the owner reads this\)\./)
     assert.doesNotMatch(alarm.body, /@/, 'a rehearsal calls no real person')
     assert.doesNotMatch(alarm.title + alarm.body, /sofia|refunds|R-1077/i)
     // Sofia's key counts again only when one person from Security has confirmed it, and not by themselves.
@@ -235,7 +235,7 @@ describe('Going back and stopping wait for nobody', () => {
     assert.match(s.approval.desk.open.get(`refunds/${number}`)!.title, /Leila wrote it\. Sofia, Yuki, Marta, Ravi or Chloe can read it/)
     assert.deepEqual(s.heard.map(h => [h.to, h.order, h.name ?? h.about, h.by, h.reason]), [['pave', 'out', 'owen-price', 'amara-mensah', 'The laptop was stolen'], ['people', 'out', 'owen-price', 'amara-mensah', undefined]])
     const [issue] = s.issues('org')
-    assert.match(issue.body, /For: Sofia Marques\./)                                       // the lead
+    assert.match(issue.body, /For: Sofia Marques \(invented, the owner reads this\)\./)    // the lead
     assert.doesNotMatch(issue.title + issue.body, /owen|laptop/i)
     assert.match(issue.body, /^Security put somebody of your team out, in a hurry\. Their sign-in closes, and .*\n\n\*\*What to do now:\*\* Talk to them, by voice\./, 'the sign-in was not asked yet, so nobody reads that it is closed')
     assert.match(await amara.page(to!), /Owen Price is out[\s\S]*Amara: The laptop was stolen \(rehearsal\)[\s\S]*Pave has written it down as R-2001/)
@@ -309,7 +309,7 @@ describe('Going back and stopping wait for nobody', () => {
     s.github.push('agents', 'main', 'x', { 'upkeep/agent.yaml': 'name: upkeep\nlead: elin-berg\nlevels: {versions: {checkout: 2}}\n' })
     await leila.touch('/hurry/agent/upkeep', 'It changes the wrong lines')
     await s.approval.round()
-    assert.match(s.issues('agents')[0].body, /For: Elin Berg, Amara Mensah and Daniel Cho\./)
+    assert.match(s.issues('agents')[0].body, /For: Elin Berg, Amara Mensah and Daniel Cho \(all invented, the owner reads this\)\./)
   })
   test('everybody of us pauses an agent alone, and starting it again takes two', async t => {
     const s = await hour(t), leila = await s.person('leila-haddad')

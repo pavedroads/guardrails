@@ -91,6 +91,15 @@ describe('Going back and stopping wait for nobody', () => {
     await sofia.yes(`refunds/${waits.number}`)
     await s.approval.round()
     assert.match(await sofia.page(said.to), /The key of Sofia Marques counts again/)
+    // One issue calls for both. It stays open until the image is settled too, and closes by itself.
+    const block = s.approval.hurry.open('block')[0]!
+    assert.equal(alarm.state, 'open')
+    assert.match(alarm.said.at(-1), new RegExp(`^This is over since \\d\\d:\\d\\d UTC\\. Security has confirmed a passkey of theirs again\\. One thing is left: the image that came in with that yes stays blocked until two people take the block away\\. .*/hurry/${block.n}$`))
+    assert.equal((await (await s.person('amara-mensah')).touch(`/hurry/${block.n}`)).status, 200)
+    assert.match((await (await s.person('daniel-cho')).touch(`/hurry/${block.n}`)).say, /It is over/)
+    await s.approval.round(); await s.approval.round()
+    assert.deepEqual([alarm.state, alarm.said.length], ['closed', 2])
+    assert.match(alarm.said.at(-1), /^The block of the image is over since .* UTC\. Two people agreed\.$/)
   })
   test('that was not me, said to Pave: this machine does its half, and calls nobody a second time', async t => {
     const s = await hour(t), sofia = await s.person('sofia-marques'), live = s.release()
@@ -148,6 +157,7 @@ describe('Going back and stopping wait for nobody', () => {
     const [issue] = s.issues('org')
     assert.match(issue.body, /For: Sofia Marques\./)                                       // the lead
     assert.doesNotMatch(issue.title + issue.body, /owen|laptop/i)
+    assert.match(issue.body, /^Security put somebody of your team out, in a hurry\..*\n\n\*\*What to do now:\*\* Talk to them, by voice\./)
     assert.match(await amara.page(to!), /Owen Price is out[\s\S]*Amara: The laptop was stolen \(rehearsal\)[\s\S]*Pave has written it down as R-2001/)
     // In again: Amara alone is not enough, and Owen's colleague Leila is none of the two.
     assert.match((await (await s.person('leila-haddad')).touch(to!)).say, /^No\. Two people end this: /)
@@ -158,6 +168,8 @@ describe('Going back and stopping wait for nobody', () => {
     await s.approval.round()
     assert.equal((await owen.v.ask('GET', '/')).status, 200)
     assert.deepEqual(s.heard.slice(2).map(h => [h.to, h.order]), [['pave', 'out again'], ['people', 'in']])
+    assert.equal(issue.state, 'closed')
+    assert.match(issue.said.at(-1), /^This is over since \d\d:\d\d UTC\. Two people agreed\.$/)
   })
   test('nobody else puts somebody out, nobody puts themselves out, and a played key puts out no real account', async t => {
     const s = await hour(t), tries: [string, string, RegExp][] = [['sofia-marques', 'owen-price', /^No\. Only Security puts somebody out\. Ask Amara or Daniel\./], ['tom-okafor', 'owen-price', /Only Security/], ['amara-mensah', 'amara-mensah', /You can't put yourself out/], ['amara-mensah', 'an-owner', /You are played in a rehearsal/], ['amara-mensah', 'nobody-here', /Nobody and nothing here has this name/]]
@@ -237,6 +249,18 @@ describe('What works while Pave is down', () => {
     await s.later(); await s.later()
     assert.deepEqual(s.heard, [])
   })
+  test('GitHub is silent from the first touch until it is over: nobody is called late, and nothing is said that did not happen', async t => {
+    const s = await hour(t), amara = await s.person('amara-mensah')
+    await s.person('daniel-cho')
+    s.github.down = true
+    const { to } = await amara.touch('/hurry/out/owen-price')
+    await amara.touch(to!); await (await s.person('daniel-cho')).touch(to!)
+    assert.match(await amara.page(to!), /Told again: The first call has not gone out yet/)
+    s.github.down = false
+    await s.later(); await s.later()
+    assert.equal(s.issues('org').length, 0)
+    assert.match(await amara.page(to!), /Told again: Nothing had gone out/)
+  })
   test('a Pave that takes the paper and does nothing with it is not believed', async t => {
     const s = await hour(t), amara = await s.person('amara-mensah')
     s.it.old = true
@@ -289,6 +313,8 @@ describe('Pave brings what Security has decided already', () => {
     assert.match(await plainly('/hurry/1'), /Waits Clusters: the line still stands on the list that they follow/)
     s.github.push('guardrails', 'main', PAVE, { 'blocked.yaml': '# nothing yet\n' }); s.approval.around.forget()
     assert.match(await plainly('/hurry/1'), new RegExp(`Done Clusters: the line is off the list that they follow The clusters go on refusing it until somebody from Platform takes it back on their machine: blocked/lift ${OTHER}`))
+    await s.approval.round()
+    assert.match([...s.github.repos.values()].flatMap(r => r.issues as any[]).find(i => /^An image was blocked/.test(i.title)).said.at(-1), /UTC\. One person agreed, because there is no second real one yet\.$/)
   })
   test('the line of a blocked image: the touch of a real person counts for it, a played one does not', async t => {
     const line = `# nothing yet\n- ${OTHER} # R-2001\n`

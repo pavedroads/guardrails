@@ -4,7 +4,7 @@
 import { parse } from 'yaml'
 import type { Pave } from './calls.ts'
 import { type Company, isSecurity, personOf, realCompany, same, shortName } from './company.ts'
-import type { Desk } from './desk.ts'
+import { type Desk, quiet } from './desk.ts'
 import type { GitHub, Rights } from './github.ts'
 import { approvers, readers } from './judge.ts'
 import type { Keep } from './keep.ts'
@@ -26,7 +26,7 @@ export type Place = { app: string, environment: string, version: string, image: 
 export type Choice = { what: What, about: string, heading: string, button: string, why: string, now: string[], later: string[], more: More, refusal?: string }
 
 const STEPS: Record<What, string[]> = { out: ['issue', 'pave', 'sign-in'], block: ['issue', 'pave'], agent: ['issue', 'pave'], 'not-me': ['issue', 'pave', 'sign-in'] }
-const BACK: Record<What, string[]> = { out: ['pave again', 'sign-in again', 'issue again'], block: ['pave again', 'issue again'], agent: ['pave again', 'issue again'], 'not-me': [] }
+const BACK: Record<What, string[]> = { out: ['pave again', 'sign-in again', 'issue again'], block: ['pave again', 'issue again'], agent: ['pave again', 'issue again'], 'not-me': ['issue again'] }
 const OVER = 'It was over before this went out'
 const ISSUES: Rights = { issues: 'write' }, DIGEST = /^sha256:[0-9a-f]{64}$/, NAME = /^[a-z0-9][a-z0-9-]{0,62}$/
 type Options = { keep: Keep, passkeys: Passkeys, github: GitHub, address: string, pave?: Pave, site?: string, log?: (line: string) => void }
@@ -143,7 +143,7 @@ export class Hurry {
       return {
         what, about, heading: every ? 'Pause all agents' : `Pause the agent ${about}`, button: every ? 'Pause all agents' : `Pause ${about}`, why: every ? 'Why do all agents have to stop?' : `Why does ${about} have to stop?`, more: { teams },
         now: [had ? 'It is paused already. Your reason stands beside the first one, and both have to be read before it starts again.' : 'It is written down here, with your name and your reason.', `An issue calls ${every ? 'whoever answers for them' : 'whoever answers for it'}.`],
-        later: [`As soon as Pave has heard it, ${every ? 'no agent takes another step' : 'it takes no other step'}.`],
+        later: [`As soon as Pave has heard it, ${every ? 'no agent takes another step, and what they work on ends' : 'it takes no other step, and what it works on ends'}.`, ...(standIn ? ['This is a rehearsal, and the agent stops all the same.'] : [])],
       }
     }
     return undefined
@@ -274,8 +274,8 @@ export class Hurry {
     if (e.ended && e.what !== 'not-me' && !again) return OVER
     if (again && this.steps(e.n).find(s => s.step === step.slice(0, -6))?.says === OVER) return 'Nothing had gone out'
     if (step.startsWith('issue')) {
-      const { company } = await this.around.now(), had = this.steps(e.n).find(s => s.step === 'issue')?.says, where = /pavedroads\/([\w.-]+)\/issues\/(\d+)$/.exec(had ?? '')
-      if (again) { if (where) await github.send('POST', where[1]!, `issues/${where[2]}/comments`, { body: `This is over since ${new Date().toISOString().slice(11, 16)} UTC. Two people agreed. Somebody can close this.` }, ISSUES); return 'The issue says so' }
+      const { company } = await this.around.now()
+      if (again) return this.#tellEnd(e)
       const { repository, title, body, assignees } = this.issue(e, company)
       const all = await github.all(repository, 'issues?state=all&labels=alarm', { rights: ISSUES }), same = all.find(i => String(i.body).includes(`<!-- in a hurry ${e.n} ${e.at} -->`))
       const { number } = same ?? await github.send('POST', repository, 'issues', { title, body, labels: ['alarm'], ...(assignees.length ? { assignees } : {}) }, ISSUES)
@@ -302,15 +302,36 @@ export class Hurry {
   }
 
   /** In public it says only that something happened, and where to look. Names and reasons stand behind our sign-in. */
+  /** The issue that called somebody says why it is over, and closes. "That was not me" and the image that it blocked share one, and it closes with the second of the two. */
+  async #tellEnd(e: Event): Promise<string> {
+    const { github, address } = this.#o, first = this.steps(e.n).find(s => s.step === 'issue'), found = (says?: string): RegExpExecArray | null => /pavedroads\/([\w.-]+)\/issues\/(\d+)$/.exec(says ?? '')
+    if (first && !first.done) throw new Error('The first call has not gone out yet')
+    const where = found(first?.says) ?? (e.more.because ? found(this.steps(e.more.because).find(s => s.step === 'issue')?.says) : null)
+    if (!where) return 'Nobody was called'
+    const how = e.what === 'not-me' ? 'Security has confirmed a passkey of theirs again.' : this.ends(e.n).length > 1 ? 'Two people agreed.' : 'One person agreed, because there is no second real one yet.'
+    const waits = this.open().find(o => e.what === 'not-me' ? o.what === 'block' && o.more.because === e.n : o.what === 'not-me' && o.n === e.more.because), [, repository, number] = where as unknown as [string, string, string]
+    const left = !waits ? '' : waits.what === 'block' ? ` One thing is left: the image that came in with that yes stays blocked until two people take the block away. ${address}/hurry/${waits.n}` : ' One thing is left: their passkeys count for nothing until Security has confirmed one.'
+    await github.send('POST', repository, `issues/${number}/comments`, { body: `${e.what === 'block' && e.more.because ? 'The block of the image' : 'This'} is over since ${new Date().toISOString().slice(11, 16)} UTC. ${how}${left}` }, ISSUES)
+    if (!waits) await github.send('PATCH', repository, `issues/${number}`, { state: 'closed', state_reason: 'completed' }, ISSUES)
+    return waits ? 'The issue says so, and stays open for what is left' : 'The issue says so, and is closed'
+  }
+
   issue(e: Event, company: Company): { repository: string, title: string, body: string, assignees: string[] } {
     const { address, site = 'https://pavedroads.dev' } = this.#o, security = (company.teams.get('security')?.members ?? []).filter(m => !m.away && m.role === 'security').map(m => m.name)
     const team = e.what === 'block' ? company.repositories.get(e.more.app ?? '') : e.more.team, lead = company.teams.get(team ?? '')?.lead, tell = e.what === 'not-me' || !lead ? [...security, ...company.owners] : [lead]
     // A rehearsal calls no real person at night.
     const real = e.standIn ? [] : [...new Set(tell.flatMap(p => [...company.accounts].filter(([, person]) => person === p).map(([account]) => account)))], named = tell.filter(p => !company.accounts.has(p)).map(full)
-    const [title, page] = ({ out: ['Somebody was put out', 'do/my-key-is-gone'], block: ['An image was blocked', 'do/that-was-not-me'], agent: [e.about === 'all' ? 'All agents were paused' : `The agent ${e.about} was paused`, 'do/stop-something'], 'not-me': ['Alarm: something for Security', 'do/that-was-not-me'] } as const)[e.what]
+    const { app, version } = e.more, all = e.about === 'all', ends = 'When all is well again, two people'
+    // What happened, and what whoever is called does now. Why, and to whom, stands behind our sign-in only.
+    const [title, says, now, page] = ({
+      out: ['Somebody was put out', `Security put somebody${e.more.team ? ' of your team' : ''} out, in a hurry. They get in nowhere, and their yeses are asked again.`, `Talk to them, by voice. See which work of theirs waits, and who takes it over. ${ends} let them in, on the same page.`, 'do/my-key-is-gone'],
+      block: ['An image was blocked', app ? `Security blocked the image of ${quiet(`${app} ${version}`)}, in a hurry. It starts nowhere any more. What runs goes on until it has to start again.` : 'Security blocked an image, in a hurry. No app of ours names it now.', `${app ? 'Bring out a version with another image, or go back to one. ' : ''}${ends} take the block away, on the same page.`, app ? 'do/go-back-a-version' : 'rules/sec-01'],
+      agent: [all ? 'All agents were paused' : `The agent ${e.about} was paused`, all ? 'One person paused every agent, in a hurry. None of them takes another step, and what they were doing has ended.' : 'One person paused it, in a hurry. It takes no other step, and what it was doing has ended.', `Read why, and talk to whoever did it. ${ends} let ${all ? 'them' : 'it'} go on, on the same page.`, 'understand/agents'],
+      'not-me': ['Alarm: something for Security', 'Somebody says that a yes with their name was not theirs. Please look at once.', 'Call them, by voice. Read what came in with that yes. When you know that it is them again, confirm a passkey of theirs. That ends this.', 'do/that-was-not-me'],
+    } as const)[e.what]
     return {
       repository: { out: 'org', block: e.more.app && company.repositories.has(e.more.app) ? e.more.app : 'guardrails', agent: 'agents', 'not-me': 'guardrails' }[e.what], title: `${title}${e.standIn ? ' (rehearsal)' : ''}`, assignees: real,
-      body: `${e.what === 'not-me' ? 'Somebody says that a yes with their name was not theirs. Please look at once.' : 'One person stopped this alone, in a hurry.'} Who, what and why is told behind our sign-in only: ${address}/hurry/${e.n}\n\nFor: ${list([...named, ...real.map(a => `@${a}`)], 'and') || 'Security'}. What to do: ${site}/${page}/\n\n<!-- in a hurry ${e.n} ${e.at} -->`,
+      body: `${says} Who and why is told behind our sign-in only: ${address}/hurry/${e.n}\n\n**What to do now:** ${now} More: ${site}/${page}/\n\nFor: ${list([...named, ...real.map(a => `@${a}`)], 'and') || 'Security'}. It closes by itself when it is over.\n\n<!-- in a hurry ${e.n} ${e.at} -->`,
     }
   }
 }

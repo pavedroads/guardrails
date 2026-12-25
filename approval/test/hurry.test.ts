@@ -114,7 +114,7 @@ describe('Going back and stopping wait for nobody', () => {
     await owners(s)
     const { status } = await (await s.visitor('an-owner')).ask('POST', '/not-me/key', {})
     await s.approval.round()
-    const [alarm] = s.issues('guardrails')
+    const alarm = s.issues('guardrails').find(i => i.labels.some((l: any) => l.name === 'alarm'))
     assert.deepEqual([status, alarm.title, [...alarm.assignees].sort(), s.approval.passkeys.keysOf('an-owner').length], [200, 'Alarm: something for Security', ['an-owner', 'another-owner', 'owners-second'], 0], 'every account of theirs')
     assert.match(alarm.body, /@another-owner/)
     assert.deepEqual(s.papers('people'), ['out', 'in'])

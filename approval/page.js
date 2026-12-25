@@ -34,3 +34,7 @@ for (const button of document.querySelectorAll('.confirm')) {
   const key = button.closest('[data-key]').dataset.key
   when(button, async () => send(`/keys/${key}/confirm`, await own(await send(`/keys/${key}/ask`))))
 }
+for (const button of document.querySelectorAll('.away')) {
+  const key = button.closest('[data-key]').dataset.key
+  when(button, async () => send(`/keys/${key}/away`, button.dataset.touch ? await own(await send(`/keys/${key}/away-ask`)) : {}))
+}

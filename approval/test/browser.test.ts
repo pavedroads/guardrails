@@ -55,6 +55,13 @@ test('a real browser makes a passkey without a certificate, and says yes and no 
   assert.equal(await page.run('document.cookie'), '', 'no script can read our cookies')
   await page.run('document.querySelector("#new-key").click()')
   assert.match(await page.said(), /^Your new passkey waits\./)
+  // One that nobody has confirmed goes with one press, and another one can come.
+  const button = (what: string): Promise<unknown> => again(what, () => page.run(`document.readyState === 'complete' && (at => { at?.click(); return Boolean(at) })(document.querySelector(${JSON.stringify(what)}))`))
+  await page.go(`${ADDRESS}/keys?again`, '?again'); await button('.away')
+  assert.equal(await page.said(), 'This passkey is gone. Nobody can say yes with it any more.')
+  assert.equal(s.approval.passkeys.waiting().length, 0)
+  await page.go(`${ADDRESS}/keys?once-more`, '?once-more'); await button('#new-key')
+  assert.match(await page.said(), /^Your new passkey waits\./)
   const { id } = s.approval.passkeys.waiting()[0]!
   s.approval.passkeys.confirm(id, { account: 'the console', what: s.approval.passkeys.confirmText(id) })
 

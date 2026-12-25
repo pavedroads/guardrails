@@ -11,6 +11,7 @@ import { Hurry } from './hurry.ts'
 import { hurryAnswer, hurryPage } from './hurry-page.ts'
 import { Keep } from './keep.ts'
 import { openKeys, signAsApp, signCall } from './keys.ts'
+import { NewKeys } from './new-keys.ts'
 import { homePage, keysPage, requestPage, wordPage } from './page.ts'
 import { Passkeys, Refused } from './passkeys.ts'
 import { production } from './production.ts'
@@ -44,6 +45,7 @@ export class Approval {
   readonly desk: Desk
   readonly pave: Pave | undefined
   readonly hurry: Hurry
+  readonly newKeys: NewKeys
   #seed: string
   lastRound = 0
   readonly #started = Date.now()
@@ -58,6 +60,7 @@ export class Approval {
     this.github = parts.github
     this.pave = parts.pave
     this.hurry = new Hurry({ keep: this.keep, passkeys: this.passkeys, github: this.github, address: settings.address, ...(parts.pave ? { pave: parts.pave } : {}), ...(settings.site ? { site: settings.site } : {}), ...(parts.log ? { log: parts.log } : {}) })
+    this.newKeys = new NewKeys({ keep: this.keep, passkeys: this.passkeys, github: this.github, address: settings.address, ...(settings.site ? { site: settings.site } : {}), ...(parts.log ? { log: parts.log } : {}) })
     this.around = new Around({ github: this.github, keep: this.keep, app: settings.app, decide: this.hurry.decide, tries: settings.tries ?? {}, hasKey: account => this.passkeys.keysOf(account).some(k => !k.stand_in) })
     const production = parts.production?.(this)
     this.desk = new Desk({
@@ -88,6 +91,7 @@ export class Approval {
     await this.desk.round(quick)
     await this.letters()
     await this.hurry.round()
+    await this.newKeys.round()
     this.lastRound = Date.now()
   }
 
@@ -199,9 +203,27 @@ export class Approval {
   #security = (me: string, standIn: boolean, company: Company): boolean => isSecurity(company, me, standIn)
 
   async #answer(path: string, me: string, said: any): Promise<object> {
-    const { company } = await this.around.now(), key = /^\/keys\/([\w-]{1,200})\/(ask|confirm)$/.exec(path)
+    const { company } = await this.around.now(), key = /^\/keys\/([\w-]{1,200})\/(ask|confirm)$/.exec(path), away = /^\/keys\/([\w-]{1,200})\/(away-ask|away)$/.exec(path)
     if (path === '/keys/ask') { if (!company.accounts.has(me)) throw new Stop(403, 'No. You are played in a rehearsal, so your passkey is one of code.'); return this.passkeys.askKey(me) }
-    if (path === '/keys/add') { await this.passkeys.addKey(me, said); return { say: 'Your new passkey waits. It counts after your old one, or somebody from Security, has confirmed it.' } }
+    if (path === '/keys/add') {
+      void this.newKeys.made(await this.passkeys.addKey(me, said))
+      return { say: 'Your new passkey waits. It counts after your old one, or somebody from Security, has confirmed it.' }
+    }
+    if (away) {
+      const mine = this.passkeys.keysOf(me, true), one = mine.find(k => k.id === away[1])
+      if (!one) throw new Stop(404, 'You have no passkey with this number.')
+      if (one.stand_in === 1) throw new Stop(403, 'No. You are played in a rehearsal, so your passkey is one of code.')
+      // One that nobody has confirmed counts for nothing, so it goes without a touch.
+      if (one.confirmed) {
+        if (mine.filter(k => k.confirmed).length < 2) throw new Stop(409, 'This is your only passkey that counts. Make another one first, and let it be confirmed.')
+        const text = this.passkeys.awayText(one.id)
+        if (away[2] === 'away-ask') return this.passkeys.askYes(me, text)
+        if ((await this.passkeys.yes(me, said)).what !== text) throw new Stop(409, 'This yes was for something else.')
+      }
+      this.passkeys.away(one.id)
+      void this.newKeys.round()
+      return { say: 'This passkey is gone. Nobody can say yes with it any more.' }
+    }
     if (key) {
       const text = this.passkeys.confirmText(key[1]!), of = this.passkeys.waiting().find(k => k.id === key[1])!, standIn = this.passkeys.keysOf(me, true).some(k => k.stand_in === 1)
       if (of.account !== me && ((standIn && of.stand_in !== 1) || !this.#security(me, standIn, company))) throw new Stop(403, 'No. Their own old passkey, or one person from Security, confirms it.')

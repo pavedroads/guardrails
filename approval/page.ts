@@ -75,11 +75,13 @@ ${others.length ? `<h2>Open, and not yours to answer</h2>\n<ul class="list">${ot
 
 export type KeyRow = { id: string, account: string, made: string, confirmed: boolean, standIn: boolean }
 export function keysPage(me: string, own: KeyRow[], waiting: KeyRow[], mayAdd: boolean): string {
-  const row = (k: KeyRow, button: boolean): string => `<li data-key="${safe(k.id)}"><span>${safe(full(k.account))}, made ${clock(k.made)}, number ${safe(k.id.slice(0, 12))}</span>${k.confirmed ? '<b>Counts</b>' : button ? '<button type="button" class="confirm">Confirm with my key</button>' : '<b>Waits for its yes</b>'}</li>`
-  const counts = own.some(k => k.confirmed)
+  const counts = own.filter(k => k.confirmed).length
+  // Your last passkey that counts stays. One that nobody has confirmed goes without a touch.
+  const off = (k: KeyRow): string => k.account === me && !k.standIn && (!k.confirmed || counts > 1) ? `<button type="button" class="quiet away"${k.confirmed ? ' data-touch="yes"' : ''}>Take it off</button>` : ''
+  const row = (k: KeyRow, button: boolean): string => `<li data-key="${safe(k.id)}"><span>${safe(full(k.account))}, made ${clock(k.made)}, number ${safe(k.id.slice(0, 12))}</span>${k.confirmed ? '<b>Counts</b>' : button ? '<button type="button" class="confirm">Confirm with my key</button>' : '<b>Waits for its yes</b>'}${off(k)}</li>`
   return shell('My passkeys', `
 <h1>My passkeys</h1>
-<ul class="list keys">${own.map(k => row(k, counts)).join('') || '<li><span>You have none here yet.</span></li>'}</ul>
+<ul class="list keys">${own.map(k => row(k, counts > 0)).join('') || '<li><span>You have none here yet.</span></li>'}</ul>
 ${mayAdd ? '<p>A new passkey counts only after your old one, or somebody from Security, has confirmed it. The very first one of all is confirmed at the console of the approval machine.</p>\n<button type="button" id="new-key">Make a passkey on this device</button>' : '<p>You are played in a rehearsal, so your passkey is one of code. It counts for apps of invented teams only.</p>'}
 ${waiting.length ? `<h2>Passkeys of others that wait for Security</h2>\n<p>Ask them in person, or in a call, before you confirm one.</p>\n<ul class="list keys">${waiting.map(k => row(k, true)).join('')}</ul>` : ''}
 <p id="say" role="status" aria-live="polite"></p>`, me)

@@ -53,6 +53,8 @@ export class Keep {
 
   fact(name: string): string | undefined { return (this.db.prepare('SELECT value FROM facts WHERE name = ?').get(name) as any)?.value }
   setFact(name: string, value: string) { this.db.prepare('INSERT OR REPLACE INTO facts VALUES (?, ?, ?)').run(name, value, now()) }
+  facts(begin: string): { name: string, value: string }[] { return this.db.prepare('SELECT name, value FROM facts WHERE substr(name, 1, ?) = ? ORDER BY at').all(begin.length, begin) as any }
+  dropFact(name: string) { this.db.prepare('DELETE FROM facts WHERE name = ?').run(name) }
 
   permit(request: string, digest: string): { permit: string, bundle: string } | undefined { return this.db.prepare('SELECT permit, bundle FROM permits WHERE request = ? AND digest = ?').get(request, digest) as any }
   setPermit(request: string, digest: string, permit: string, bundle = '') { this.db.prepare('INSERT OR IGNORE INTO permits VALUES (?, ?, ?, ?, ?)').run(request, digest, permit, bundle, now()) }

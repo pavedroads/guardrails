@@ -36,6 +36,7 @@ This repository belongs to Security. It is one of several that make up [Paved Ro
 | `server.ts`, `page.ts`, `page.js`, `page.css`, `sheet.ts` | the page |
 | `clock.ts` | no permit is signed while our clock and GitHub's stand two minutes apart |
 | `visitors.ts`, `passkeys.ts`, `first-key.ts`, `stand-in-key.ts`, `rehearse.ts` | sign-in, passkeys, and the played yes of an invented person |
+| `new-keys.ts` | tells the owner of an account at once when somebody made a new passkey for it |
 | `outside.ts` | once a minute: does everything open, which alarms ring, do figures and heartbeat arrive. What is not well is one issue. It closes by itself when it is over, with the time it took |
 | `from-outside.ts` | tells Security and Platform when somebody used the emergency key, or tried one that is none |
 | `nobody-looks.ts` | runs on GitHub, on a timer: an alarm when `outside.ts` itself has stopped |

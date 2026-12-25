@@ -172,6 +172,16 @@ describe('These pass without a yes from anybody', () => {
   })
 })
 
+test('a start is no alarm: the page is well from the first second, and not when no round has ended for five minutes', async t => {
+  const s = await begin(t, played()), visitor = await s.visitor('sofia-marques'), well = async (): Promise<boolean> => JSON.parse((await visitor.ask('GET', '/health')).text).ok, clock = Date.now
+  t.after(() => { Date.now = clock })
+  assert.equal(await well(), true)
+  Date.now = () => clock() + 301_000
+  assert.equal(await well(), false)
+  await s.approval.round()
+  assert.equal(await well(), true)
+})
+
 describe('Nobody waits a whole minute for a robot', () => {
   test('a quick round looks at releases, at org, and wherever something of Pave is open. The others wait for the whole round', async t => {
     const s = await begin(t, played())

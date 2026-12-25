@@ -13,14 +13,37 @@ export type Company = {
 }
 
 const small = (value: unknown): string => String(value ?? '').toLowerCase()
-const lines = (text: string | undefined): [string, any][] => Object.entries(text ? parse(text) ?? {} : {})
+/** The names in a list or in a team, in small letters. The same name twice is no list that anybody can follow. */
+const once = (list: unknown): [string, any][] => {
+  const all = Object.entries<any>((list ?? {}) as object).map(([name, line]) => [small(name), line] as [string, any])
+  if (new Set(all.map(([name]) => name)).size < all.length) throw new Error('One name stands there twice')
+  return all
+}
+/** The lines of one list. One that can't be read has none: it gives nobody a right, and stops only itself. */
+const lines = (text: string | undefined): [string, any][] => { try { return once(text ? parse(text) : {}) } catch { return [] } }
+
+/** Can everybody read this file of `org` or `guardrails`, and does it name everybody once? */
+export function readable(path: string, text: string): boolean {
+  try {
+    const file = parse(text)
+    if (/^teams\//.test(path)) return readTeam(text) !== undefined
+    return file === null || (typeof file === 'object' && once(file) !== undefined)
+  } catch { return false }
+}
+/** Names that stand twice in a list or a team file of `org`. */
+export function twiceIn(path: string, text: string | undefined): string[] {
+  let file: any
+  try { file = parse(text ?? '') } catch { return [] }                      // that is a trouble of its own
+  const names = Object.keys((/^teams\//.test(path) ? file?.members : file) ?? {}).map(small)
+  return Array.isArray(file) ? [] : [...new Set(names.filter((name, n) => names.indexOf(name) !== n))]
+}
 
 export function readTeam(text: string | undefined, today = new Date().toISOString().slice(0, 10)): Team | undefined {
   const file = text ? parse(text) : undefined
   if (!file?.name || typeof file.members !== 'object' || !file.members) return undefined
   return {
     name: small(file.name), buddy: file.buddy && small(file.buddy), invented: file.invented === true,
-    members: Object.entries<any>(file.members).map(([name, line]) => {
+    members: once(file.members).map(([name, line]) => {
       const { role, away, playedBy } = typeof line === 'object' && line ? line : { role: line } as any
       const until = away === undefined ? undefined : String(away).slice(0, 10)
       return { name: small(name), role: small(role), away: until !== undefined && until > today, ...(until ? { until } : {}), ...(playedBy ? { playedBy: small(playedBy) } : {}) }
@@ -30,20 +53,20 @@ export function readTeam(text: string | undefined, today = new Date().toISOStrin
 
 export function readCompany(files: Map<string, string>, now = new Date()): Company {
   const today = now.toISOString().slice(0, 10)
-  const accounts = new Map(lines(files.get('accounts.yaml')).map(([name, line]) => [small(name), small(line?.person ?? name)]))
+  const accounts = new Map(lines(files.get('accounts.yaml')).map(([name, line]) => [name, small(line?.person ?? name)]))
   const teams = new Map<string, Team>()
   for (const [path, text] of files) {
     if (!/^teams\/[a-z0-9-]+\.yaml$/.test(path)) continue
     try {
       const team = readTeam(text, today)
       if (team && `teams/${team.name}.yaml` === path) teams.set(team.name, team)
-    } catch { /* a file that can't be read gives nobody a right, and stops only itself */ }
+    } catch { /* the same for a team file */ }
   }
-  const owners = Object.values<any>(parse(files.get('strong-accounts.yaml') ?? '{}')?.github ?? {}).map(small).filter(name => accounts.has(name)).map(name => accounts.get(name)!)
+  const owners = Object.values<any>(new Map(lines(files.get('strong-accounts.yaml'))).get('github') ?? {}).map(small).filter(name => accounts.has(name)).map(name => accounts.get(name)!)
   return {
     accounts, teams, owners: [...new Set(owners)],
     // Who owns these two can't depend on a file that somebody wants to change.
-    repositories: new Map([...lines(files.get('repositories.yaml')).map(([name, line]) => [small(name), small(line?.team ?? line)] as const), ['org', 'security'], ['guardrails', 'security']]),
+    repositories: new Map([...lines(files.get('repositories.yaml')).map(([name, line]) => [name, small(line?.team ?? line)] as const), ['org', 'security'], ['guardrails', 'security']]),
     rota: new Map(lines(files.get('rota.yaml')).map(([from, week]) => [String(from).slice(0, 10), { first: small(week?.first ?? week), second: small(week?.second) }])),
   }
 }

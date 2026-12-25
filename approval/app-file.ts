@@ -8,8 +8,8 @@ const time = (text: unknown): number => { const m = /^(\d+(?:\.\d+)?) (ms|s|minu
 /** One fact on each line: `components api openTo public: [pay]`. A list of names becomes one fact for each name. */
 export function facts(thing: any, at = ''): Map<string, string> {
   const out = new Map<string, string>()
-  const put = (key: string, value: any) => {
-    const name = at ? `${at} ${key}` : key
+  const put = (key: string, given: any) => {
+    const name = at ? `${at} ${key}` : key, value = typeof given === 'string' && /(^| )(calls|openTo)$/.test(name) ? [given] : given
     if (Array.isArray(value) && /(^| )(calls|uses|secrets|openTo)$/.test(name)) for (const one of value) out.set(`${name} ${one}`, name.endsWith('openTo') ? 'see' : 'yes')
     else if (Array.isArray(value)) out.set(name, `[${value.join(', ')}]`)
     else if (value && typeof value === 'object') for (const [k, v] of facts(value, name)) out.set(k, v)
@@ -41,10 +41,23 @@ export function forSecurity(line: Line): string | undefined {
   return undefined
 }
 
+/** What goes outside now and did not before: a door for outsiders, or a call to a real partner. An app for practice does neither without Security. */
+export function toOutside(before: string | undefined, after: string | undefined): string[] {
+  return difference(readFile(before), readFile(after)).flatMap(line => {
+    const [part, name, key, who = ''] = line.fact.split(' ')
+    if (part === 'components' && key === 'calls' && who.startsWith('partner/') && line.is) return [`lets ${name} call ${who}`]
+    const opens = part === 'components' && key === 'openTo' ? forSecurity(line) : undefined
+    return opens ? [opens] : []
+  })
+}
+
+/** A file that can't be read counts as empty, so everything after it is new. */
+export const readFile = (text: string | undefined): any => { try { return text ? parse(text) ?? undefined : undefined } catch { return undefined } }
+
 export type AppChange = { security: string[], rest: boolean, lost: string[], forGood: string[] }
 
 export function appChange(before: string | undefined, after: string | undefined): AppChange {
-  const old = before ? parse(before) : undefined, now = after ? parse(after) : undefined
+  const old = readFile(before), now = readFile(after)
   const out: AppChange = { security: [], rest: false, lost: [], forGood: [] }
   for (const line of difference(old, now)) {
     const [part, name] = line.fact.split(' '), gone = part === 'resources' && !now?.resources?.[name!]

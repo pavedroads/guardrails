@@ -1,6 +1,6 @@
 // Who still has to say yes, and why. This part only thinks: in go the change, the people and the yeses, out comes the answer.
 import { type Company, type Team, known, personOf, realCompany, same, shortName, speaksFor } from './company.ts'
-import { type Change, GUARDED, TABLE, checkOf } from './table.ts'
+import { type Change, GUARDED, TABLE, checkOf, saidTwice } from './table.ts'
 import { full, list, team as teamName } from './words.ts'
 
 export type Yes = { account: string, standIn: boolean }
@@ -135,7 +135,7 @@ export function isRehearsal(change: Change, c: Company): boolean {
 }
 
 export function judge(change: Change, company: Company, facts: Facts): Verdict {
-  const problems = change.problems ?? [], rehearsal = isRehearsal(change, company)
+  const problems = [...change.problems ?? [], ...saidTwice(change)], rehearsal = isRehearsal(change, company)
   const c = rehearsal ? company : realCompany(company, facts.real)
   let needs = [...needsOf(change, c, facts), ...(change.leavesOneAlone ? [{ id: 'fewer', count: 2, from: facts.real, not: [], can: 'have to say yes both, because afterwards one of them is alone', did: 'said yes both', word: 'and' as const }] : [])], note: Verdict['note'] = change.practice ? 'practice' : needs.length && rehearsal ? 'rehearsal' : undefined
   if (facts.touches === 2 && needs.length) needs.push(...change.writers.map(w => ({ id: `writer ${w}`, count: 1, from: [w], not: [], can: 'wrote it, and has to touch their key too', did: 'touched their key', word: 'and' as const })))
@@ -144,6 +144,8 @@ export function judge(change: Change, company: Company, facts: Facts): Verdict {
     needs = [{ id: 'alone', count: 1, from: facts.real.length ? facts.real : company.owners, not: [], can: 'can say yes', did: 'said yes', word: 'or' }]
     note = 'no second person'
   }
+  // Whoever asked for it is not the one who agrees. As long as nobody knows who that was, nobody can.
+  if (change.unasked && needs.some(n => !['live', 'alone'].includes(n.id))) problems.push('Pave has not told us yet who asked for it')
   const yeses = rehearsal ? facts.yeses : facts.yeses.filter(y => !y.standIn)
   const seen = needs.map(need => ({ ...need, by: answeredBy(need, c, yeses) })), open = seen.filter(n => n.by.length < n.count)
   const state = open.length || problems.length ? 'waits' : 'passes'
@@ -178,7 +180,7 @@ function title(change: Change, c: Company, needs: Verdict['needs'], problems: st
     parts.push(free.length ? `${n.why ? `${n.why}. ` : ''}${n.count - n.by.length > 1 && n.word === 'or' ? `${n.count - n.by.length} of ${list(short(free), 'and')}` : list(short(free), n.word)} ${n.can}` : n.id === 'live' ? `Nobody is there who can put it live, in either team` : 'Nobody is there who can say yes')
   }
   if (change.robot && !open.length) parts.push('Only version lines')
-  if (!needs.length) parts.push(change.practice ? 'This is a practice app' : change.goesBack ? `Back to ${change.goesBack}, which ran healthy here. No yes is needed` : 'No yes is needed')
+  if (!needs.length) parts.push(change.practice ? 'This is a practice app' : `${change.goesBack ? `Back to ${change.goesBack}, which ran healthy here. ` : change.pause === 'stops' ? 'It only stops. ' : change.pause === 'starts' ? 'It only starts again. ' : change.ends ? 'Its end was agreed to already. ' : ''}No yes is needed`)
   if (note === 'no second person') parts.push('No second person')
   return `${begin}${[...problems, ...parts].join('. ')}.`.replace(/\.\.+/g, '.')
 }

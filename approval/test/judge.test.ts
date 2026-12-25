@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { readCompany } from '../company.ts'
-import { type Facts, type Yes, judge, mayNot } from '../judge.ts'
+import { type Facts, type Yes, approvers, judge, mayNot } from '../judge.ts'
 import { type Change, forPackage } from '../table.ts'
-import { atWork, code, company, everybody, files, teamText } from './people.ts'
+import { REPOSITORIES, atWork, code, company, everybody, files, teamText } from './people.ts'
 
 const yes = (...names: string[]): Yes[] => names.map(account => ({ account, standIn: false }))
 const played = (...names: string[]): Yes[] => names.map(account => ({ account, standIn: true }))
@@ -249,6 +249,33 @@ describe('These pass without a yes from anybody, and nothing else does', () => {
     ['dependabot.yml beside a workflow', code({ byPave: true, copied: true, files: [{ path: '.github/dependabot.yml' }, { path: '.github/workflows/ci.yml' }] })], ['a changed copy of dependabot.yml', code({ byPave: true, files: [{ path: '.github/dependabot.yml' }] })],
   ]
   for (const [what, change] of WAIT) test(`waits: ${what}`, () => assert.equal(judge(change, c, work()).state, 'waits'))
+})
+
+describe('A name is the same name in capital letters', () => {
+  const before = teamText('checkout', m => m, false), team = (after: string, writer: string, more = {}) => judge({ repository: 'org', writers: [writer], files: [{ path: 'teams/checkout.yaml', before, after }], ...more }, atWork(), work())
+  const right = team(before.replace('owen-price: engineer', 'owen-price: approver'), 'owen-price')
+  test('a new approver written with capital letters needs what any new approver needs', () => {
+    const capital = team(before.replace('owen-price: engineer', 'Owen-Price: approver'), 'owen-price')
+    assert.deepEqual([capital.state, capital.needs.map(n => n.id)], ['waits', right.needs.map(n => n.id)])
+    assert.ok(right.needs.some(n => n.from.some(who => ['amara-mensah', 'daniel-cho'].includes(who))), 'and Security is one of them')
+  })
+  for (const byPave of [false, true]) test(`two lines for one person wait${byPave ? ', also from Pave' : ''}`, () => {
+    const after = `${before}  Owen-Price: approver\n`, verdict = team(after, 'owen-price', { byPave })
+    assert.equal(verdict.state, 'waits')
+    assert.match(verdict.title, /teams\/checkout\.yaml names owen-price twice/)
+    assert.equal(approvers(atWork({ 'teams/checkout.yaml': after }), 'checkout').includes('owen-price'), false)
+  })
+  test('two lines for one repository wait, and neither gives it to another team', () => {
+    const after = `${REPOSITORIES}Refunds: settlement\n`, verdict = judge({ repository: 'org', writers: ['ravi-shah'], byPave: true, files: [{ path: 'repositories.yaml', before: REPOSITORIES, after }] }, atWork(), work())
+    assert.equal(verdict.state, 'waits')
+    assert.match(verdict.title, /repositories\.yaml names refunds twice/)
+    assert.notEqual(atWork({ 'repositories.yaml': after }).repositories.get('refunds'), 'settlement')
+  })
+  test('a repository that changes hands in capital letters is no new one', () => {
+    const moves = (line: string) => { const v = judge({ repository: 'org', writers: ['ben-whitfield'], byPave: true, files: [{ path: 'repositories.yaml', before: REPOSITORIES, after: REPOSITORIES.replace('refunds: checkout', line) }] }, atWork(), work()); return [v.state, v.title] }
+    assert.deepEqual(moves('Refunds: settlement'), moves('refunds: settlement'))
+    assert.match(moves('Refunds: Settlement')[1]!, /Sofia.*Marta/, 'an approver of each team')
+  })
 })
 
 test('a team file that can\'t be read gives nobody a right', () => {

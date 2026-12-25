@@ -1,7 +1,8 @@
 // One pull request, read by ourselves from GitHub. What it says about itself is a quotation; what counts is what GitHub knows about it.
 import { createHash } from 'node:crypto'
 import { parse } from 'yaml'
-import { appChange } from './app-file.ts'
+import { appChange, toOutside } from './app-file.ts'
+import { appThatEnds, pauseIn } from './cell-file.ts'
 import type { Company } from './company.ts'
 import type { GitHub } from './github.ts'
 import { ownerOf, wrote } from './judge.ts'
@@ -12,13 +13,13 @@ import type { Ask } from './asks.ts'
 export const PAVE = 'pavedroads-pave[bot]'
 export type Lists = { versions: Record<string, string[]>, blocked: string[], people: number, touches: number }
 export type Pull = { number: number, title: string, body: string | null, html_url: string, draft: boolean, user: { login: string, type: string }, labels: { name: string }[], head: { ref: string, sha: string, repo: { full_name: string } | null }, base: { ref: string }, merged_at?: string | null }
-export type Cell = { app: string, environment: string, path: string, version: string, image: string, record: string, before?: any }
+export type Cell = { app: string, environment: string, path: string, version: string, image: string, record: string, before?: any, now: any }
 export type Request = {
   id: string, repository: string, number: number, head: string, start: string, url: string, opener: string
   theirs: { title: string, text: string }
   change: Change, cell?: Cell, record?: string, ask?: Ask, afterwards?: true, sheet: Sheet
 }
-type Around = { github: GitHub, organisation: string, company: Company, lists: Lists, asker?: (record: string) => string | undefined, try?: true }
+type Around = { github: GitHub, organisation: string, company: Company, lists: Lists, asker?: (record: string) => string | undefined, ended?: (record: string) => string | undefined, back?: (cell: Cell) => Promise<string | undefined>, try?: true }
 
 // The files whose text decides who is asked, or that a person wants to see value by value.
 const READ: [RegExp, RegExp][] = [
@@ -43,7 +44,8 @@ export async function readRequest(around: Around, repository: string, pull: Pull
         if (before !== now) problems.push(`${plain(path)} changed on main meanwhile. Take main into this branch first`)
         if (before !== undefined) file.before = before
         if (after !== undefined) file.after = after
-        for (const text of [before, after]) try { if (text !== undefined) parse(text) } catch { problems.push(`${plain(path)} can't be read`) }
+        // One that can't be read on main may be mended here, so only the new text has to be right.
+        try { if (after !== undefined) parse(after) } catch { problems.push(`${plain(path)} can't be read`) }
       }
       files.push(file)
     }
@@ -51,20 +53,30 @@ export async function readRequest(around: Around, repository: string, pull: Pull
   const sent = await senders(github, organisation, repository, pull)
   const byPave = pull.user.login === PAVE && pull.user.type === 'Bot' && sent.every(s => s === PAVE) && sent.length > 0
   const robot = sent.length > 0 && sent.every(s => s === 'dependabot[bot]') && listed.every(onlyVersions) ? 'Dependabot' : undefined
-  const record = byPave ? /^Run record: (R-\d+)$/m.exec(pull.body ?? '')?.[1] : undefined
-  const asked = byPave ? (record && around.asker?.(record)) || /^Asked by: ([a-z0-9-]+)$/m.exec(pull.body ?? '')?.[1] : undefined
+  // Pave writes the last line. What stands above it may hold somebody's own words.
+  const record = byPave ? /(?:^|\n)Run record: ((?:R|P|E)-\d+)\s*$/.exec(pull.body ?? '')?.[1] : undefined
+  const asked = byPave ? ((record && around.asker?.(record)) || /^Asked by: ([a-z0-9-]+)$/m.exec(pull.body ?? '')?.[1])?.toLowerCase() : undefined
   const people = sent.filter(s => company.accounts.has(s.toLowerCase())).map(s => s.toLowerCase())
   const change: Change = {
     repository, files, problems, byPave,
     writers: byPave ? (asked ? [asked] : []) : robot ? [] : people,
-    ...(robot ? { robot } : {}),
+    ...(robot ? { robot } : {}), ...(byPave && !asked ? { unasked: true } : {}),
     ...(!byPave && !robot && (people.length < sent.length || !sent.length) ? { strangers: true } : {}),
   }
   if (!around.try) problems.push(...await ownCheck(around, repository, pull, listed.some(f => f.filename === CI || f.previous_filename === CI)))
   const cell = byPave && repository === 'deployments' ? cellOf(change) : undefined
-  if (cell) problems.push(...looksRight(cell, change, company, around.lists))
-  // A practice app needs nobody, but it opens no door to outsiders and calls no real partner without Security. Its production is looked at elsewhere.
-  if (isPractice(change, cell) && !change.strangers && cell?.environment !== 'production' && files.every(f => f.path !== 'app.yaml' || (!appChange(f.before, f.after).security.length && !/\bpartner\//.test(f.after ?? '')))) change.practice = true
+  if (cell) {
+    const pause = pauseIn(cell.before, cell.now), back = pause || cell.environment !== 'production' ? undefined : await around.back?.(cell)
+    if (pause) change.pause = pause
+    if (back) change.goesBack = back
+    problems.push(...looksRight(cell, change, company, around.lists))
+  }
+  // An app for practice needs nobody, but it opens no door to outsiders and calls no real partner without Security. The desk looks at its production.
+  if (isPractice(change, cell) && !change.strangers && cell?.environment !== 'production' && files.every(f => f.path !== 'app.yaml' || (!appChange(f.before, f.after).security.length && !toOutside(f.before, f.after).length))) change.practice = true
+  const ends = byPave ? appThatEnds(change) : undefined, left = ends && repository === 'deployments' ? (await github.get(repository, `git/trees/${head}?recursive=1`)).json.tree.some((t: any) => t.type === 'blob' && String(t.path).startsWith(`apps/${ends}/`)) : false
+  if (ends && !left && ends.startsWith('practice-')) change.practice = true
+  else if (ends && !left && record && around.ended?.(record) === ends) change.ends = true
+  if (byPave && repository === 'deployments' && files.length > 1 && !ends) problems.push(`It changes ${files.length} files at once. Pave has to bring one file at a time`)
   if (byPave && files.length === 1 && files[0]!.path === '.github/dependabot.yml') change.copied = isCopy(await github.file('org', 'settings/dependabot.yml', 'main'), await github.file(repository, '.github/dependabot.yml', head))
   const request = { id: `${repository}/${pull.number}`, repository, number: pull.number, head, start, url: pull.html_url, opener: pull.user.login, theirs: { title: plain(pull.title, 200), text: plain(pull.body ?? '', 600) }, change, ...(cell ? { cell } : {}), ...(record ? { record } : {}) }
   return { ...request, sheet: describe(request, pull, listed, company) }
@@ -160,16 +172,16 @@ function cellOf(change: Change): Cell | undefined {
   if (change.files.length !== 1 || !app || !environment || !file!.after) return undefined
   try {
     const now = parse(file!.after), before = file!.before ? parse(file!.before) : undefined
-    return { app, environment, path: file!.path, version: String(now.version), image: String(now.image), record: String(now.record), ...(before ? { before } : {}) }
+    return { app, environment, path: file!.path, version: String(now.version), image: String(now.image), record: String(now.record), now, ...(before ? { before } : {}) }
   } catch { return undefined }
 }
 
 /** Is it what it says it is? Its place, its app, its image. */
 function looksRight(cell: Cell, change: Change, company: Company, lists: Lists): string[] {
-  const now = parse(change.files[0]!.after!), out: string[] = []
+  const { now } = cell, out: string[] = []
   if (now.kind !== 'Cell' || now.app !== cell.app || now.environment !== cell.environment) out.push(`The file says ${plain(now.app, 60)} in ${plain(now.environment, 30)}, and it lies under ${cell.path}`)
   if (!/^sha256:[0-9a-f]{64}$/.test(cell.image)) out.push('It names no image by its digest')
-  if (lists.blocked.includes(cell.image)) out.push('Security has blocked this image')
+  if (lists.blocked.includes(cell.image) && change.pause !== 'stops') out.push('Security has blocked this image')
   const team = company.repositories.get(cell.app)
   if (!team) out.push(`${cell.app} does not stand in the list of repositories`)
   else if (now.owner !== team) out.push(`The file says that ${plain(now.owner, 60)} answers for it, and org says ${team}`)
@@ -192,9 +204,9 @@ function describe(request: Omit<Request, 'sheet'>, pull: Pull | undefined, liste
   let heading = `Read a change in ${repository}`, changes: string[] = []
   if (cell) {
     const first = !cell.before, where = cell.environment === 'production' ? 'live' : `into ${cell.environment}`
-    heading = change.goesBack ? `Take ${cell.app} back to ${cell.version}` : first ? `Put ${cell.app} ${where} for the first time` : `Put ${cell.app} ${cell.version} ${where}`
+    heading = change.goesBack ? `Take ${cell.app} back to ${cell.version}` : change.pause ? `${change.pause === 'stops' ? 'Stop' : 'Start'} ${cell.app} in ${cell.environment}${change.pause === 'stops' ? '' : ' again'}` : first ? `Put ${cell.app} ${where} for the first time` : `Put ${cell.app} ${cell.version} ${where}`
     facts.push({ label: 'App', value: `${cell.app}, team ${team || 'nobody'}` }, { label: 'Version', value: first ? cell.version : `${plain(cell.before.version, 40)} → ${cell.version}` }, { label: 'Image', value: cell.image }, { label: 'Run record', value: cell.record })
-    changes = valuesOf(change.files[0]!).filter(line => !/^(version|image|record): /.test(line))
+    changes = valuesOf(change.files[0]!, ['version', 'image', 'record'])
   } else {
     const seen = change.files.filter(f => f.before !== undefined || f.after !== undefined)
     changes = seen.flatMap(f => valuesOf(f).map(line => seen.length > 1 || f.path !== 'app.yaml' ? `${f.path}: ${line}` : line))

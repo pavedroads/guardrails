@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { mock, test } from 'node:test'
+import { after, test } from 'node:test'
 import { Passkeys, Refused } from '../passkeys.ts'
 import { StandInKey } from '../stand-in-key.ts'
 
 const address = 'http://approve.pavedroads.localhost:7080'
-const fresh = () => new Passkeys(join(mkdtempSync(join(tmpdir(), 'approval-')), 'keys.db'), address)
+const folder = mkdtempSync(join(tmpdir(), 'approval-'))
+let made = 0
+after(() => rmSync(folder, { recursive: true }))
+const fresh = () => new Passkeys(join(folder, `keys-${++made}.db`), address)
 const what = 'payouts 42 at 0a1b2c to production, ordinary size'
 
 async function ready() {
@@ -37,6 +40,14 @@ test('one yes, for one request, once', async () => {
   const asked = JSON.parse(Buffer.from(yes.proof.clientDataJSON, 'base64url').toString()).challenge
   assert.equal(asked, createHash('sha256').update(Buffer.from(yes.proof.nonce, 'base64url')).update(what).digest('base64url'), 'the record proves what was agreed')
   await assert.rejects(passkeys.yes('sofia-marques', sofia.answer(options)), /answered already/)
+})
+
+test('a yes needs a finger, a face or a PIN: a key that somebody only touched is refused', async () => {
+  const { passkeys, sofia, id } = await ready()
+  passkeys.confirm(id, { account: 'amara-mensah', what: passkeys.confirmText(id) })
+  const checked = 0b100, answer: any = sofia.answer(await passkeys.askYes('sofia-marques', what)), said = Buffer.from(answer.response.authenticatorData, 'base64url')
+  assert.equal(said[32]! & checked, checked, 'the key says that it looked who is there')
+  await assert.rejects(passkeys.yes('sofia-marques', sofia.answer(await passkeys.askYes('sofia-marques', what), { checked: false })), Refused)
 })
 
 test('somebody else, another address or two minutes later: no', async t => {

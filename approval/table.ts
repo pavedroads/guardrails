@@ -1,8 +1,7 @@
 // Who agrees to what, as data. The first row that fits a file counts for it. Each row has a test.
 // The words under `who` are explained in judge.ts. `reader` is the usual rule: somebody else reads the last version.
-import { parse } from 'yaml'
-import { appChange } from './app-file.ts'
-import { type Company, readTeam } from './company.ts'
+import { appChange, readFile, toOutside } from './app-file.ts'
+import { type Company, readTeam, twiceIn } from './company.ts'
 
 /** A file in a change. The text is there for the files that a row reads: lists, cards, app.yaml. */
 export type File = { path: string, before?: string, after?: string }
@@ -19,6 +18,9 @@ export type Change = {
   goesBack?: string            // production: the older healthy version that this brings back
   asks?: string[]              // an ask that is no pull request: who has to agree, in the words of judge.ts
   practice?: boolean           // a name with practice-, and nothing in it that such a name may not do
+  pause?: 'stops' | 'starts'   // one cell file, and nothing in it changes but the lines `paused`
+  ends?: boolean               // the end of an app that two people have agreed to already
+  unasked?: boolean            // Pave opened it, and has not told us yet who asked for it
   leavesOneAlone?: boolean     // after it only one real person would count, or fewer, where two do now
   copied?: boolean             // the one file is the copy of dependabot.yml that org has for this repository
 }
@@ -33,8 +35,8 @@ export const GUARDED = ['org', 'workflows', 'guardrails', 'clusters', 'agents']
 
 export const TABLE: Row[] = [
   { what: 'the copy of dependabot.yml', repository: /./, path: /^\.github\/dependabot\.yml$/, who: (_, c) => c.byPave && c.copied && c.files.length === 1 ? ['nobody'] : c.repository === 'org' ? ['security'] : ['reader'] },
-  { what: 'development and staging', repository: /^deployments$/, path: /^apps\/[a-z0-9-]+\/(development|staging)\.yaml$/, who: (_, c) => !c.byPave ? ['owners'] : c.files.length === 1 ? ['nobody'] : ['live'] },
-  { what: 'production', repository: /^deployments$/, path: /^apps\/[a-z0-9-]+\/production\.yaml$/, who: (_, c) => !c.byPave ? ['owners'] : c.files.length === 1 && (c.goesBack || c.practice) ? ['nobody'] : ['live'] },
+  { what: 'development and staging', repository: /^deployments$/, path: /^apps\/[a-z0-9-]+\/(development|staging)\.yaml$/, who: (_, c) => !c.byPave ? ['owners'] : c.ends || c.files.length === 1 ? ['nobody'] : ['live'] },
+  { what: 'production', repository: /^deployments$/, path: /^apps\/[a-z0-9-]+\/production\.yaml$/, who: (f, c) => !c.byPave ? ['owners'] : c.ends || (c.files.length === 1 && (c.goesBack || c.pause || c.practice)) ? ['nobody'] : ['live', ...practiceDoors(f)] },
   { what: 'an old folder under deployments', repository: /^deployments$/, path: /^apps\//, who: (_, c) => c.byPave ? ['live'] : ['owners'] },
   { what: 'the list of repositories', repository: /^org$/, path: /^repositories\.yaml$/, who: repositories },
   { what: 'a team file', repository: /^org$/, path: /^teams\/[a-z0-9-]+\.yaml$/, who: teamFile },
@@ -59,7 +61,12 @@ export const TABLE: Row[] = [
 export const forPackage = ({ record, only }: { record: string | null, only?: 'stops' | 'opens a partner' }): string[] =>
   only === 'stops' ? ['block'] : record === null ? ['two'] : only === 'opens a partner' ? ['nobody'] : ['package']
 
-const read = (text: string | undefined): any => text ? parse(text) ?? {} : {}
+const read = (text: string | undefined): any => readFile(text) ?? {}
+/** A list with its names in small letters, because GitHub takes `Refunds` and `refunds` for the same. */
+const named = (text: string | undefined): Record<string, any> => Object.fromEntries(Object.entries<any>(read(text)).map(([name, line]) => [name.toLowerCase(), line]))
+const teamIn = (text: string | undefined): ReturnType<typeof readTeam> => { try { return readTeam(text) } catch { return undefined } }
+/** Security has read the doors of any other app in its app.yaml. An app for practice changes that file alone. */
+const practiceDoors = (f: File): string[] => /^apps\/practice-/.test(f.path) ? toOutside(f.before, f.after).map(line => `line:${line}`) : []
 const changed = (before: any, after: any): string[] => [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter(k => JSON.stringify(before?.[k]) !== JSON.stringify(after?.[k]))
 const onlyNewLines = (f: File): boolean => { const now = (f.after ?? '').split('\n'); return (f.before ?? '').split('\n').every(line => now.includes(line)) }
 
@@ -69,21 +76,23 @@ function appFile(file: File): string[] {
 }
 
 function repositories(file: File, change: Change, company: Company): string[] {
-  const before = read(file.before), after = read(file.after), lines = changed(before, after)
-  const team = (line: any): string => String(line?.team ?? line)
+  if (change.ends) return ['nobody']
+  const before = named(file.before), after = named(file.after), lines = changed(before, after)
+  const team = (line: any): string => String(line?.team ?? line).toLowerCase()
   const [name] = lines
   if (change.byPave && change.files.length === 1 && lines.length === 1 && !(name! in before) && company.teams.has(team(after[name!])) && checkOf(name!) === 'app') return ['nobody']
   return lines.flatMap(n => n in before && n in after && team(before[n]) !== team(after[n]) ? [`each:${team(before[n])},${team(after[n])}`] : ['security'])
 }
 
 function accounts(file: File, change: Change): string[] {
-  const before = read(file.before), after = read(file.after)
+  const before = named(file.before), after = named(file.after)
   // Whoever leaves for good loses line and number with one request: the yes to the line is enough for both.
-  return changed(before, after).some(n => n in after || !change.files.some(f => f.path.startsWith('teams/') && f.before?.includes(n))) ? ['security'] : []
+  return changed(before, after).some(n => n in after || !change.files.some(f => f.path.startsWith('teams/') && f.before?.toLowerCase().includes(n))) ? ['security'] : []
 }
 
 function rota(file: File, change: Change): string[] {
-  const places = (text?: string): Record<string, string> => Object.fromEntries(Object.entries<any>(read(text)).flatMap(([week, line]) => typeof line === 'object' && line ? [[`${week} first`, String(line.first)], [`${week} second`, String(line.second)]] : [[`${week} first`, String(line)]]))
+  const name = (given: unknown): string => String(given).toLowerCase()
+  const places = (text?: string): Record<string, string> => Object.fromEntries(Object.entries<any>(read(text)).flatMap(([week, line]) => typeof line === 'object' && line ? [[`${week} first`, name(line.first)], [`${week} second`, name(line.second)]] : [[`${week} first`, name(line)]]))
   const before = places(file.before), after = places(file.after), moved = changed(before, after)
   const was = moved.map(p => before[p]).sort(), is = moved.map(p => after[p]).sort(), who = [...new Set(is)], [asker] = change.writers
   // Two people swap: the same two names, in each other's places, and one of them asks.
@@ -92,7 +101,7 @@ function rota(file: File, change: Change): string[] {
 }
 
 function teamFile(file: File, change: Change): string[] {
-  const before = readTeam(file.before), after = readTeam(file.after)
+  const before = teamIn(file.before), after = teamIn(file.after)
   const name = /teams\/([a-z0-9-]+)\.yaml/.exec(file.path)![1]!
   if (!before) return ['security']                                       // a new team
   if (!after) return [`buddy:${name}`]                                   // the end of a team
@@ -100,9 +109,9 @@ function teamFile(file: File, change: Change): string[] {
   const line = (team: typeof before, person: string) => team.members.find(m => m.name === person)
   for (const person of changed(old.members, now.members).map(p => p.toLowerCase())) {
     const was = line(before, person), is = line(after, person)
-    const from = is && !was && change.files.find(f => f.path !== file.path && readTeam(f.before)?.members.some(m => m.name === person) && !readTeam(f.after)?.members.some(m => m.name === person))
-    const to = was && !is && change.files.some(f => f.path !== file.path && readTeam(f.after)?.members.some(m => m.name === person) && !readTeam(f.before)?.members.some(m => m.name === person))
-    if (from) who.push(`each:${readTeam(from.before)!.name},${name}`)    // somebody changes team
+    const from = is && !was && change.files.find(f => f.path !== file.path && teamIn(f.before)?.members.some(m => m.name === person) && !teamIn(f.after)?.members.some(m => m.name === person))
+    const to = was && !is && change.files.some(f => f.path !== file.path && teamIn(f.after)?.members.some(m => m.name === person) && !teamIn(f.before)?.members.some(m => m.name === person))
+    if (from) who.push(`each:${teamIn(from.before)!.name},${name}`)    // somebody changes team
     else if (to) continue                                                // the other file says who agrees
     else if (!was || !is) who.push(was ? `team:${name}` : 'security')    // somebody goes, or a new account
     else if (was.role !== is.role || was.playedBy !== is.playedBy) who.push('security')
@@ -127,3 +136,6 @@ function agent(file: File): string[] {
   if (!file.before || !file.after || !onlyLevels || up) return ['security']
   return [`uses:${[...old].filter(([k, level]) => (now.get(k) ?? 0) < level).map(([k]) => k.split(' ')[1]).join(',')}`]
 }
+
+/** Two lines for one name: programs would read one of them, and people the other. Nothing like that goes in. */
+export const saidTwice = (change: Change): string[] => change.repository !== 'org' ? [] : change.files.flatMap(f => twiceIn(f.path, f.after).map(name => `${f.path} names ${name} twice`))

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { Visit } from '../rehearse.ts'
+import { cameThrough } from '../world.ts'
 import { ADDRESS, IMAGE, PAVE, begin, cell, played } from './begin.ts'
 import { ci, type FakeGitHub } from './fake-github.ts'
 import { files, teamText } from './people.ts'
@@ -171,6 +172,44 @@ describe('These pass without a yes from anybody', () => {
   })
 })
 
+describe('What was let in stays let in', () => {
+  const letIn = async (t: any) => {
+    const s = await begin(t, played()), { number, head } = s.change('an-owner')
+    await s.approval.round()
+    await (await s.visitor('sofia-marques')).yes(`refunds/${number}`, s.key('sofia-marques'))
+    return { ...s, number, head, listed: structuredClone(s.github.repos.get('refunds')!.pulls[number - 1]), through: (commit: string) => cameThrough(s.approval.github, s.approval.keep, 6385411, 'refunds', commit) }
+  }
+  test('a round that had listed it before the merge does not take the yes back', async t => {
+    const s = await letIn(t), commit = s.github.merge('refunds', s.number)
+    s.github.drop('refunds', 'a-branch', PAVE)
+    await s.approval.desk.settle(await s.approval.desk.see('refunds', s.listed))
+    assert.deepEqual([s.github.check('refunds', s.head).conclusion, await s.through(commit)], ['neutral', 'Rehearsal: Leila wrote it, Sofia read it.'])
+  })
+  test('while it is open, a no takes the yes back', async t => {
+    const s = await letIn(t)
+    await (await s.visitor('yuki-tanaka')).no(`refunds/${s.number}`, 'Not this week')
+    assert.equal(s.github.check('refunds', s.head).conclusion, 'failure')
+    assert.equal(await s.through(s.github.merge('refunds', s.number)), undefined, 'and then nothing says that it came through here')
+  })
+  test('we remember it, also when GitHub shows another check', async t => {
+    const s = await letIn(t), commit = s.github.merge('refunds', s.number)
+    s.github.check('refunds', s.head).conclusion = 'failure'
+    assert.equal(await s.through(commit), 'Rehearsal: Leila wrote it, Sofia read it.')
+  })
+})
+
+describe('A file that changed on main meanwhile', () => {
+  test('waits, because nobody has seen what would come out', async t => {
+    const s = await begin(t, played()), line = 'sofia-marques: 12\n'
+    const { number, head } = s.change('an-owner', 'a-line', { 'accounts.yaml': `${files().get('accounts.yaml') ?? ''}${line}` }, 'org')
+    s.github.push('org', 'main', PAVE, { 'accounts.yaml': `${files().get('accounts.yaml') ?? ''}yuki-tanaka: 13\n` })
+    const seen = await s.approval.desk.one('org', number)
+    assert.equal(seen!.state, 'waits')
+    assert.match(seen!.title, /^accounts\.yaml changed on main meanwhile\. Take main into this branch first/)
+    assert.equal(seen!.request.head, head)
+  })
+})
+
 describe('Only what came through here counts', () => {
   test('An owner for three minutes', async t => {
     const s = await begin(t, { ...played(), 'accounts.yaml': 'an-owner: 11\nevil: 66\n' }), { number } = s.change('an-owner')
@@ -194,6 +233,14 @@ describe('Only what came through here counts', () => {
     await assert.rejects((await s.visitor('an-owner')).yes(`org/${past}`, s.key('an-owner')), /No\. You wrote it/)
     await (await s.visitor('another-owner')).yes(`org/${past}`, s.key('another-owner'))
     assert.equal((await s.approval.around.now()).company.repositories.get('fees'), 'settlement')
+  })
+  test('from the first real passkey on, each change of org and guardrails gets its check, whoever opened it', async t => {
+    const s = await begin(t, played()), one = s.change('an-owner', 'one', { 'README.md': 'two\n' }, 'org')
+    await s.approval.round()
+    assert.equal(s.github.check('org', one.head), undefined)
+    s.approval.keep.setFact('first key', 'today')
+    await s.approval.round()
+    assert.equal(s.github.check('org', one.head).status, 'in_progress')
   })
   test('a commit that was let in here moves it on', async t => {
     const s = await begin(t, played())

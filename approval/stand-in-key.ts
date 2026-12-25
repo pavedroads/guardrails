@@ -44,8 +44,9 @@ export class StandInKey {
     }
   }
 
-  answer(options: { challenge: string, rpId?: string }): any {
-    const id = this.#made('passkey number'), head = this.#head(options.rpId!, 1 | 4), client = this.#clientData('webauthn.get', options.challenge)
+  /** `checked: false`: somebody touched the key, and it did not look who. No yes comes from that. */
+  answer(options: { challenge: string, rpId?: string }, { checked = true } = {}): any {
+    const id = this.#made('passkey number'), head = this.#head(options.rpId!, checked ? 1 | 4 : 1), client = this.#clientData('webauthn.get', options.challenge)
     return {
       id: text(id), rawId: text(id), type: 'public-key', clientExtensionResults: {},
       response: { clientDataJSON: text(client), authenticatorData: text(head), signature: text(sign('sha256', Buffer.concat([head, sha(client)]), this.#key().own)) },

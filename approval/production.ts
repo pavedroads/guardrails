@@ -1,6 +1,7 @@
 // What we look at ourselves before a yes to production counts, never at what Pave says about it. Then the permit.
 import { createHash, verify } from 'node:crypto'
 import { parse } from 'yaml'
+import { isBack } from './cell-file.ts'
 import type { Production, Proof, Seen } from './desk.ts'
 import { type GitHub, Said } from './github.ts'
 import type { Keep } from './keep.ts'
@@ -8,13 +9,15 @@ import { clock } from './page.ts'
 import { type Key, permitImage, permitLook, permitSecret } from './permit.ts'
 import { BUILD_RECORD, CannotLook, type Checker, NoProof, PARTS_LIST, READY, type Statement, besideImage, workflow } from './proofs.ts'
 import { type Registry, isDigest } from './registry.ts'
-import type { Request } from './requests.ts'
+import { PAVE, type Request } from './requests.ts'
 import { plain } from './sheet.ts'
 import { PERMIT, pae } from './statement.ts'
 import { cameThrough, type World } from './world.ts'
 
-export const MINUTES = 30, PORTHOS = 'pavedroads-porthos[bot]', RESULTS = 'porthos-results'
-type Options = { github: GitHub, keep: Pick<Keep, 'fact'>, address: string, store: Registry, key: Key, check: Checker, organisation: string, app: number, lookTool?: string, now?: () => Date }
+export const MINUTES = 30, PORTHOS = 'pavedroads-porthos[bot]', RESULTS = 'porthos-results', ORG_ADMIN = 'pavedroads-org-admin[bot]'
+/** Did one of our Apps make this commit on GitHub, signed by GitHub? A name inside a commit alone says nothing: anybody can write any name there. */
+const made = (c: any, parents: number, ...apps: string[]): boolean => c?.commit?.verification?.verified === true && c.committer?.login === 'web-flow' && apps.includes(c.author?.login) && c.parents?.length === parents
+type Options = { github: GitHub, keep: Pick<Keep, 'fact' | 'wasLetIn'>, address: string, store: Registry, key: Key, check: Checker, organisation: string, app: number, lookTool?: string, now?: () => Date }
 
 export function production({ github, keep, address, store, key, check, organisation, app, lookTool, now = () => new Date() }: Options): Production {
   const repo = (name: string): string => `${organisation}/${name}`
@@ -66,16 +69,13 @@ export function production({ github, keep, address, store, key, check, organisat
       all = json.commits
     } else {
       all = await github.all(name, `commits?sha=${commit}`, { most: 300 })
-      // Pave put the first files there: GitHub's own first commit, and the one with the starter code. Everything after them needs its yes.
-      const first = all.at(-1), second = all.at(-2)
-      const byPave = (c: any): boolean => /^pavedroads-pave\[bot\]$/.test(c?.author?.login ?? c?.committer?.login ?? '') && c.commit?.verification?.verified === true
-      if (first && byPave(first)) all.pop()
-      if (second && byPave(second)) all.pop()
+      // GitHub's own first commit, when `people.yml` in org makes the repository, and after it one of Pave with the starter code. Everything later needs its yes.
+      if (made(all.at(-1), 0, ORG_ADMIN, PAVE)) { all.pop(); if (made(all.at(-1), 1, PAVE)) all.pop() }
     }
     const open: string[] = []
     for (const c of all) if (!await cameThrough(github, keep, app, name, c.sha)) open.push(String(c.sha))
     if (open.length) return holds(what, `Nobody else has read ${open.length === 1 ? 'the change' : `${open.length} changes, the first one is`} ${open[0]!.slice(0, 7)}. It can still be read at ${address}/requests/${name}/${open[0]}`)
-    return fine(what, all.length ? `${all.length === 1 ? 'one change' : `${all.length} changes`}, each let in here` : 'only the first files, which Pave made')
+    return fine(what, all.length ? `${all.length === 1 ? 'one change' : `${all.length} changes`}, each let in here` : 'only the first files, which Pave put there')
   }
 
   async function porthos(image: string): Promise<{ until: string, looked: string, exceptions: string[] } | undefined> {
@@ -96,7 +96,6 @@ export function production({ github, keep, address, store, key, check, organisat
     const cell = request.cell!, out: Proof[] = []
     if (!isDigest(cell.image)) return out
     try { images.clear(); images.set(cell.image, (await besideImage(store, repo(cell.app), cell.image)).image) } catch { return [holds('Image', 'This image is not in our store yet')] }
-    if (request.change.goesBack) return [fine('Going back', `${cell.version} ran healthy here before`)]
     let built: Statement | undefined
     try {
       built = await record(cell.app, cell.image, world, BUILD_RECORD)
@@ -151,12 +150,10 @@ export function production({ github, keep, address, store, key, check, organisat
 
   return {
     look,
-    async back(request) {
-      const cell = request.cell!, was = (await healthy(cell.path)).find(h => h.image === cell.image)
-      if (!was) return undefined
-      // Only the version goes back. A line that is new with it needs its yes like any other release.
-      const bare = (text: string): string => JSON.stringify(Object.entries(parse(text)).filter(([k]) => k !== 'record').sort(([a], [b]) => a < b ? -1 : 1))
-      return bare(was.text) === bare(request.change.files[0]!.after!) ? was.version : undefined
+    // Only the version goes back. A door or any other line that is new with it needs its yes like any other release.
+    async back(cell) {
+      const was = cell.before && (await healthy(cell.path)).find(h => h.image === cell.image)
+      return was && isBack(cell.before, parse(was.text), cell.now) ? was.version : undefined
     },
     async permit(seen: Seen) {
       const { request, verdict } = seen, cell = request.cell!, live = verdict.needs.find(n => n.id === 'live' || n.id === 'alone')

@@ -27,7 +27,7 @@ function* teams(name: string, sizes: number[]): Generator<Member[]> {
   }
 }
 const company = (own: Member[], buddy: Member[], guards: string[] = []): Company => ({
-  accounts: new Map(), owners: [], rota: new Map(), repositories: new Map([['refunds', 'own'], ['guardrails', 'security']]), apps: new Map([['refunds', { app: 'refunds', repository: 'refunds', team: 'own' }]]),
+  accounts: new Map(), owners: [], rota: new Map(), repositories: new Map([['refunds', 'own'], ['security-guardrails', 'security']]), apps: new Map([['refunds', { app: 'refunds', repository: 'refunds', team: 'own' }]]),
   teams: new Map([
     ['own', { name: 'own', buddy: 'buddy', invented: false, members: own }], ['buddy', { name: 'buddy', invented: false, members: buddy }],
     ['security', { name: 'security', buddy: 'platform', invented: false, members: ['s1', 's2'].map(name => ({ name, role: 'security', away: !guards.includes(name) })) }],
@@ -46,7 +46,7 @@ function fewest(writers: string[], needs: Need[]): number {
   known.set(key, best)
   return best
 }
-const live = (c: Company) => needsOf({ repository: 'deployments', byPave: true, writers: ['somebody'], files: [{ path: 'apps/refunds/production.yaml' }] }, c)
+const live = (c: Company) => needsOf({ repository: 'platform-deployments', byPave: true, writers: ['somebody'], files: [{ path: 'apps/refunds/production.yaml' }] }, c)
 const door = { path: 'app.yaml', before: 'components: {api: {type: api}}', after: 'components: {api: {type: api, openTo: {public: [pay]}}}' }
 
 test('the judge agrees with all 96,200 situations of the trial program', () => {

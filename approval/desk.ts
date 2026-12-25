@@ -1,4 +1,5 @@
 // The desk: it looks at the open pull requests, asks the judge, and sets the check `approval`. After a yes come the permit, the check and the letter to Pave, in this order.
+import { namesOf } from '@pavedroads/specs/words'
 import type { Around, World } from './world.ts'
 import type { GitHub, Rights } from './github.ts'
 import { type Verdict, isRehearsal, judge, mayNot } from './judge.ts'
@@ -8,7 +9,7 @@ import { type Cell, type Request, type Pull, digestsOf, isPractice, readCommit, 
 import { toOutside } from './app-file.ts'
 import { newSince, plain } from './sheet.ts'
 import { checkOf } from './table.ts'
-import { type App, appNamed, asWeCallThem, namesOf, shortName, speaksFor } from './company.ts'
+import { type App, appNamed, asWeCallThem, shortName, speaksFor } from './company.ts'
 import { list } from './words.ts'
 
 /** `again`: whose yes was for something else, so they are asked again. */
@@ -50,7 +51,7 @@ export class Desk {
     const { log = console.log } = this.#o, all: { repository: string, pull: Pull }[] = [], repositories = await this.repositories(quick), here = new Set(repositories.map(kept))
     // A repository that was deleted or archived takes its requests along. Nobody lists them any more, so nothing else would end them here.
     for (const [id, { request }] of this.open) if (!request.ask && !here.has(kept(request.repository))) this.open.delete(id)
-    const waits = new Set(['deployments', 'org', ...[...this.open.values()].filter(s => s.request.change.byPave || s.state === 'passes').map(s => kept(s.request.repository))])
+    const waits = new Set(['platform-deployments', 'org', ...[...this.open.values()].filter(s => s.request.change.byPave || s.state === 'passes').map(s => kept(s.request.repository))])
     await each(quick ? repositories.filter(r => waits.has(kept(r))) : repositories, async repository => {
       try { all.push(...(await this.#list(repository)).map(pull => ({ repository, pull }))) } catch (error) { log(`${repository}: ${(error as Error).message}`) }
     })
@@ -64,7 +65,7 @@ export class Desk {
   /** Our repositories, by the names in our own list. GitHub is asked once a minute. `had`: what it said last is new enough. */
   async repositories(had = false): Promise<string[]> {
     if (!this.#there.length || (!had && Date.now() - this.#listed >= 60_000)) {
-      const all = await this.#o.github.everyRepository(), there = all.filter(r => !r.archived && !r.disabled && r.default_branch === 'main' && !['porthos-results'].includes(r.name)).map(({ name, id }) => ({ name, id }))
+      const all = await this.#o.github.everyRepository(), there = all.filter(r => !r.archived && !r.disabled && r.default_branch === 'main' && !['security-porthos-results'].includes(r.name)).map(({ name, id }) => ({ name, id }))
       // A name that we have not seen: its line came into org just before it, and we may have read org before that.
       if (there.some(({ name }) => !this.#there.some(had => had.name === name))) this.#o.around.again()
       this.#there = there
@@ -72,8 +73,8 @@ export class Desk {
     }
     return asWeCallThem((await this.#o.around.now()).company, this.#there.map(r => r.name))
   }
-  /** GitHub's numbers of the repositories that have a name of this app, the one of today or the one before. One number is as it should be. A name can be given away, a number never. */
-  async numbers(app: App): Promise<string[]> { await this.repositories(); return this.#there.filter(r => namesOf(app).includes(r.name)).map(r => String(r.id)) }
+  /** The repositories that GitHub has under a name of this app, the newest name first. One is as it should be. A name can be given away, a number never. */
+  async numbers(app: App): Promise<{ name: string, number: string }[]> { await this.repositories(); return namesOf(app.repository).flatMap(name => this.#there.filter(r => r.name === name).map(r => ({ name, number: String(r.id) }))) }
   /** The repository that somebody means, also by its old name or by the name of its app. Undefined: we have none like that. */
   async #where(name: string): Promise<string | undefined> {
     const all = await this.repositories(), repository = appNamed((await this.#o.around.now()).company, name)?.repository ?? name
@@ -91,7 +92,7 @@ export class Desk {
     return ours.filter((p, i) => ours.findIndex(o => o.head.sha === p.head.sha) === i)
   }
   // From the first real passkey on, only what came through here counts in these two. So each change there gets its check, whoever opened it.
-  #ours = (repository: string, pull: Pull): boolean => this.#o.everywhere === true || repository === 'deployments' || checkOf(repository) === 'app' || pull.user.login === PAVE || (['org', 'guardrails'].includes(repository) && this.#o.keep.fact('first key') !== undefined)
+  #ours = (repository: string, pull: Pull): boolean => this.#o.everywhere === true || repository === 'platform-deployments' || checkOf(repository) === 'app' || pull.user.login === PAVE || (['org', 'security-guardrails'].includes(repository) && this.#o.keep.fact('first key') !== undefined)
 
   /** The asks of Pave that are no pull request. One that Pave no longer lists is over. */
   async asks(all: unknown[]): Promise<void> {
@@ -174,7 +175,7 @@ export class Desk {
   async byRecord(record: string, app?: string): Promise<Seen | Gone | undefined> {
     const { github, organisation } = this.#o
     let over: Gone | undefined
-    for (const name of new Set(['deployments', 'org', 'guardrails', app ?? ''])) {
+    for (const name of new Set(['platform-deployments', 'org', 'security-guardrails', app ?? ''])) {
       const repository = await this.#where(name)
       if (!repository) continue
       for (const pull of (await github.get(repository, `pulls?state=all&base=main&head=${organisation}:pave/${record}&per_page=5`)).json) {
@@ -197,7 +198,7 @@ export class Desk {
   /** May this person say yes here? Undefined: yes, they may. */
   mayNot(seen: Seen, account: string, standIn: boolean): string | undefined {
     if (seen.state === 'no' && !seen.answers.some(a => a.account === account && a.answer === 'no')) return `${seen.title}. A new commit asks everybody again.`
-    if (seen.request.repository === 'deployments' && seen.verdict.problems.length) return `No. ${seen.verdict.problems.join('. ')}.`
+    if (seen.request.repository === 'platform-deployments' && seen.verdict.problems.length) return `No. ${seen.verdict.problems.join('. ')}.`
     return mayNot(seen.request.change, seen.world.company, this.facts(seen.world, seen.answers), { account, standIn })
   }
   /** Whoever could give a yes can also say no, and so can everybody of the team that is asked. */

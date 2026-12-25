@@ -39,7 +39,7 @@ export function approvers(c: Company, team: string, except: string[] = []): stri
 }
 
 export function ownerOf(change: Change, c: Company): string {
-  const app = change.repository === 'deployments' ? /^apps\/([a-z0-9-]+)\//.exec(change.files[0]?.path ?? '')?.[1] : undefined
+  const app = change.repository === 'platform-deployments' ? /^apps\/([a-z0-9-]+)\//.exec(change.files[0]?.path ?? '')?.[1] : undefined
   return (app === undefined ? c.repositories.get(change.repository) : c.apps.get(app)?.team) ?? (/^team-(.+)$/.exec(change.repository)?.[1] ?? '')
 }
 
@@ -47,7 +47,7 @@ export function ownerOf(change: Change, c: Company): string {
 export function needsOf(change: Change, c: Company, facts: Pick<Facts, 'people' | 'read'> = {}): Need[] {
   const team = ownerOf(change, c), { writers } = change
   if (change.practice) return []
-  if (change.robot && !GUARDED.includes(change.repository) && change.repository !== 'deployments')
+  if (change.robot && !GUARDED.includes(change.repository) && change.repository !== 'platform-deployments')
     return change.level3 ? [] : [agree('robot', approvers(c, team, writers), writers)]
   const words = change.asks ? [...change.asks] : change.files.flatMap(file => {
     const row = TABLE.find(r => r.repository.test(change.repository) && r.path.test(file.path))!
@@ -134,8 +134,8 @@ const answeredBy = (need: Need, c: Company, yeses: Yes[]): string[] =>
 
 /** Apps and wikis of invented teams, and what runs of them. Only there a played yes counts, and only for what one of us wrote. */
 export function isRehearsal(change: Change, c: Company): boolean {
-  const app = change.repository === 'deployments' ? 'app' : checkOf(change.repository)
-  return c.teams.get(ownerOf(change, c))?.invented === true && (app === 'app' || change.repository.startsWith('team-')) && !change.strangers && change.writers.every(w => known(c, w)) && (change.repository !== 'deployments' || change.byPave === true)
+  const app = change.repository === 'platform-deployments' ? 'app' : checkOf(change.repository)
+  return c.teams.get(ownerOf(change, c))?.invented === true && (app === 'app' || change.repository.startsWith('team-')) && !change.strangers && change.writers.every(w => known(c, w)) && (change.repository !== 'platform-deployments' || change.byPave === true)
 }
 
 export function judge(change: Change, company: Company, facts: Facts): Verdict {
@@ -212,7 +212,7 @@ export function mayNot(change: Change, company: Company, facts: Facts, me: Yes):
   const line = c.teams.get(team)?.members.find(m => speaksFor(c, me.account, me.standIn, m.name))
   if (open.some(n => n.id === 'live')) {
     if (line) return `No. You are ${line.role === 'engineer' ? 'an engineer' : line.away ? 'away' : `there as ${line.role}`}. ${others}`
-    const app = change.repository === 'deployments' ? /^apps\/([^/]+)/.exec(change.files[0]?.path ?? '')?.[1] ?? change.repository : change.repository
+    const app = change.repository === 'platform-deployments' ? /^apps\/([^/]+)/.exec(change.files[0]?.path ?? '')?.[1] ?? change.repository : change.repository
     return `No. ${app} belongs to ${teamName(team || 'nobody')}. ${short(free, 'and')} ${free.length > 1 ? 'are' : 'is'} there.`
   }
   return `No. ${line?.role === 'product' ? 'A product manager reads no code' : line?.away ? 'You are away' : 'You are not one of those we ask'}. ${others}`

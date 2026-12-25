@@ -1,9 +1,10 @@
 // One pull request, read by ourselves from GitHub. What it says about itself is a quotation; what counts is what GitHub knows about it.
 import { createHash } from 'node:crypto'
+import { buildHome, namesOf } from '@pavedroads/specs/words'
 import { parse } from 'yaml'
 import { appChange, toOutside } from './app-file.ts'
 import { appThatEnds, pauseIn } from './cell-file.ts'
-import { appNamed, type Company } from './company.ts'
+import type { Company } from './company.ts'
 import type { GitHub } from './github.ts'
 import { ownerOf, wrote } from './judge.ts'
 import { partnerFile } from './partner-file.ts'
@@ -19,22 +20,20 @@ export type Request = {
   id: string, repository: string, number: number, head: string, start: string, url: string, opener: string
   theirs: { title: string, text: string }
   change: Change, cell?: Cell, record?: string, ask?: Ask, afterwards?: true, sheet: Sheet
-  former?: Sheet                       // the same text with the name that the repository had before. Somebody may have signed that one
+  former?: Sheet[]                     // the same text with each older name of the repository. Somebody may have signed one of those
   price?: string                       // what Pave says about the money, for the page only. Nobody signs it
 }
 /** The texts that count for this request, whichever of them somebody has signed. The first one is what the page shows. */
-export const sheetsOf = ({ sheet, former }: Pick<Request, 'sheet' | 'former'>): Sheet[] => former ? [sheet, former] : [sheet]
+export const sheetsOf = ({ sheet, former = [] }: Pick<Request, 'sheet' | 'former'>): Sheet[] => [sheet, ...former]
 export const digestsOf = (request: Pick<Request, 'sheet' | 'former'>): string[] => sheetsOf(request).map(s => s.digest)
-/** What the repository of an app was called before. */
-const before = (company: Company, repository: string): string | undefined => appNamed(company, repository)?.was
 /** Does this branch lie in our own repository, and not in a copy outside? GitHub's number for a repository says so. A name would not: it changes, and then everybody of ours would be a stranger for a minute. */
 const own = ({ head, base }: Pick<Pull, 'head' | 'base'>): boolean => typeof head.repo?.id === 'number' && head.repo.id === base.repo.id
 type Around = { github: GitHub, organisation: string, company: Company, lists: Lists, asker?: (record: string) => string | undefined, ended?: (record: string) => string | undefined, back?: (cell: Cell) => Promise<string | undefined> }
 
 // The files whose text decides who is asked, or that a person wants to see value by value.
 const READ: [RegExp, RegExp][] = [
-  [/./, /^app\.yaml$/], [/^deployments$/, /^apps\/.+\.yaml$/], [/^org$/, /^([a-z-]+|teams\/[a-z0-9-]+|settings\/[a-z0-9/-]+)\.yaml$/], [/^guardrails$/, /^(blocked|build-versions|(partners|exceptions|rules)\/[a-z0-9-]+)\.yaml$/],
-  [/^images$/, /^[a-z0-9-]+\.yaml$/], [/^agents$/, /^[a-z0-9-]+\/agent\.yaml$/],
+  [/./, /^app\.yaml$/], [/^platform-deployments$/, /^apps\/.+\.yaml$/], [/^org$/, /^([a-z-]+|teams\/[a-z0-9-]+|settings\/[a-z0-9/-]+)\.yaml$/], [/^security-guardrails$/, /^(blocked|build-versions|(partners|exceptions|rules)\/[a-z0-9-]+)\.yaml$/],
+  [/^platform-images$/, /^[a-z0-9-]+\.yaml$/], [/^platform-agents$/, /^[a-z0-9-]+\/agent\.yaml$/],
 ]
 const wanted = (repository: string, path: string): boolean => READ.some(([r, p]) => r.test(repository) && p.test(path))
 
@@ -77,7 +76,7 @@ export async function readRequest(around: Around, repository: string, pull: Pull
     ...(!sent.length && own(pull) && Date.now() - Date.parse(pull.updated_at ?? '') < 120_000 ? { unknown: true } : {}),
   }
   problems.push(...await ownCheck(around, repository, pull, listed.some(f => f.filename === CI || f.previous_filename === CI)))
-  const cell = byPave && repository === 'deployments' ? cellOf(change) : undefined
+  const cell = byPave && repository === 'platform-deployments' ? cellOf(change) : undefined
   if (cell) {
     const pause = pauseIn(cell.before, cell.now), back = pause || cell.environment !== 'production' ? undefined : await around.back?.(cell)
     if (pause) change.pause = pause
@@ -87,14 +86,15 @@ export async function readRequest(around: Around, repository: string, pull: Pull
   // An app for practice needs nobody, but it opens no door to outsiders and calls no real partner without Security. The desk looks at its production.
   // Practice is what one of us does there. What an agent wrote unasked has two readers in every app, or nobody would see whether it does its work well.
   if (isPractice(change, company, cell) && !change.strangers && (cell || !change.unasked) && cell?.environment !== 'production' && files.every(f => f.path !== 'app.yaml' || (!appChange(f.before, f.after).security.length && !toOutside(f.before, f.after).length))) change.practice = true
-  const ends = byPave ? appThatEnds(change) : undefined, left = ends && repository === 'deployments' ? (await github.get(repository, `git/trees/${head}?recursive=1`)).json.tree.some((t: any) => t.type === 'blob' && String(t.path).startsWith(`apps/${ends}/`)) : false
+  const ends = byPave ? appThatEnds(change) : undefined, left = ends && repository === 'platform-deployments' ? (await github.get(repository, `git/trees/${head}?recursive=1`)).json.tree.some((t: any) => t.type === 'blob' && String(t.path).startsWith(`apps/${ends}/`)) : false
   if (ends && !left && ends.startsWith('practice-')) change.practice = true
   else if (ends && !left && record && around.ended?.(record) === ends) change.ends = true
-  if (byPave && repository === 'deployments' && files.length > 1 && !ends) problems.push(`It changes ${files.length} files at once. Pave has to bring one file at a time`)
+  if (byPave && repository === 'platform-deployments' && files.length > 1 && !ends) problems.push(`It changes ${files.length} files at once. Pave has to bring one file at a time`)
   if (byPave && files.length === 1 && files[0]!.path === '.github/dependabot.yml') change.copied = isCopy(await github.file('org', 'settings/dependabot.yml', 'main'), await github.file(repository, '.github/dependabot.yml', head))
   const request = { id: `${repository}/${pull.number}`, repository, number: pull.number, head, start, url: pull.html_url, opener: pull.user.login, theirs: { title: plain(pull.title, 200), text: plain(pull.body ?? '', 600, true) }, change, ...(cell ? { cell } : {}), ...(record ? { record } : {}) }
-  const was = before(company, repository), price = cell?.environment === 'production' ? priceIn(pull.body) : undefined
-  return { ...request, sheet: describe(request, pull, listed, company), ...(was ? { former: describe(request, pull, listed, company, was) } : {}), ...(price ? { price } : {}) }
+  const price = cell?.environment === 'production' ? priceIn(pull.body) : undefined
+  const [sheet, ...former] = namesOf(repository).map(called => describe(request, pull, listed, company, called)) as [Sheet, ...Sheet[]]
+  return { ...request, sheet, former, ...(price ? { price } : {}) }
 }
 
 /** Pave writes the last line of its pull requests. What stands above it may hold somebody's own words. */
@@ -124,8 +124,8 @@ export async function readCommit(around: Around, repository: string, commit: str
   const people = sent.filter(s => company.accounts.has(s.toLowerCase())).map(s => s.toLowerCase())
   const change: Change = { repository, files, problems, writers: people, ...(people.length < sent.length || !sent.length ? { strangers: true } : {}) }
   const request = { id: `${repository}/${commit}`, repository, number: 0, head: commit, start: parent ?? '', url: String(json.html_url), opener: '', theirs: { title: plain(String(json.commit?.message ?? '').split('\n')[0], 200), text: '' }, change, afterwards: true as const }
-  const was = before(company, repository), afterwards = (called: string): Sheet => { const { facts, changes } = describe(request, undefined, listed, company, called); return makeSheet(`Read a change that is already in ${called}`, facts, changes) }
-  return { ...request, sheet: afterwards(repository), ...(was ? { former: afterwards(was) } : {}) }
+  const [sheet, ...former] = namesOf(repository).map(called => { const { facts, changes } = describe(request, undefined, listed, company, called); return makeSheet(`Read a change that is already in ${called}`, facts, changes) }) as [Sheet, ...Sheet[]]
+  return { ...request, sheet, former }
 }
 
 /** Who sent this commit straight to main? The first push that brought it. */
@@ -172,7 +172,7 @@ export async function ownCheck(around: Pick<Around, 'github' | 'organisation' | 
   if (red) return [`Our own check is red: ${red.conclusion === 'failure' ? 'it failed' : plain(red.conclusion, 30)}`]
   if (!counts.length) return []
   // GitHub says which files a run names, also when the job that calls them was skipped. So the call itself may have nothing beside it that skips it.
-  const calls = counts.map(v => `${organisation}/workflows/.github/workflows/${kind}.yml@${v}`), called = runs.every(r => (r.referenced_workflows ?? []).some((w: any) => calls.includes(w.path) && counts.some(v => w.ref === `refs/tags/${v}`)))
+  const calls = counts.map(v => `${organisation}/${buildHome(v)}/.github/workflows/${kind}.yml@${v}`), called = runs.every(r => (r.referenced_workflows ?? []).some((w: any) => calls.includes(w.path) && counts.some(v => w.ref === `refs/tags/${v}`)))
   if (!called) return [`Our own check does not call ${kind}.yml in a version that counts: ${counts.join(', ')}`]
   if (!surely(await github.file(repository, CI, touched ? sha : 'main'), calls)) return [`Something can skip our own check. In ${CI}, the job that calls ${kind}.yml may hold only "uses", "permissions" and "name"`]
   // The same commit may have run for another target, with another file. Such a run says nothing about main.
@@ -232,7 +232,7 @@ function describe(request: Omit<Request, 'sheet'>, pull: Pull | undefined, liste
     changes = valuesOf(change.files[0]!, ['version', 'image', 'record'])
   } else {
     const seen = change.files.filter(f => f.before !== undefined || f.after !== undefined).map(f => ({ path: f.path, lines: valuesOf(f) }))
-    const partners = request.repository === 'guardrails' ? change.files.map(partnerFile).filter(p => p !== undefined) : []
+    const partners = request.repository === 'security-guardrails' ? change.files.map(partnerFile).filter(p => p !== undefined) : []
     changes = [...partners.flatMap(p => p.says), ...seen.flatMap(f => f.lines.map(line => seen.length > 1 || f.path !== 'app.yaml' ? `${f.path}: ${line}` : line))]
     // Where only a comment is another one, no value changes. The file is named all the same.
     const others = listed.filter(f => !seen.some(s => s.path === f.filename && s.lines.length)), shown = others.slice(0, 30)

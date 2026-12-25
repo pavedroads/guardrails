@@ -17,11 +17,11 @@ async function begin(t: any, org: Record<string, string> = {}) {
   const github = await new FakeGitHub().start(t), said: string[] = [], down = new Set<string>()
   let now = new Date('2026-12-28T10:00:00Z')                                              // a Monday, with Yuki on call
   const it = { alerts: [...arrive] as any[], late: '', never: false, past: [] as { repository: string, commit: string }[], looks: [] as OpenLook[], broken: false, why: '' }
-  for (const name of ['clusters', 'guardrails', 'refunds', 'org', 'porthos']) github.repo(name)
+  for (const name of ['platform-clusters', 'security-guardrails', 'refunds', 'org', 'security-porthos']) github.repo(name)
   github.push('org', 'main', 'x', Object.fromEntries(files(org)))
-  github.repo('deployments', { 'apps/refunds/production.yaml': cell('production', { components: '{api: {type: api 3.1.0, openTo: {public: [read]}}}' }), 'apps/payouts/production.yaml': cell('production', { app: 'payouts' }) })
+  github.repo('platform-deployments', { 'apps/refunds/production.yaml': cell('production', { components: '{api: {type: api 3.1.0, openTo: {public: [read]}}}' }), 'apps/payouts/production.yaml': cell('production', { app: 'payouts' }) })
   const run = (repository: string, file: string, more = {}) => github.repos.get(repository)!.runs.unshift({ path: `.github/workflows/${file}`, event: 'repository_dispatch', status: 'completed', conclusion: 'success', updated_at: now.toISOString(), ...more })
-  run('org', 'people.yml'); run('org', 'settings.yml'); run('porthos', 'look.yml')
+  run('org', 'people.yml'); run('org', 'settings.yml'); run('security-porthos', 'look.yml')
   const server = createServer((q, a) => {
     const [, name = '', rest = ''] = /^\/([^/]+)(.*)$/.exec(q.url!) ?? []
     if (down.has(name)) return a.writeHead(502).end()
@@ -34,7 +34,7 @@ async function begin(t: any, org: Record<string, string> = {}) {
   const at = (name: string): string => `http://127.0.0.1:${(server.address() as any).port}/${name}`
   const make = () => new Outside(':memory:', {
     github: new GitHub({ address: github.address, organisation: 'pavedroads', jwt: async () => 'test' }), now: () => now, past: async () => { if (it.broken) throw new Error('the counter does not answer'); return it.past }, looks: async () => it.looks.filter(l => Date.parse(l.until) > now.getTime()), log: line => said.push(line),
-    look: { site: 'https://pavedroads.dev', approve: 'http://approve', mine: at('mine'), store: at('store'), clusters: ['platform', 'nonprod', 'production'], at, timed: [{ repository: 'org', file: 'people.yml', hours: 1 }, { repository: 'org', file: 'settings.yml', hours: 1 }, { repository: 'porthos', file: 'look.yml', hours: 24 }] },
+    look: { site: 'https://pavedroads.dev', approve: 'http://approve', mine: at('mine'), store: at('store'), clusters: ['platform', 'nonprod', 'production'], at, timed: [{ repository: 'org', file: 'people.yml', hours: 1 }, { repository: 'org', file: 'settings.yml', hours: 1 }, { repository: 'security-porthos', file: 'look.yml', hours: 24 }] },
   })
   let outside = make()
   const minutes = async (n: number): Promise<string[]> => { let keys: string[] = []; for (let i = 0; i < n; i++) { now = new Date(now.getTime() + 60_000); keys = (await outside.run()).map(x => x.key) } return keys }
@@ -92,7 +92,7 @@ describe('The check from outside', () => {
     assert.deepEqual(s.issues('refunds')[0].assignees, ['an-owner'])
   })
   test('the issue says since when, and what went out last. A pause is no release', async t => {
-    const change = (s: Awaited<ReturnType<typeof begin>>, title: string, time: string) => s.github.push('deployments', 'main', 'pave', { 'apps/refunds/production.yaml': `${cell('production', { app: 'refunds' })}# ${title}\n` }, new Date(`2026-12-28T${time}:00Z`), `${title} (#98)\n\nRun record: R-1200`)
+    const change = (s: Awaited<ReturnType<typeof begin>>, title: string, time: string) => s.github.push('platform-deployments', 'main', 'pave', { 'apps/refunds/production.yaml': `${cell('production', { app: 'refunds' })}# ${title}\n` }, new Date(`2026-12-28T${time}:00Z`), `${title} (#98)\n\nRun record: R-1200`)
     const lines = async (...changes: [string, string][]): Promise<string> => {
       const s = await begin(t)
       for (const [title, time] of changes) change(s, title, time)
@@ -164,7 +164,7 @@ describe('The check from outside', () => {
     assert.equal(s.issues('refunds')[0].state, 'closed')
   })
   test('the repository of the app gets another name while an alarm rings: it is the same alarm, and it closes there', async t => {
-    const s = await begin(t), NEW = 'app-api-refunds', lines = (line: string): void => { s.github.push('org', 'main', 'x', { 'repositories.yaml': files().get('repositories.yaml')!.replace('refunds: checkout', line) }) }
+    const s = await begin(t), NEW = 'product-api-refunds', lines = (line: string): void => { s.github.push('org', 'main', 'x', { 'repositories.yaml': files().get('repositories.yaml')!.replace('refunds: checkout', line) }) }
     s.it.alerts.push(FAIL); await s.minutes(2)
     lines(`${NEW}: {team: checkout, was: refunds}`); await s.minutes(2)
     assert.deepEqual([s.issues('refunds').length, s.said.some(x => /422|404/.test(x))], [1, false], 'org says it, and GitHub does not have it yet')
@@ -176,12 +176,12 @@ describe('The check from outside', () => {
     assert.deepEqual([s.issues(NEW).length, s.issues(NEW)[0].state], [1, 'open'], 'when it comes back it is the same issue')
   })
   test('an alarm in the minute between the line in org and the new name on GitHub opens where the app lives', async t => {
-    const s = await begin(t, { 'repositories.yaml': files().get('repositories.yaml')!.replace('refunds: checkout', 'app-api-refunds: {team: checkout, was: refunds}') })
+    const s = await begin(t, { 'repositories.yaml': files().get('repositories.yaml')!.replace('refunds: checkout', 'product-api-refunds: {team: checkout, was: refunds}') })
     s.it.alerts.push(FAIL); s.it.looks = [{ record: 'R-1094', app: 'refunds', since: '2026-12-28T10:00:00Z', until: '2026-12-28T11:00:00Z' }]; s.down.add('refunds.production')
     await s.minutes(3)
     assert.deepEqual(s.issues('refunds').map((i: any) => i.title).sort(), ['Alarm: refunds-api: calls fail 20 times faster than its goal allows', 'Somebody may look into refunds in production until 11:00 UTC on 28 December'])
-    s.github.rename('refunds', 'app-api-refunds'); s.forget(); await s.minutes(2)
-    assert.equal(s.issues('app-api-refunds').length, 2, 'a machine that has forgotten them finds them under the new name')
+    s.github.rename('refunds', 'product-api-refunds'); s.forget(); await s.minutes(2)
+    assert.equal(s.issues('product-api-refunds').length, 2, 'a machine that has forgotten them finds them under the new name')
   })
   test('a cluster without figures ends no alarm, and a part that can not look keeps only its own alarms', async t => {
     const s = await begin(t)
@@ -190,17 +190,17 @@ describe('The check from outside', () => {
     s.it.alerts = arrive.slice(0, 2)                       // production is silent, so nobody knows how refunds does
     await s.minutes(15)
     assert.equal(s.issues('refunds')[0].state, 'open')
-    assert.equal(s.issues('clusters').length, 1)
+    assert.equal(s.issues('platform-clusters').length, 1)
     s.down.add('metrics')
     await s.minutes(15)
     assert.equal(s.issues('refunds')[0].state, 'open')
     s.it.past = [{ repository: 'refunds', commit: 'a'.repeat(40) }]
     await s.minutes(2)
-    const past = s.issues('org').concat(s.issues('refunds'), s.issues('guardrails')).find((i: any) => i.title === 'Alarm: something for Security')
+    const past = s.issues('org').concat(s.issues('refunds'), s.issues('security-guardrails')).find((i: any) => i.title === 'Alarm: something for Security')
     s.down.clear(); s.it.alerts = [...arrive]
     s.it.broken = true
     await s.minutes(15)
-    assert.deepEqual([s.issues('refunds')[0].state, ...s.issues('clusters').map((i: any) => i.state)], ['closed', 'closed', 'closed'], 'the figures say that it is over')
+    assert.deepEqual([s.issues('refunds')[0].state, ...s.issues('platform-clusters').map((i: any) => i.state)], ['closed', 'closed', 'closed'], 'the figures say that it is over')
     assert.equal(past.state, 'open', 'nobody can see now what came past us, so nobody says that it is over')
     s.it.broken = false; s.it.past = []
     await s.minutes(6)
@@ -231,7 +231,7 @@ describe('The check from outside', () => {
     s.it.broken = true
     assert.deepEqual(await s.minutes(1), [])
     assert.deepEqual(await s.minutes(1), ['look at what came past us'])
-    const alarm = s.issues('guardrails').find(i => i.labels[0].name === 'alarm')
+    const alarm = s.issues('security-guardrails').find(i => i.labels[0].name === 'alarm')
     assert.equal(alarm.title, 'Alarm: Nobody can see what came past us from outside. The journal of pave-outside on the approval machine says why')
     s.it.broken = false
     await s.minutes(6)
@@ -241,7 +241,7 @@ describe('The check from outside', () => {
   test('one file that can\'t be read hides one app, and no other page', async t => {
     const s = await begin(t)
     await s.minutes(1)
-    s.github.push('deployments', 'main', 'x', BROKEN)
+    s.github.push('platform-deployments', 'main', 'x', BROKEN)
     for (const name of ['portal', 'login', 'mine', 'refunds.production']) s.down.add(name)
     assert.deepEqual((await s.minutes(2)).sort(), ['platform openriti-control-plane/backstage', 'platform sign-in/keycloak', 'production refunds-api', 'the file of payouts', 'the page for a yes'])
   })
@@ -250,7 +250,7 @@ describe('The check from outside', () => {
     s.down.add('files')
     assert.deepEqual(await s.minutes(1), [], 'one bad minute calls nobody')
     assert.deepEqual(await s.minutes(1), ['the store of files'])
-    const alarm = s.issues('clusters').find(i => i.labels[0].name === 'alarm')
+    const alarm = s.issues('platform-clusters').find(i => i.labels[0].name === 'alarm')
     assert.equal(alarm.title, 'Alarm: Seen from outside, the store of files does not open: it answers 502')
     assert.match(alarm.body, /https:\/\/pavedroads\.dev\/alarms\/page-does-not-open\//)
     s.down.clear()
@@ -259,7 +259,7 @@ describe('The check from outside', () => {
   })
   test('while GitHub does not name the apps, our own pages are looked at all the same', async t => {
     const s = await begin(t)
-    s.down.add('login'); s.github.repos.delete('deployments')
+    s.down.add('login'); s.github.repos.delete('platform-deployments')
     assert.deepEqual((await s.minutes(2)).sort(), ['look at the pages of the apps', 'platform sign-in/keycloak'])
   })
   test('the alarm of an app stays open while its file can\'t be read', async t => {
@@ -267,10 +267,10 @@ describe('The check from outside', () => {
     await s.minutes(1)
     s.down.add('refunds.production')
     await s.minutes(2)
-    s.down.clear(); s.github.push('deployments', 'main', 'x', { 'apps/refunds/production.yaml': 'a: 1\na: 2\n' })
+    s.down.clear(); s.github.push('platform-deployments', 'main', 'x', { 'apps/refunds/production.yaml': 'a: 1\na: 2\n' })
     await s.minutes(20)
     assert.equal(s.issues('refunds')[0].state, 'open')
-    s.github.push('deployments', 'main', 'x', { 'apps/refunds/production.yaml': whole })
+    s.github.push('platform-deployments', 'main', 'x', { 'apps/refunds/production.yaml': whole })
     await s.minutes(2)
     assert.equal(s.issues('refunds')[0].state, 'closed')
   })
@@ -291,32 +291,32 @@ describe('The check from outside', () => {
     s.it.alerts = arrive.slice(0, 2)
     s.it.late = '2026-12-28T09:50:00Z'
     assert.deepEqual(await s.minutes(2), ['no-figures production', 'platform pave/pave-api'])
-    assert.match(s.issues('clusters').find(i => /from production/.test(i.title)).body, /Since 09:56 UTC/, 'the sign went out at 10:01, five minutes after the last figure')
+    assert.match(s.issues('platform-clusters').find(i => /from production/.test(i.title)).body, /Since 09:56 UTC/, 'the sign went out at 10:01, five minutes after the last figure')
     s.down.add('metrics'); s.down.add('api')
     assert.deepEqual((await s.minutes(2)).sort(), ['no-figures the monitoring', 'platform pave/pave-api'])
-    assert.match(s.issues('clusters').find(i => /Pave/.test(i.title)).body, /alarms\/pave-is-silent/)
-    assert.equal(s.issues('clusters').length, 3)
+    assert.match(s.issues('platform-clusters').find(i => /Pave/.test(i.title)).body, /alarms\/pave-is-silent/)
+    assert.equal(s.issues('platform-clusters').length, 3)
     // Its program has no copy, and the page for the sign-in does not open: the first is the same trouble, the second is another one.
     s.down.delete('metrics'); s.down.add('login')
     s.it.alerts.push({ state: 'firing', activeAt: '', labels: { alertname: 'PartNotReady', alarm: 'no-copy-ready', cluster: 'platform', part: 'pave/pave-api', tier: 'standard' }, annotations: { says: 'pave/pave-api: no copy is ready.' } })
     await s.minutes(2)
-    assert.equal(s.issues('clusters').length, 4)
+    assert.equal(s.issues('platform-clusters').length, 4)
   })
   test('a part of Pave that never did its work since the start is silent too, after five minutes', async t => {
     const s = await begin(t)
     s.it.never = true
     assert.deepEqual(await s.minutes(5), [], 'Pave has only just started')
     assert.deepEqual(await s.minutes(4), ['platform pave/pave-api'])
-    assert.equal(s.issues('clusters')[0].title, 'Alarm: A part of Pave stands still: outside')
+    assert.equal(s.issues('platform-clusters')[0].title, 'Alarm: A part of Pave stands still: outside')
     s.it.never = false
     assert.deepEqual(await s.minutes(6), [])
-    assert.equal(s.issues('clusters')[0].state, 'closed')
+    assert.equal(s.issues('platform-clusters')[0].state, 'closed')
   })
   test('the page for a yes opens, and nothing goes on there: the alarm says what the page says about itself', async t => {
     const s = await begin(t)
     s.it.why = "our clock is 10 minutes behind GitHub's, so nothing is signed until somebody has set it"
     assert.deepEqual(await s.minutes(2), ['the page for a yes'], 'an app that says such a thing about itself is no trouble, as long as it answers')
-    assert.equal(s.issues('guardrails').find(i => i.labels[0].name === 'alarm').title, `Alarm: The page for a yes opens, and nothing goes on there: ${s.it.why}`)
+    assert.equal(s.issues('security-guardrails').find(i => i.labels[0].name === 'alarm').title, `Alarm: The page for a yes opens, and nothing goes on there: ${s.it.why}`)
   })
   test('the page of a new app is not there yet: ten minutes call nobody, half an hour does', async t => {
     const s = await begin(t)
@@ -338,9 +338,9 @@ describe('The check from outside', () => {
   test('a timed run that failed, one that never came, and one that is too old', async t => {
     const s = await begin(t)
     s.run('org', 'people.yml', { conclusion: 'failure' })
-    s.github.repos.get('porthos')!.runs.length = 0
+    s.github.repos.get('security-porthos')!.runs.length = 0
     s.run('org', 'settings.yml', { updated_at: '2026-12-28T06:00:00Z' }); s.github.repos.get('org')!.runs.splice(2)
-    assert.deepEqual(await s.minutes(1), ['timed-run-missing org people.yml', 'timed-run-missing org settings.yml', 'timed-run-missing porthos look.yml'])
+    assert.deepEqual(await s.minutes(1), ['timed-run-missing org people.yml', 'timed-run-missing org settings.yml', 'timed-run-missing security-porthos look.yml'])
   })
   test('a timed run that is new was not due yet. After three hours it is missing', async t => {
     const s = await begin(t), org = s.github.repos.get('org')!
@@ -354,15 +354,15 @@ describe('The check from outside', () => {
     s.at('2026-12-29T02:00:00Z')
     s.it.alerts.push(FAIL, { ...FAIL, labels: { ...FAIL.labels, app: undefined, component: undefined, part: 'pave/pave-api', alarm: 'no-copy-ready', tier: 'standard' } })
     await s.minutes(1)
-    assert.deepEqual([s.issues('refunds').length, s.issues('clusters').length], [1, 0])
+    assert.deepEqual([s.issues('refunds').length, s.issues('platform-clusters').length], [1, 0])
     s.at('2026-12-29T08:00:00Z')
     await s.minutes(1)
-    assert.equal(s.issues('clusters').length, 1)
+    assert.equal(s.issues('platform-clusters').length, 1)
     s.it.alerts.splice(3); await s.minutes(6)
     s.at('2026-12-30T02:00:00Z')
     s.it.alerts.push({ ...FAIL, labels: { ...FAIL.labels, app: undefined, component: undefined, part: 'pave/pave-api', alarm: 'no-copy-ready', tier: 'standard' } })
     await s.minutes(2)
-    assert.equal(s.issues('clusters')[0].state, 'closed', 'one that comes back waits for the morning too')
+    assert.equal(s.issues('platform-clusters')[0].state, 'closed', 'one that comes back waits for the morning too')
   })
   test('an alarm for Security says in public only where to look', async t => {
     const s = await begin(t)
@@ -374,7 +374,7 @@ describe('The check from outside', () => {
     assert.match(issue.body, /For Security: Amara Mensah or Daniel Cho \(both invented, the owner reads this\)\./)
   })
   test('it leaves a sign of life every ten minutes, always in the same closed issue', async t => {
-    const s = await begin(t), signs = () => s.issues('guardrails').map(i => [i.state, /<!-- looked (\S+) -->/.exec(i.body)?.[1]])
+    const s = await begin(t), signs = () => s.issues('security-guardrails').map(i => [i.state, /<!-- looked (\S+) -->/.exec(i.body)?.[1]])
     await s.minutes(1)
     assert.deepEqual(signs(), [['closed', '2026-12-28T10:01:00.000Z']])
     await s.minutes(9)
@@ -387,12 +387,12 @@ describe('The check from outside', () => {
   })
   test('nobody looks: GitHub opens one alarm after half an hour, and closes it when somebody looks again', async t => {
     const s = await begin(t), look = { site: 'https://pavedroads.dev', approve: '', mine: '', store: '', clusters: [], timed: [], at: () => '' }, github = new GitHub({ address: s.github.address, organisation: 'pavedroads', give: async () => ({ token: 'test', expires_at: '2099-01-01T00:00:00Z' }) })
-    const ask = async (time: string): Promise<string> => { const said: string[] = []; await nobodyLooks(github, look, () => new Date(time), line => said.push(line)); return said.join() }, alarms = () => s.issues('guardrails').filter(i => i.labels[0].name === 'alarm')
+    const ask = async (time: string): Promise<string> => { const said: string[] = []; await nobodyLooks(github, look, () => new Date(time), line => said.push(line)); return said.join() }, alarms = () => s.issues('security-guardrails').filter(i => i.labels[0].name === 'alarm')
     await s.minutes(1)                           // the last look, at 10:01
     assert.equal(await ask('2026-12-28T10:30:00Z'), 'the last look was at 10:01 UTC on 28 December')
     assert.deepEqual(alarms(), [])
-    assert.match(await ask('2026-12-28T10:32:00Z'), /^nobody has looked since 2026-12-28T10:01:00.000Z: guardrails\/2$/)
-    assert.match(await ask('2026-12-28T10:47:00Z'), /still nobody looks, guardrails\/2 is open/)
+    assert.match(await ask('2026-12-28T10:32:00Z'), /^nobody has looked since 2026-12-28T10:01:00.000Z: security-guardrails\/2$/)
+    assert.match(await ask('2026-12-28T10:47:00Z'), /still nobody looks, security-guardrails\/2 is open/)
     assert.equal(alarms().length, 1)
     assert.match(alarms()[0].body, /Since 10:01 UTC on 28 December\.\nWhat to do: https:\/\/pavedroads\.dev\/alarms\/nobody-looks\/\nOn call: Yuki Tanaka, then Mateo Ruiz \(both invented, the owner reads this\)\./)
     s.at('2026-12-28T10:59:00Z')
@@ -402,7 +402,7 @@ describe('The check from outside', () => {
   })
   test('a sign that a stranger wrote is none', async t => {
     const s = await begin(t), github = new GitHub({ address: s.github.address, organisation: 'pavedroads', give: async () => ({ token: 'test', expires_at: '2099-01-01T00:00:00Z' }) })
-    s.issues('guardrails').push({ number: 1, state: 'open', user: { login: 'a-stranger' }, labels: [{ name: 'sign-of-life' }], body: '<!-- looked 2026-12-28T10:29:00.000Z -->' })
+    s.issues('security-guardrails').push({ number: 1, state: 'open', user: { login: 'a-stranger' }, labels: [{ name: 'sign-of-life' }], body: '<!-- looked 2026-12-28T10:29:00.000Z -->' })
     assert.equal(await lastSign(github), undefined)
   })
 })

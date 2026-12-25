@@ -75,7 +75,7 @@ export class Hurry {
   /** Pave brings the change that somebody of Security has touched their key for already. Then nobody is asked a second time. It has to be the run record that Pave named for it, and do nothing else. */
   covers(request: Request): void {
     const { change, record } = request
-    if (!change.byPave || !record || !['org', 'guardrails'].includes(change.repository)) return
+    if (!change.byPave || !record || !['org', 'security-guardrails'].includes(change.repository)) return
     for (const e of this.all()) {
       const back = e.ended !== undefined && this.recordOf(e.n, 'pave again') === record
       if ((e.more.because && !back) || !(back || (!e.ended && e.record === record))) continue
@@ -104,9 +104,9 @@ export class Hurry {
 
   /** Each image that some place of ours names now. */
   async places(): Promise<Place[]> {
-    const { json } = await this.#o.github.get('deployments', 'git/trees/main?recursive=1', { missing: true }).catch(() => ({ json: undefined }))          // GitHub is silent: then somebody names the digest
+    const { json } = await this.#o.github.get('platform-deployments', 'git/trees/main?recursive=1', { missing: true }).catch(() => ({ json: undefined }))          // GitHub is silent: then somebody names the digest
     const paths = (json?.tree ?? []).map((f: any) => String(f.path)).filter((p: string) => /^apps\/[a-z0-9-]+\/[a-z]+\.yaml$/.test(p))
-    const cells = await Promise.all(paths.map(async (p: string) => { try { return parse(await this.#o.github.file('deployments', p, 'main') ?? '{}') } catch { return {} } }))
+    const cells = await Promise.all(paths.map(async (p: string) => { try { return parse(await this.#o.github.file('platform-deployments', p, 'main') ?? '{}') } catch { return {} } }))
     const order = ['production', 'staging', 'development']
     return cells.filter(c => DIGEST.test(String(c?.image)) && NAME.test(String(c.app))).map(c => ({ app: String(c.app), environment: plain(c.environment, 20), version: plain(c.version, 40), image: String(c.image) }))
       .sort((a, b) => a.app < b.app ? -1 : a.app > b.app ? 1 : order.indexOf(a.environment) - order.indexOf(b.environment))
@@ -114,7 +114,7 @@ export class Hurry {
   /** Undefined: GitHub is silent, and nobody can list them now. Pausing one by its name works all the same. */
   async agents(): Promise<string[] | undefined> {
     let json: any
-    try { ({ json } = await this.#o.github.get('agents', 'git/trees/main?recursive=1', { missing: true })) } catch { return undefined }
+    try { ({ json } = await this.#o.github.get('platform-agents', 'git/trees/main?recursive=1', { missing: true })) } catch { return undefined }
     return (json?.tree ?? []).map((f: any) => /^([a-z0-9-]+)\/agent\.yaml$/.exec(String(f.path))?.[1]).filter(Boolean)
   }
 
@@ -147,7 +147,7 @@ export class Hurry {
     if (what === 'agent') {
       const every = about === 'all', names = every ? await this.agents() : NAME.test(about) ? [about] : []
       // GitHub is silent: nobody can read the cards now, and stopping an agent can't wait for that.
-      const cards = names && await Promise.all(names.map(name => this.#o.github.file('agents', `${name}/agent.yaml`, 'main'))).then(all => all.filter(card => card !== undefined), () => undefined)
+      const cards = names && await Promise.all(names.map(name => this.#o.github.file('platform-agents', `${name}/agent.yaml`, 'main'))).then(all => all.filter(card => card !== undefined), () => undefined)
       if (cards && !cards.length) return undefined
       const read = (cards ?? []).map(card => { try { return parse(card) ?? {} } catch { return {} } }), each = (of: (card: any) => string[]): string[] => [...new Set(read.flatMap(card => { try { return of(card) } catch { return [] } }))]      // a card that can't be read stops nobody from stopping it
       const teams = each(card => Object.values<any>(card.levels ?? {}).flatMap(t => Object.keys(t ?? {}))).filter(t => company.teams.has(t)), leads = each(card => [String(card.lead)]).filter(name => known(company, name))
@@ -390,7 +390,7 @@ export class Hurry {
       'not-me': ['Alarm: something for Security', 'Somebody says that a yes with their name was not theirs. Please look at once.', 'Call them, by voice. Read what came in with that yes. When you know that it is them again, confirm a passkey of theirs. That ends this.', 'do/that-was-not-me'],
     } as const)[e.what]
     return {
-      repository: { out: 'org', block: blocked?.repository ?? 'guardrails', agent: 'agents', 'not-me': 'guardrails' }[e.what], title: `${title}${e.standIn ? ' (rehearsal)' : ''}`, assignees: real,
+      repository: { out: 'org', block: blocked?.repository ?? 'security-guardrails', agent: 'platform-agents', 'not-me': 'security-guardrails' }[e.what], title: `${title}${e.standIn ? ' (rehearsal)' : ''}`, assignees: real,
       body: `${says} Who and why is told behind our sign-in only: ${address}/hurry/${e.n}\n\n**What to do now:** ${now} More: ${site}/${page}/\n\nFor: ${inPublic([...named, ...real.map(a => `@${a}`)], tell.filter(p => isInvented(company, p)).map(full), n => list(n, 'and')) || 'Security'}. It closes by itself when it is over.\n\n<!-- in a hurry ${e.n} ${e.at} -->`,
     }
   }

@@ -3,7 +3,6 @@
 import { appOf } from '@pavedroads/specs/words'
 import { appChange, readFile, toOutside } from './app-file.ts'
 import { type Company, readTeam, twiceIn, wrongApps } from './company.ts'
-import { plain } from './sheet.ts'
 
 /** A file in a change. The text is there for the files that a row reads: lists, cards, app.yaml. */
 export type File = { path: string, before?: string, after?: string }
@@ -30,18 +29,18 @@ export type Change = {
 }
 export type Row = { what: string, repository: RegExp, path: RegExp, who: string[] | ((file: File, change: Change, company: Company) => string[]) }
 
-export const TOOLS = ['pave', 'golden-paths', 'workflows', 'clusters', 'guardrails', 'porthos', 'agents']
-export const PLAIN = ['.github', 'deployments', 'handbook', 'images', 'org', 'specs', 'porthos-results']
+export const TOOLS = ['platform-agents', 'platform-clusters', 'platform-golden-paths', 'platform-pave', 'platform-workflows', 'security-guardrails', 'security-porthos']
+export const PLAIN = ['.github', 'handbook', 'org', 'platform-deployments', 'platform-images', 'security-porthos-results', 'specs']
 /** Which of our own checks a repository has to run follows from its name, never from the change. */
 export const checkOf = (repository: string): 'app' | 'tool' | 'repository' => TOOLS.includes(repository) ? 'tool' : PLAIN.includes(repository) || repository.startsWith('team-') ? 'repository' : 'app'
 /** A robot's version line needs two readers here, because what they hold guards everybody. */
-export const GUARDED = ['org', 'workflows', 'guardrails', 'clusters', 'agents']
+export const GUARDED = ['org', 'platform-agents', 'platform-clusters', 'platform-workflows', 'security-guardrails']
 
 export const TABLE: Row[] = [
   { what: 'the copy of dependabot.yml', repository: /./, path: /^\.github\/dependabot\.yml$/, who: (_, c) => c.byPave && c.copied && c.files.length === 1 ? ['nobody'] : c.repository === 'org' ? ['security'] : ['reader'] },
-  { what: 'development and staging', repository: /^deployments$/, path: /^apps\/[a-z0-9-]+\/(development|staging)\.yaml$/, who: (_, c) => !c.byPave ? ['owners'] : c.ends || c.files.length === 1 ? ['nobody'] : ['live'] },
-  { what: 'production', repository: /^deployments$/, path: /^apps\/[a-z0-9-]+\/production\.yaml$/, who: (f, c) => !c.byPave ? ['owners'] : c.ends || (c.files.length === 1 && (c.goesBack || c.pause || c.practice)) ? ['nobody'] : ['live', ...practiceDoors(f)] },
-  { what: 'an old folder under deployments', repository: /^deployments$/, path: /^apps\//, who: (_, c) => c.byPave ? ['live'] : ['owners'] },
+  { what: 'development and staging', repository: /^platform-deployments$/, path: /^apps\/[a-z0-9-]+\/(development|staging)\.yaml$/, who: (_, c) => !c.byPave ? ['owners'] : c.ends || c.files.length === 1 ? ['nobody'] : ['live'] },
+  { what: 'production', repository: /^platform-deployments$/, path: /^apps\/[a-z0-9-]+\/production\.yaml$/, who: (f, c) => !c.byPave ? ['owners'] : c.ends || (c.files.length === 1 && (c.goesBack || c.pause || c.practice)) ? ['nobody'] : ['live', ...practiceDoors(f)] },
+  { what: 'an old folder under platform-deployments', repository: /^platform-deployments$/, path: /^apps\//, who: (_, c) => c.byPave ? ['live'] : ['owners'] },
   { what: 'the list of repositories', repository: /^org$/, path: /^repositories\.yaml$/, who: repositories },
   { what: 'a team file', repository: /^org$/, path: /^teams\/[a-z0-9-]+\.yaml$/, who: teamFile },
   { what: 'a number of a real account', repository: /^org$/, path: /^accounts\.yaml$/, who: accounts },
@@ -49,14 +48,14 @@ export const TABLE: Row[] = [
   { what: 'a guest', repository: /^org$/, path: /^guests\.yaml$/, who: ['two'] },
   { what: 'the programs of org', repository: /^org$/, path: /^(programs\/|\.github\/|package(-lock)?\.json$)/, who: ['guard'] },
   { what: 'the rest of org', repository: /^org$/, path: /./, who: ['security'] },
-  { what: 'blocked images', repository: /^guardrails$/, path: /^blocked\.yaml$/, who: file => onlyNewLines(file) ? ['block'] : ['lift'] },
-  { what: 'partner, exception, rule, accepted build version', repository: /^guardrails$/, path: /^(partners|exceptions|rules|tests)\/|^build-versions\.yaml$/, who: ['security'] },
-  { what: 'pave-approval and what it runs', repository: /^guardrails$/, path: /^(approval|check|\.github)\/|^package(-lock)?\.json$|^Dockerfile$/, who: ['guard'] },
-  { what: 'the shared build', repository: /^workflows$/, path: /^(?!docs\/|openspec\/|[^/]+\.md$)/, who: ['guard'] },
-  { what: 'the workflow that signs our copies', repository: /^images$/, path: /^(\.github|copy)\/|^package(-lock)?\.json$/, who: ['guard'] },
-  { what: 'an image file', repository: /^images$/, path: /^[a-z0-9-]+\.yaml$/, who: file => sameMaker(file) ? ['platform'] : ['security'] },
-  { what: 'a path', repository: /^golden-paths$/, path: /^paths\//, who: ['platform'] },
-  { what: 'trust for an agent', repository: /^agents$/, path: /^[a-z0-9-]+\/agent\.yaml$/, who: agent },
+  { what: 'blocked images', repository: /^security-guardrails$/, path: /^blocked\.yaml$/, who: file => onlyNewLines(file) ? ['block'] : ['lift'] },
+  { what: 'partner, exception, rule, accepted build version', repository: /^security-guardrails$/, path: /^(partners|exceptions|rules|tests)\/|^build-versions\.yaml$/, who: ['security'] },
+  { what: 'pave-approval and what it runs', repository: /^security-guardrails$/, path: /^(approval|check|\.github)\/|^package(-lock)?\.json$|^Dockerfile$/, who: ['guard'] },
+  { what: 'the shared build', repository: /^platform-workflows$/, path: /^(?!docs\/|openspec\/|[^/]+\.md$)/, who: ['guard'] },
+  { what: 'the workflow that signs our copies', repository: /^platform-images$/, path: /^(\.github|copy)\/|^package(-lock)?\.json$/, who: ['guard'] },
+  { what: 'an image file', repository: /^platform-images$/, path: /^[a-z0-9-]+\.yaml$/, who: file => sameMaker(file) ? ['platform'] : ['security'] },
+  { what: 'a path', repository: /^platform-golden-paths$/, path: /^paths\//, who: ['platform'] },
+  { what: 'trust for an agent', repository: /^platform-agents$/, path: /^[a-z0-9-]+\/agent\.yaml$/, who: agent },
   { what: 'app.yaml', repository: /./, path: /^app\.yaml$/, who: appFile },
   { what: 'everything else', repository: /./, path: /./, who: ['reader'] },
 ]
@@ -154,15 +153,15 @@ function agent(file: File): string[] {
 /** Two lines for one name: programs would read one of them, and people the other. Nothing like that goes in. */
 export const saidTwice = (change: Change): string[] => change.repository !== 'org' ? [] : change.files.flatMap(f => [...twiceIn(f.path, f.after).map(name => `${f.path} names ${name} twice`), ...(f.path === 'repositories.yaml' ? wrongNames(f) : [])])
 
-/** What nobody can agree to in the list of repositories. Images from before carry the name that a repository had then, so its line says that name for good. One new name is all that a repository gets. */
+/** What nobody can agree to in the list of repositories. The line of an app never goes, or somebody could take its name. Its repository gets another name only when the front changes, never the type or the app, and then the line says how it was called until that day. */
 function wrongNames(file: File): string[] {
   try {
     const before = named(file.before), after = named(file.after)
-    return [...wrongApps(file.after), ...Object.entries(before).filter(([name]) => appOf(name)).flatMap(([name, line]) => {
-      const [now, is] = lineOf(after, name) ?? [], { was } = whole(line)
-      if (was !== undefined && whole(is).was !== was) return [`${name} was called ${plain(was, 60)} before, and its line has to say so for good`]
+    return [...wrongApps(file.after), ...Object.entries(before).filter(([name]) => appOf(name)).flatMap(([name]) => {
+      const [now, is] = lineOf(after, name) ?? []
+      if (now === undefined) return [`The line of ${name} has to stay, also when the app has ended. Its name is never given again`]
       // A line that stood there before is no new name. Two people who each bring one in the same minute leave two for one app, and whoever takes the wrong one out again has to get through.
-      return now !== undefined && now !== name && !(now in before) && whole(is).was !== name ? [`${now} has to say that it was ${name} before`] : []
+      return now !== name && !(now in before) && whole(is).was !== name ? [`${now} has to say that it was ${name} before`] : []
     })]
   } catch { return [] }                                                   // a list that can't be read is a trouble of its own
 }

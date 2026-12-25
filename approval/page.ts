@@ -96,7 +96,7 @@ function since({ request }: Seen, before: Earlier): string {
 
 /** `looking`: the first round after a start has not ended, so nobody can say yet that nothing waits. */
 export function homePage(me: string, mine: Seen[], others: Seen[], news: News[], looking = false): string {
-  // Many of them are called "Read a change in pave". What the pull request calls itself tells them apart, as a quotation.
+  // Many of them are called "Read a change in platform-pave". What the pull request calls itself tells them apart, as a quotation.
   const row = (s: Seen): string => `<li><a href="/requests/${safe(s.request.id)}">${safe(s.request.sheet.heading)}</a>${!s.request.ask && s.request.theirs.title ? `<q>${safe(s.request.theirs.title)}</q>` : ''}<span>${safe(s.request.id)}. ${safe(s.title)}</span></li>`
   return shell('Paved Roads approvals', `
 <h1>${mine.length ? `${mine.length === 1 ? 'One request waits' : `${mine.length} requests wait`} for you` : looking ? 'We are still looking' : 'Nothing waits for you'}</h1>
@@ -110,7 +110,7 @@ export type KeyRow = { id: string, account: string, made: string, confirmed: boo
 /** `alone`: there is no second real person yet, so nobody can confirm the passkey of a real one here. `security`: who can. */
 export function keysPage(me: string, own: KeyRow[], waiting: KeyRow[], mayAdd: boolean, { alone, security }: { alone: boolean, security: string }): string {
   const counts = own.filter(k => k.confirmed).length
-  const next = !own.length || counts ? '' : alone && mayAdd ? '<p class="state waits">Nobody else has a passkey that counts, so nobody can confirm yours on this page. It is done at the console of the approval machine, once: <a href="https://github.com/pavedroads/guardrails#who-says-yes">the two commands</a>.</p>' : `<p class="state waits">Yours counts for nothing until somebody from Security has confirmed it. Call them: ${safe(security)}.</p>`
+  const next = !own.length || counts ? '' : alone && mayAdd ? '<p class="state waits">Nobody else has a passkey that counts, so nobody can confirm yours on this page. It is done at the console of the approval machine, once: <a href="https://github.com/pavedroads/security-guardrails#who-says-yes">the two commands</a>.</p>' : `<p class="state waits">Yours counts for nothing until somebody from Security has confirmed it. Call them: ${safe(security)}.</p>`
   // Your last passkey that counts stays. One that nobody has confirmed goes without a touch.
   const off = (k: KeyRow): string => k.account === me && !k.standIn && (!k.confirmed || counts > 1) ? `<button type="button" class="quiet away"${k.confirmed ? ' data-touch="yes"' : ''}>Take it off</button>` : ''
   const row = (k: KeyRow, button: boolean): string => `<li data-key="${safe(k.id)}"><span>${safe(full(k.account))}, made ${clock(k.made)}, number ${safe(k.id.slice(0, 12))}</span>${k.confirmed ? '<b>Counts</b>' : button ? '<button type="button" class="confirm">Confirm with my key</button>' : '<b>Waits for its yes</b>'}${off(k)}</li>`

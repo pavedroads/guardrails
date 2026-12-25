@@ -1,7 +1,7 @@
 // The counter between two users of this machine. pave-outside looks at everything, and holds no password. What it may do at GitHub it asks for here.
 // systemd starts this as pave-approval for each question, with the connection as its input and output (pave-counter.socket). So it answers also while pave-approval stands still.
-//   token app-api-refunds   a token for this one repository and one hour. It reads files and writes issues, so nobody can set the check "approval" with it, or sign a permit
-//   past                    what came past us in `org` and `guardrails`, for the alarm to Security
+//   token product-api-refunds   a token for this one repository and one hour. It reads files and writes issues, so nobody can set the check "approval" with it, or sign a permit
+//   past                    what came past us in `org` and `security-guardrails`, for the alarm to Security
 //   looks                   the permits for a look into production that hold now, for whoever is on call. They tell no name and no reason
 import { readFileSync } from 'node:fs'
 import { connect } from 'node:net'
@@ -12,7 +12,7 @@ import { openKeys, signAsApp } from './keys.ts'
 export type Parts = { token: (repository: string, rights: Rights) => Promise<{ token: string, expires_at: string }>, past: () => object, looks: () => object }
 export const ALARMS: Rights = { contents: 'read', issues: 'write' }
 /** No alarm belongs there, and strangers must not read what Porthos found. */
-const CLOSED = ['porthos-results']
+const CLOSED = ['security-porthos-results']
 
 export async function answer(question: string, parts: Parts): Promise<object> {
   const repository = /^token ([a-z0-9._-]{1,100})$/i.exec(question.trim())?.[1]

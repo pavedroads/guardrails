@@ -13,7 +13,7 @@ const USE = { app: 'refunds', do: 'back to v1.0.0', who: 'amara-mensah', at: '20
 async function outside(t: any) {
   const github = await new FakeGitHub().start(t), it = { uses: [] as object[], refused: [] as object[], alarms: [] as object[], down: false }, log: string[] = []
   let now = new Date('2026-12-25T03:13:00Z')
-  github.repo('clusters'); github.repo('guardrails'); github.repo('deployments', {}); github.repo('org'); github.push('org', 'main', 'x', Object.fromEntries(files({ 'accounts.yaml': 'an-owner: 11\n' })))
+  github.repo('platform-clusters'); github.repo('security-guardrails'); github.repo('platform-deployments', {}); github.repo('org'); github.push('org', 'main', 'x', Object.fromEntries(files({ 'accounts.yaml': 'an-owner: 11\n' })))
   const server = createServer((q, a) => {
     if (q.url!.endsWith('/v1/uses')) return it.down ? a.writeHead(503).end() : a.end(JSON.stringify({ uses: it.uses, refused: it.refused }))
     if (q.url!.endsWith('/api/v1/alerts') && it.down) return a.writeHead(502).end()
@@ -24,7 +24,7 @@ async function outside(t: any) {
   const at = (name: string): string => `http://127.0.0.1:${(server.address() as any).port}/${name}`
   const look = new Outside(':memory:', { github: new GitHub({ address: github.address, organisation: 'pavedroads', jwt: async () => 'test' }), now: () => now, log: line => log.push(line), look: { site: 'https://pavedroads.dev', approve: 'http://approve', mine: at('mine'), store: at('store'), clusters: ['production'], timed: [], at } })
   const minutes = async (n: number): Promise<void> => { for (let i = 0; i < n; i++) { now = new Date(now.getTime() + 60_000); await look.run() } }
-  return { it, log, minutes, address: at('by-hand.production'), metrics: at('metrics'), issues: (): any[] => github.repos.get('clusters')!.issues, whole: (): any[] => github.repos.get('guardrails')!.issues, later: (hours: number) => { now = new Date(now.getTime() + hours * 3_600_000) } }
+  return { it, log, minutes, address: at('by-hand.production'), metrics: at('metrics'), issues: (): any[] => github.repos.get('platform-clusters')!.issues, whole: (): any[] => github.repos.get('security-guardrails')!.issues, later: (hours: number) => { now = new Date(now.getTime() + hours * 3_600_000) } }
 }
 
 describe('Each use of the emergency key calls Security', () => {

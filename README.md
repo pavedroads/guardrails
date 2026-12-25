@@ -1,10 +1,10 @@
-# guardrails
+# security-guardrails
 
 Ten rules with a test each, and the service that asks for a yes. What it promises, and how far it is: [the spec](openspec/changes/guard-production/proposal.md), [how it is built](openspec/changes/guard-production/design.md), and [what is done and what is not](openspec/changes/guard-production/tasks.md).
 
 The rules are files. The yes is given by a person, with a second factor, on a machine of its own.
 
-**Not there yet:** the yes of a real person. So far invented people say it, with keys for trying, and each of them is called a rehearsal. GitHub asks for our check in the five apps and in `deployments`, and not yet in the other repositories. There is no signed package for the clusters either: they read `blocked.yaml` from `main`.
+**Not there yet:** the yes of a real person. So far invented people say it, with keys for trying, and each of them is called a rehearsal. GitHub asks for our check in the five apps and in `platform-deployments`, and not yet in the other repositories. There is no signed package for the clusters either: they read `blocked.yaml` from `main`.
 
 This repository belongs to Security. It is one of several that make up [Paved Roads](https://github.com/pavedroads), a small and complete example of a developer platform. Licence: [MIT](LICENSE).
 
@@ -25,7 +25,7 @@ This repository belongs to Security. It is one of several that make up [Paved Ro
 
 `pave-approval` runs on a machine of its own. It reads each open pull request from GitHub, works out who has to say yes, and sets the check `approval`. The link in the check leads to its page. There a person sees what will change, and answers with a passkey. The key signs exactly the lines on the page. "Approve" on GitHub counts as a comment. Whoever comes back later finds at the same address what a yes was given to, who gave it and when.
 
-An app keeps one name for good, such as `refunds`. Its repository is called `app-<type>-<app>`, such as `app-api-refunds`, or still like the app itself. `repositories.yaml` in `org` says which belongs to which. When a repository gets its new name, every yes counts on, and an address with the old name leads on.
+An app keeps one name for good, such as `refunds`. Its repository is called `product-<type>-<app>`, such as `product-api-refunds`. `repositories.yaml` in `org` says which belongs to which. When a repository gets its new name, every yes counts on, and an address with the old name leads on.
 
 | File in `approval/` | What it does |
 |---|---|
@@ -59,8 +59,8 @@ sudo -u pave-approval /opt/node/bin/node /opt/pave-approval/now/first-key.ts /va
 ```
 
 The first day, in this order:
-1. Make the first real passkey on <http://approve.pavedroads.localhost:7080/keys>, and confirm it with the two lines above. Each of them says what comes next. From then on, what is on main in `org` and `guardrails` counts only when it came through here.
-2. In `settings/rules/where.yaml` of `org`, take one repository after the other out of the list at `approval`: first one that nobody needs that day, `guardrails` and `org` last. From then on GitHub merges nothing there without our check.
+1. Make the first real passkey on <http://approve.pavedroads.localhost:7080/keys>, and confirm it with the two lines above. Each of them says what comes next. From then on, what is on main in `org` and `security-guardrails` counts only when it came through here.
+2. In `settings/rules/where.yaml` of `org`, take one repository after the other out of the list at `approval`: first one that nobody needs that day, `security-guardrails` and `org` last. From then on GitHub merges nothing there without our check.
 
 Each change in each repository has that check already (`"everywhere": true` in `approval/settings.json`). It stays on: a rule that asks for a check that never comes shuts a repository for everybody.
 

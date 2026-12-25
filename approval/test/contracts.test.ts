@@ -7,8 +7,9 @@ import { alarmWords, githubApps, pageOf, plain, sharedFileOf, tools, wrongWith }
 import { callFor, wrongWithAsk } from '@pavedroads/specs/api'
 import { standIn } from '@pavedroads/specs/stand-in'
 import { openPave } from '../calls.ts'
+import { TIMED } from '../outside.ts'
 import { permitImage, permitLook, permitSecret } from '../permit.ts'
-import { checkOf, PLAIN, TOOLS } from '../table.ts'
+import { checkOf, GUARDED, PLAIN, TABLE, TOOLS } from '../table.ts'
 import { begin, played } from './begin.ts'
 import { fakeRegistry } from './fake-registry.ts'
 import { REPOSITORIES } from './people.ts'
@@ -22,6 +23,11 @@ test('which shared check a repository needs is the same everywhere', () => {
   assert.deepEqual([[...TOOLS].sort(), [...PLAIN].sort()], [[...tools].sort(), [...plain].sort()])
   for (const line of REPOSITORIES.split('\n').filter(Boolean)) { const name = line.split(':')[0]!; assert.equal(`${checkOf(name)}.yml`, sharedFileOf(name), name) }
   assert.equal(settings.app, githubApps['pave-approval'])
+})
+test('each row of the table that is about one repository names one of ours: a row that fits none is silent, and one reader would be enough for its files', () => {
+  const ours = [...TOOLS, ...PLAIN]
+  for (const { what, repository } of TABLE) if (repository.source !== '.') assert.equal(ours.filter(name => repository.test(name)).length, 1, `${what}: ${repository}`)
+  for (const name of [...GUARDED, ...TIMED.map(one => one.repository)]) assert.ok(ours.includes(name), name)
 })
 test('each change in each repository gets our check, because a rule at GitHub that asks for one that never comes shuts the repository', () => {
   assert.equal(settings.everywhere, true)

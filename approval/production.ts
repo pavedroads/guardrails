@@ -1,8 +1,9 @@
 // What we look at ourselves before a yes to production counts, never at what Pave says about it. Then the permit.
 import { createHash, verify } from 'node:crypto'
+import { buildHome, namesOf } from '@pavedroads/specs/words'
 import { parse } from 'yaml'
 import { isBack } from './cell-file.ts'
-import { type App, namesOf } from './company.ts'
+import type { App } from './company.ts'
 import type { Production, Proof, Seen } from './desk.ts'
 import { type GitHub, Said } from './github.ts'
 import type { Keep } from './keep.ts'
@@ -17,11 +18,11 @@ import { PERMIT, pae } from './statement.ts'
 import { type VersionAsk, versionLooks } from './tool.ts'
 import { cameThrough, orgWaits, type World } from './world.ts'
 
-export const MINUTES = 30, PORTHOS = 'pavedroads-porthos[bot]', RESULTS = 'porthos-results', ORG_ADMIN = 'pavedroads-org-admin[bot]'
+export const MINUTES = 30, PORTHOS = 'pavedroads-porthos[bot]', RESULTS = 'security-porthos-results', ORG_ADMIN = 'pavedroads-org-admin[bot]'
 /** Did one of our Apps make this commit on GitHub, signed by GitHub? A name inside a commit alone says nothing: anybody can write any name there. */
 const made = (c: any, parents: number, ...apps: string[]): boolean => c?.commit?.verification?.verified === true && c.committer?.login === 'web-flow' && apps.includes(c.author?.login) && c.parents?.length === parents
-/** `numbers`: what GitHub calls the repositories with a name of this app (desk.ts). */
-type Options = { github: GitHub, numbers: (app: App) => Promise<string[]>, keep: Pick<Keep, 'fact' | 'setFact' | 'wasLetIn'>, address: string, store: Registry, key: Key, check: Checker, organisation: string, app: number, lookTool?: string, now?: () => Date }
+/** `numbers`: the repositories that GitHub has under a name of this app, each with its number (desk.ts). */
+type Options = { github: GitHub, numbers: (app: App) => Promise<{ name: string, number: string }[]>, keep: Pick<Keep, 'fact' | 'setFact' | 'wasLetIn'>, address: string, store: Registry, key: Key, check: Checker, organisation: string, app: number, lookTool?: string, now?: () => Date }
 
 export function production({ github, numbers, keep, address, store, key, check, organisation, app, lookTool, now = () => new Date() }: Options): Production {
   const repo = (name: string): string => `${organisation}/${name}`
@@ -29,9 +30,9 @@ export function production({ github, numbers, keep, address, store, key, check, 
 
   /** Which images this file has named on main, newest first, each with the time it came in. */
   async function history(path: string, most = 40): Promise<{ image: string, version: string, text: string, at: string }[]> {
-    const { json } = await github.get('deployments', `commits?path=${encodeURIComponent(path)}&sha=main&per_page=${most}`), out = []
+    const { json } = await github.get('platform-deployments', `commits?path=${encodeURIComponent(path)}&sha=main&per_page=${most}`), out = []
     for (const c of json) {
-      const text = await github.file('deployments', path, c.sha)
+      const text = await github.file('platform-deployments', path, c.sha)
       if (text === undefined) break                     // the app ended here once. What was before does not count
       const cell = parse(text)
       out.push({ image: String(cell.image), version: String(cell.version), text, at: String(c.commit.committer.date) })
@@ -51,13 +52,13 @@ export function production({ github, numbers, keep, address, store, key, check, 
   }
 
   const good = new Map<string, Statement>()             // a statement that was right stays right, for as long as its version of the build and the names of its repository count
-  /** Our store keeps an image under the one name of its app. The build that made it names the repository: the one of today, or for an image from before, the name that org says it had then. No other name counts,
-   *  and no other repository either that somebody made later with one of the two. */
+  /** Our store keeps an image under the one name of its app. The build that made it names the repository as it was called on that day. No name counts that this repository never had,
+   *  and no other repository either that somebody made later with one of them. */
   async function record(name: string, image: string, world: World, type: string): Promise<Statement> {
     const app = world.company.apps.get(name)
     if (!app) throw new NoProof(`${name} does not stand in our list of apps`)
-    const names = namesOf(app), [number, ...more] = await numbers(app)
-    if (more.length) throw new NoProof(`GitHub has two repositories for ${name}, called ${names.join(' and ')}. Until Security has looked at them, nobody can tell whose image this is`)
+    const names = namesOf(app.repository), there = await numbers(app), number = there[0]?.number
+    if (there.length > 1) throw new NoProof(`GitHub has ${there.length} repositories for ${name}, called ${there.map(r => r.name).join(' and ')}. Until Security has looked at them, nobody can tell whose image this is`)
     if (!number) throw new Said(`GitHub shows no repository of ${name} right now`, 422)
     const versions = world.lists.versions.app ?? [], known = `${names} ${number} ${image} ${type} ${versions}`, had = good.get(known)
     if (had) return had
@@ -65,7 +66,7 @@ export function production({ github, numbers, keep, address, store, key, check, 
     let no: unknown
     for (const repository of names) {
       try {
-        const said = await check(beside.image, beside.bundles, { type, signers: versions.map(v => workflow('workflows', 'app.yml', v)), repository, number, branch: 'main' })
+        const said = await check(beside.image, beside.bundles, { type, signers: versions.map(v => workflow(buildHome(v), 'app.yml', v)), repository, number, branch: 'main' })
         if (good.size > 500) good.clear()
         good.set(known, said)
         return said
@@ -110,11 +111,11 @@ export function production({ github, numbers, keep, address, store, key, check, 
   }
 
   async function porthos(image: string): Promise<{ until: string, looked: string, exceptions: string[] } | undefined> {
-    const { status, json } = await github.get('porthos', `attestations/${image}?per_page=100&predicate_type=${encodeURIComponent(READY)}`, { missing: true, rights: { attestations: 'read', metadata: 'read' } })
+    const { status, json } = await github.get('security-porthos', `attestations/${image}?per_page=100&predicate_type=${encodeURIComponent(READY)}`, { missing: true, rights: { attestations: 'read', metadata: 'read' } })
     let newest: { until: string, looked: string, exceptions: string[] } | undefined
     for (const { bundle } of status === 404 ? [] : json.attestations ?? []) {
       try {
-        const { predicate } = await check(await imageOf(image), [bundle], { type: READY, signers: [workflow('porthos', 'look.yml', 'main')], repository: 'porthos', branch: 'main' })
+        const { predicate } = await check(await imageOf(image), [bundle], { type: READY, signers: [workflow('security-porthos', 'look.yml', 'main')], repository: 'security-porthos', branch: 'main' })
         if (predicate.image === image && (!newest || predicate.until > newest.until)) newest = { until: String(predicate.until), looked: String(predicate.looked), exceptions: (predicate.exceptions ?? []).map(String) }
       } catch (error) { if (!(error instanceof NoProof)) throw error }
     }

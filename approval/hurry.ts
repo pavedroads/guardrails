@@ -143,7 +143,7 @@ export class Hurry {
       return {
         what, about, heading: every ? 'Pause all agents' : `Pause the agent ${about}`, button: every ? 'Pause all agents' : `Pause ${about}`, why: every ? 'Why do all agents have to stop?' : `Why does ${about} have to stop?`, more: { teams },
         now: [had ? 'It is paused already. Your reason stands beside the first one, and both have to be read before it starts again.' : 'It is written down here, with your name and your reason.', `An issue calls ${every ? 'whoever answers for them' : 'whoever answers for it'}.`],
-        later: ['No agent runs anywhere yet. Once one does, Pave gives it no work while this stands.'],
+        later: [`As soon as Pave has heard it, ${every ? 'no agent takes another step' : 'it takes no other step'}.`],
       }
     }
     return undefined

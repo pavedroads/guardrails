@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { stringify } from 'yaml'
 import { appChange } from '../app-file.ts'
+import { valuesOf } from '../sheet.ts'
 
 const app = () => ({
   apiVersion: 'pavedroads.dev/v1', kind: 'App', name: 'refunds', owner: 'checkout', purpose: 'Gives a customer their money back', tier: 'critical', data: 'confidential',
@@ -58,3 +59,8 @@ test('a door alone needs nobody but Security, a door beside other lines needs a 
 })
 test('a type is for good', () => assert.deepEqual(answer(a => { a.components.job.type = 'worker' }).forGood, ['job was a job. A type is for good.']))
 test('a comment is read too', () => assert.equal(appChange('name: refunds\n', 'name: refunds # a note\n').rest, true))
+
+test('a setting that nobody had written is not "none" on the page: ours counted until now', () => {
+  const before = 'components: {api: {type: api}}\nresources: {db: {type: database}}\n', after = 'components: {api: {type: api, calls: [payments], environments: {production: {copies: 3}, staging: {copies: 2}}}}\nresources: {db: {type: database, environments: {production: {size: medium}}}}\n'
+  assert.deepEqual(valuesOf({ path: 'app.yaml', before, after }), ['api: calls payments: none → yes', 'api: environments production copies: not written, so 2 → 3', 'api: environments staging copies: not written, so 1 → 2', 'db: environments production size: not written → medium'])
+})

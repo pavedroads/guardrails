@@ -173,7 +173,7 @@ export class Approval {
       if (wantsPage && error instanceof NotHere) {
         const looked = Number(url.searchParams.get('looked')) || 0, again = error.last !== undefined && looked < LOOKS
         send(status, 'text/html', wordPage(error.title, again ? `${say} This page looks again by itself.` : error.last ?? say, me, undefined, again ? `${url.pathname}?looked=${looked + 1}` : undefined))
-      } else if (wantsPage) send(status, 'text/html', wordPage(status === 503 ? 'Not right now' : status === 404 ? 'Nothing here' : 'No', say, me, status === 400 ? { to: '/', says: 'Start again' } : undefined))
+      } else if (wantsPage) send(status, 'text/html', wordPage(status === 503 ? 'Not right now' : status === 404 ? 'Nothing here' : 'No', say, me, status === 400 ? { to: '/', says: 'Sign in once more' } : undefined))
       else send(status, 'application/json', JSON.stringify({ say }))
     }
   }

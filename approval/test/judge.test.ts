@@ -36,6 +36,7 @@ describe('The writer is the person behind the commits', () => {
     const strange = code({ writers: [], strangers: true })
     assert.equal(judge(strange, atWork(), work(yes('sofia-marques'))).state, 'waits')
     assert.equal(said(strange, work(yes('sofia-marques', 'owen-price'))), 'passes: Somebody from outside wrote it, Sofia and Owen read it.')
+    assert.equal(said({ ...strange, unknown: true }, work(yes('sofia-marques', 'owen-price'))), 'waits: GitHub does not say yet who sent this. We look again by ourselves.', 'nobody is blamed, nobody is asked, and nothing passes')
   })
 })
 

@@ -37,12 +37,12 @@ export class Visitors {
   async back(query: URLSearchParams, cookies: string | undefined): Promise<{ to: string, cookie: string }> {
     const state = query.get('state') ?? '', begun = this.#starts.get(state)
     this.#starts.delete(state)
-    if (!begun || begun.until < Date.now() || read(cookies, 'start') !== state || query.get('iss') !== this.#issuer || !query.get('code')) throw new Error('This sign-in was not started here. Try again.')
+    if (!begun || begun.until < Date.now() || read(cookies, 'start') !== state || query.get('iss') !== this.#issuer || !query.get('code')) throw new Error('Your sign-in took too long, was used already, or was not started here. Nothing is lost: please sign in once more.')
     const answer = await fetch(`${this.#issuer}/protocol/openid-connect/token`, {
       method: 'POST', signal: AbortSignal.timeout(10_000),
       body: new URLSearchParams({ grant_type: 'authorization_code', client_id: 'approval', code: query.get('code')!, redirect_uri: `${this.#address}/signed-in`, code_verifier: begun.verifier }),
     })
-    if (!answer.ok) throw new Error('The sign-in said no.')
+    if (!answer.ok) throw new Error('Your sign-in did not go through. Nothing is lost: please sign in once more.')
     const { access_token: pass } = await answer.json() as any
     const { payload } = await jwtVerify(pass, this.#keys, { issuer: this.#issuer, audience: 'pave-approval', algorithms: ['RS256'], requiredClaims: ['exp', 'preferred_username'] })
     if (payload.typ !== 'Bearer') throw new Error('This is not a pass.')

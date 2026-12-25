@@ -176,6 +176,14 @@ describe('The writer is the person behind the commits', () => {
     await s.approval.round()
     for (const { head } of [fork, strange]) assert.match(s.github.check('refunds', head).output.title, /^Somebody from outside wrote it/)
   })
+  test('some seconds after a push GitHub does not say whose it is: nobody is blamed, and after two minutes it counts as from outside', async t => {
+    const s = await begin(t, played()), { number, head } = s.change('an-owner', 'young'), repo = s.github.repos.get('refunds')!, pull = repo.pulls[number - 1], activity = repo.activity.splice(0)
+    const says = async (seconds: number): Promise<string> => { pull.updated_at = new Date(Date.now() - seconds * 1000).toISOString(); await s.approval.round(); await s.approval.round(); return s.github.check('refunds', head).output.title }
+    assert.equal(await says(5), 'GitHub does not say yet who sent this. We look again by ourselves.')
+    assert.match(await says(180), /^Somebody from outside wrote it/)
+    repo.activity.push(...activity)
+    assert.match(await says(5), /^(?!Somebody from outside).* wrote it/)
+  })
 })
 
 describe('These pass without a yes from anybody', () => {

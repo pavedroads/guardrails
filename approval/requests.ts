@@ -12,7 +12,7 @@ import type { Ask } from './asks.ts'
 
 export const PAVE = 'pavedroads-pave[bot]'
 export type Lists = { versions: Record<string, string[]>, blocked: string[], people: number, touches: number }
-export type Pull = { number: number, title: string, body: string | null, html_url: string, draft: boolean, user: { login: string, type: string }, labels: { name: string }[], head: { ref: string, sha: string, repo: { full_name: string } | null }, base: { ref: string }, merged_at?: string | null }
+export type Pull = { number: number, title: string, body: string | null, html_url: string, draft: boolean, user: { login: string, type: string }, labels: { name: string }[], head: { ref: string, sha: string, repo: { full_name: string } | null }, base: { ref: string }, merged_at?: string | null, updated_at?: string }
 export type Cell = { app: string, environment: string, path: string, version: string, image: string, record: string, before?: any, now: any }
 export type Request = {
   id: string, repository: string, number: number, head: string, start: string, url: string, opener: string
@@ -64,6 +64,8 @@ export async function readRequest(around: Around, repository: string, pull: Pull
     writers: byPave ? (asked ? [asked] : []) : robot ? [] : people,
     ...(robot ? { robot } : {}), ...(byPave && !asked ? { unasked: true } : {}),
     ...(!byPave && !robot && (people.length < sent.length || !sent.length) ? { strangers: true } : {}),
+    // Some seconds after a push GitHub shows it and does not say yet whose it is. Nobody is blamed for that, and nobody is asked. After two minutes it counts as somebody from outside.
+    ...(!sent.length && pull.head.repo?.full_name === `${organisation}/${repository}` && Date.now() - Date.parse(pull.updated_at ?? '') < 120_000 ? { unknown: true } : {}),
   }
   if (!around.try) problems.push(...await ownCheck(around, repository, pull, listed.some(f => f.filename === CI || f.previous_filename === CI)))
   const cell = byPave && repository === 'deployments' ? cellOf(change) : undefined
@@ -215,7 +217,7 @@ function describe(request: Omit<Request, 'sheet'>, pull: Pull | undefined, liste
     changes = seen.flatMap(f => valuesOf(f).map(line => seen.length > 1 || f.path !== 'app.yaml' ? `${f.path}: ${line}` : line))
     const others = listed.filter(f => !seen.some(s => s.path === f.filename)), shown = others.slice(0, 30)
     changes.push(...shown.map(f => `${f.filename} (${f.status === 'added' ? 'new, ' : f.status === 'removed' ? 'gone, ' : f.status === 'renamed' ? `was ${f.previous_filename}, ` : ''}${f.status === 'removed' ? '' : `${f.additions} ${f.additions === 1 ? 'line' : 'lines'}`}${f.status === 'added' || f.status === 'removed' ? '' : ` in, ${f.deletions} out`})`.replace(', )', ')')))
-    if (others.length > shown.length) changes.push(`${others.length - shown.length} more files. All of them together: ${createHash('sha256').update(JSON.stringify(others.map(f => [f.filename, f.sha]))).digest('hex').slice(0, 16)}`)
+    if (others.length > shown.length) changes.push(`${others.length - shown.length} more ${others.length - shown.length === 1 ? 'file' : 'files'}. All of them together: ${createHash('sha256').update(JSON.stringify(others.map(f => [f.filename, f.sha]))).digest('hex').slice(0, 16)}`)
     const size = (pull?.labels ?? []).map(l => l.name).filter(n => ['patch', 'minor', 'major'].includes(n)).join(', ')
     facts.push({ label: 'Repository', value: `${repository}, team ${team || 'nobody'}` }, ...(size ? [{ label: 'Size', value: size }] : []))
   }

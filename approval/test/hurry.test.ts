@@ -269,6 +269,13 @@ describe('Going back and stopping wait for nobody', () => {
     await (await s.person('sofia-marques')).yes(release.id)
     assert.deepEqual(s.permits, [OTHER])
   })
+  test('whoever answers for an agent is called when it was paused, and Security beside them', async t => {
+    const s = await hour(t), leila = await s.person('leila-haddad')
+    s.github.push('agents', 'main', 'x', { 'upkeep/agent.yaml': 'name: upkeep\nlead: elin-berg\nlevels: {versions: {checkout: 2}}\n' })
+    await leila.touch('/hurry/agent/upkeep', 'It changes the wrong lines')
+    await s.approval.round()
+    assert.match(s.issues('agents')[0].body, /For: Elin Berg, Amara Mensah and Daniel Cho\./)
+  })
   test('everybody of us pauses an agent alone, and starting it again takes two', async t => {
     const s = await hour(t), leila = await s.person('leila-haddad')
     const { say, to } = await leila.touch('/hurry/agent/upkeep', 'It changes the wrong lines')
@@ -289,6 +296,17 @@ describe('Going back and stopping wait for nobody', () => {
 })
 
 describe('What works while Pave is down', () => {
+  test('GitHub is silent, and an agent has to stop: by its name or all of them, and an image by its digest', async t => {
+    const s = await hour(t), leila = await s.person('leila-haddad')
+    s.github.down = true
+    assert.match(await leila.page('/hurry/agent'), /GitHub is silent,<\/b> so the agents can't be listed now[\s\S]*href="\/hurry\/agent\/all"[\s\S]*data-what="agent"/)
+    assert.match(await leila.page('/hurry/agent/upkeep'), /nobody can look now whether there is an agent called upkeep\. If there is one, it stops\./)
+    assert.equal((await leila.touch('/hurry/agent/upkeep', 'It works at night')).say, 'upkeep is paused.')
+    assert.equal((await leila.touch('/hurry/agent/all', 'Nobody knows which one it is')).say, 'All agents are paused.')
+    assert.match(await (await s.person('amara-mensah')).page('/hurry/block'), /GitHub does not name our images now,<\/b> so there is no list\. Blocking works all the same/)
+    await s.approval.hurry.round()
+    assert.deepEqual(s.papers('pave'), ['agent', 'agent'], 'Pave hears it, whatever GitHub does')
+  })
   test('all that this machine decides ends at once, and the rest goes out by itself when Pave is back', async t => {
     const s = await hour(t), amara = await s.person('amara-mensah'), owen = await s.person('owen-price')
     s.it.silent = true
@@ -478,6 +496,9 @@ describe('Pave brings what Security has decided already', () => {
     const me = await s.person('an-owner'), plainly = async (path: string): Promise<string> => (await me.page(path)).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
     assert.match(await plainly(about), /Ending it takes two people\. While there is no second real person, you are enough\./)
     await me.touch(about)
+    s.it.silent = true; s.approval.keep.setFact('records since', new Date(Date.now() - 600_000).toISOString())
+    assert.match(await plainly('/hurry/1'), /Waits Clusters: Pave is silent, so no line is on its way\. Don't wait for it\. Somebody from Platform blocks it at once on the machine of the clusters: \/srv\/clusters\/blocked\/add sha256:b{64}/)
+    s.it.silent = false; s.approval.keep.setFact('records since', new Date().toISOString())
     assert.match(await plainly('/hurry/1'), /Waits Clusters: the line is on its way to the list that they follow/)
     s.github.push('guardrails', 'main', PAVE, { 'blocked.yaml': `# nothing yet\n- ${OTHER} # R-2001\n` }); s.approval.around.forget()
     assert.match(await plainly('/hurry/1'), /Done Clusters: the line stands on the list that they read every minute .*There is no second real person yet, so you are enough\./)

@@ -26,11 +26,16 @@ export function newSince(was: string, { text }: Sheet): { now: string[], gone: s
   return { now: after.filter(l => !before.includes(l)), gone: before.filter(l => !after.includes(l)) }
 }
 
+/** A setting that nobody has written is not "none": then ours counts. Copies are two in production and one elsewhere. */
+const unwritten = (fact: string): string => {
+  const [, where, what] = /\benvironments (\S+) (\S+)$/.exec(fact) ?? []
+  return !what ? 'none' : what === 'copies' ? `not written, so ${where === 'production' ? 2 : 1}` : 'not written'
+}
 /** Each value of a file that will be another one: `api: copies: 2 → 3`. `shown`: facts that stand on the page already, by their whole name, because a component may be called `image` too. */
 export function valuesOf(file: File, shown: string[] = []): string[] {
   const before = readFile(file.before)
   let after: any
   try { after = file.after ? parse(file.after) : undefined } catch { return [`${file.path} can't be read`] }
   const name = (fact: string): string => fact.replace(/^(components|resources|members) (\S+) ?/, (_, _part, one) => `${one}: `)
-  return difference(before, after).filter(l => !['apiVersion', 'kind', ...shown].includes(l.fact)).map(l => `${name(l.fact)}: ${before === undefined ? l.is : after === undefined ? `${l.was} → gone` : `${l.was ?? 'none'} → ${l.is ?? 'none'}`}`.replace(/: : /, ': '))
+  return difference(before, after).filter(l => !['apiVersion', 'kind', ...shown].includes(l.fact)).map(l => `${name(l.fact)}: ${before === undefined ? l.is : after === undefined ? `${l.was} → gone` : `${l.was ?? unwritten(l.fact)} → ${l.is ?? unwritten(l.fact)}`}`.replace(/: : /, ': '))
 }

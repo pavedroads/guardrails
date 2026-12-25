@@ -187,12 +187,19 @@ describe('Asks that are no pull request', () => {
   })
   test('an extra run, a "go on" and the end of an app', async t => {
     const s = await pave(t, [asks.run, asks.goOn, asks.retire])
-    assert.equal(s.state('R-1077'), 'Leila asked for it. Sofia and Yuki are asked.')
-    await assert.rejects((await s.visitor('leila-haddad')).yes('R-1077', s.key('leila-haddad')), /You are an engineer/)
+    assert.equal(s.state('R-1077'), 'Leila asked for it. Sofia or Yuki can say yes.')
+    await assert.rejects((await s.visitor('leila-haddad')).yes('R-1077', s.key('leila-haddad')), /No\. You asked for it\. Sofia or Yuki can say yes\./)
     await assert.rejects((await s.visitor('owen-price')).yes('R-1110', s.key('owen-price')), /^Error: No\./)
     for (const [record, who] of [['R-1103', 'chloe-dubois'], ['R-1077', 'yuki-tanaka'], ['R-1110', 'sofia-marques']] as const) await (await s.visitor(who)).yes(record, s.key(who))
     await s.approval.letters()
     assert.deepEqual(s.it.answers.map(a => [a.record, a.answer, a.by[0]]), [['R-1103', 'yes', 'chloe-dubois'], ['R-1077', 'yes', 'yuki-tanaka'], ['R-1110', 'yes', 'sofia-marques']])
+  })
+  test('a release goes on with too few calls only when two people want it, also when an approver asks', async t => {
+    const s = await pave(t, [{ ...asks.goOn, person: 'sofia-marques', text: 'Sofia Marques asks that the release goes on' }])
+    await assert.rejects((await s.visitor('sofia-marques')).yes('R-1077', s.key('sofia-marques')), /^Error: No\. You asked for it\./)
+    await (await s.visitor('owen-price')).yes('R-1077', s.key('owen-price'))              // one of the two is an approver already
+    await s.approval.letters()
+    assert.deepEqual(s.it.answers.map(a => [a.record, a.answer, a.by]), [['R-1077', 'yes', ['owen-price']]])
   })
   test('Yuki looks for stuck refunds: the permit lies beside the tool, for its minutes, and Pave gets a copy', async t => {
     const s = await pave(t, [asks.look]), page = await (await s.visitor('sofia-marques')).page('R-1094')

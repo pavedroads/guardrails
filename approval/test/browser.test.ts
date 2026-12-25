@@ -1,0 +1,70 @@
+// A real Chromium makes a passkey on our page and answers with it: page.js, the cookies and the headers have no other test.
+// It runs where CHROME names a browser: on GitHub, and by hand in a container. It never takes the browser of whoever sits here.
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { setTimeout as wait } from 'node:timers/promises'
+import { ADDRESS, begin, played } from './begin.ts'
+
+const again = async <T>(what: string, ask: () => Promise<T | undefined | false | ''>): Promise<T> => {
+  for (let n = 0; n < 60; n++) { const found = await ask().catch(() => undefined); if (found) return found; await wait(150) }
+  throw new Error(`this never came: ${what}`)
+}
+
+/** Chromium, driven through its own port for programs. It has a passkey like the one in a laptop, and takes our address for the test's own server. */
+async function browser(t: any, at: string) {
+  const home = mkdtempSync(join(tmpdir(), 'browser-')), port = 20_000 + Math.floor(Math.random() * 20_000)
+  const chrome = spawn(process.env.CHROME!, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', `--remote-debugging-port=${port}`, `--user-data-dir=${home}`, `--host-resolver-rules=MAP ${new URL(ADDRESS).host} ${new URL(at).host}`, 'about:blank'], { stdio: 'ignore' })
+  t.after(async () => { chrome.kill(); await wait(300); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  const { webSocketDebuggerUrl } = await again('the browser', async () => (await fetch(`http://127.0.0.1:${port}/json/version`)).json() as Promise<any>)
+  const line = new WebSocket(webSocketDebuggerUrl), waiting = new Map<number, (said: any) => void>(), trouble: string[] = []
+  await new Promise(done => line.addEventListener('open', done, { once: true }))
+  line.addEventListener('message', ({ data }) => {
+    const said = JSON.parse(String(data)), { entry, exceptionDetails } = said.params ?? {}
+    if (said.id) waiting.get(said.id)?.(said)
+    if (entry?.level === 'error' && entry.url?.startsWith(ADDRESS)) trouble.push(`${entry.text} ${entry.url}`)
+    if (exceptionDetails) trouble.push(exceptionDetails.exception?.description ?? exceptionDetails.text)
+  })
+  let session: string | undefined, count = 0
+  const send = async (method: string, params: object = {}): Promise<any> => {
+    const id = ++count, said: any = await new Promise(done => { waiting.set(id, done); line.send(JSON.stringify({ id, method, params, ...(session ? { sessionId: session } : {}) })) })
+    if (said.error) throw new Error(`${method}: ${said.error.message}`)
+    return said.result
+  }
+  session = (await send('Target.attachToTarget', { targetId: (await send('Target.createTarget', { url: 'about:blank' })).targetId, flatten: true })).sessionId
+  for (const part of ['Page', 'Runtime', 'Log', 'WebAuthn']) await send(`${part}.enable`)
+  await send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
+  const run = async (expression: string): Promise<any> => {
+    const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true })
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description)
+    return result.value
+  }
+  const go = async (address: string, there: string): Promise<void> => { await run(`location.assign(${JSON.stringify(address)})`); await again(there, () => run(`document.readyState === 'complete' && location.href.includes(${JSON.stringify(there)})`)) }
+  return { run, go, trouble, said: () => again('what the page says', () => run('document.querySelector("#say").textContent')) as Promise<string> }
+}
+
+test('a real browser makes a passkey without a certificate, and says yes and no with it', { skip: !process.env.CHROME && 'CHROME names no browser' }, async t => {
+  const s = await begin(t, played()), page = await browser(t, s.at)
+  await page.go(`${ADDRESS}/sign-in?to=/keys`, '/realms/pavedroads/')
+  await page.go(await s.as('an-owner')(await page.run('location.href')), '/keys')
+  assert.equal(await page.run('document.cookie'), '', 'no script can read our cookies')
+  await page.run('document.querySelector("#new-key").click()')
+  assert.match(await page.said(), /^Your new passkey waits\./)
+  const { id } = s.approval.passkeys.waiting()[0]!
+  s.approval.passkeys.confirm(id, { account: 'the console', what: s.approval.passkeys.confirmText(id) })
+
+  const one = s.change('another-owner', 'one'), two = s.change('another-owner', 'two', { 'src/server.ts': 'three\n' })
+  await s.approval.round()
+  await page.go(`${ADDRESS}/requests/refunds/${one.number}`, `/refunds/${one.number}`)
+  await page.run('document.querySelector("#yes").click()')
+  assert.equal(await page.said(), 'Yes. It goes on now, and you can close this page.')
+  assert.equal(s.github.check('refunds', one.head).conclusion, 'neutral')
+  await page.go(`${ADDRESS}/requests/refunds/${two.number}`, `/refunds/${two.number}`)
+  await page.run('document.querySelector("#reason").value = "It pays twice"; document.querySelector("#no").click()')
+  assert.equal(await page.said(), 'You said no. They read your reason on their pull request.')
+  assert.match(s.github.check('refunds', two.head).output.title, /said no: It pays twice$/)
+  assert.deepEqual(page.trouble, [])
+})

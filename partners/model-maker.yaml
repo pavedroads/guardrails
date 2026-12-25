@@ -1,0 +1,12 @@
+apiVersion: pavedroads.dev/v1
+kind: Partner
+name: model-maker
+owner: security
+purpose: Answers the questions of our agents
+addresses:
+  production: [api.models.example]
+openTo:
+  agent/upkeep:
+    sends: [code, version-lines]
+    ends: 2027-03-31
+    record: P-18

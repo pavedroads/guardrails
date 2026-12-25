@@ -12,7 +12,7 @@ a { color: inherit }
 .state { margin: 0 0 1rem; padding: .6rem .8rem; background: var(--paper); border-left: 4px solid var(--wait) }
 .state.passes { border-color: var(--yes) }
 .state.no, .holds b, .refusal { border-color: var(--no) }
-.holds b { color: var(--no) } .fine b { color: var(--yes) }
+.holds b { color: var(--no) } .missing b { color: var(--wait) } .fine b { color: var(--yes) }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: 0 }
 dt { color: var(--soft) } dd { margin: 0; font-variant-numeric: tabular-nums }
 ul { padding: 0; margin: 0; list-style: none }

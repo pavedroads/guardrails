@@ -12,7 +12,7 @@ import { list } from './words.ts'
 
 export type Seen = { request: Request, verdict: Verdict, answers: Answer[], world: World, proofs: Proof[], state: 'waits' | 'passes' | 'no', title: string, at: number }
 /** One thing we looked at ourselves, and what we found. `holds`: nothing goes on before it is right, and `says` is a whole sentence. */
-export type Proof = { what: string, says: string, holds: boolean }
+export type Proof = { what: string, says: string, holds: boolean, missing?: true }          // missing: two people can stand in for it
 export type Production = { look: (request: Request, world: World) => Promise<Proof[]>, back: (request: Request) => Promise<string | undefined>, permit: (seen: Seen) => Promise<string>, answer: (seen: Seen) => Promise<object>, practice: (request: Request) => Promise<boolean> }
 type Options = {
   github: GitHub, keep: Keep, around: Around, organisation: string, app: number, address: string
@@ -165,7 +165,7 @@ export class Desk {
   }
 
   #summary({ request, verdict, proofs }: Seen): string {
-    const lines = [...proofs.map(p => p.holds ? p.says : `${p.what}: ${p.says}`), ...verdict.needs.map(n => `${n.count > 1 ? `${n.count} people` : 'One person'} ${n.id.startsWith('line') || n.id === 'security' || n.id === 'guard' ? 'who did not write it ' : ''}${n.by.length >= n.count ? 'said yes' : 'still to say yes'}`)]
+    const lines = [...proofs.map(p => p.holds || p.missing ? p.says : `${p.what}: ${p.says}`), ...verdict.needs.map(n => `${n.count > 1 ? `${n.count} people` : 'One person'} ${n.id.startsWith('line') || n.id === 'security' || n.id === 'guard' ? 'who did not write it ' : ''}${n.by.length >= n.count ? 'said yes' : 'still to say yes'}`)]
     return [`The yes is given on [our own page](${this.#o.address}/requests/${request.id}), with a passkey. "Approve" here on GitHub counts as a comment.`, '', ...lines.map(l => `- ${quiet(l)}`)].join('\n')
   }
 

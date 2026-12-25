@@ -46,7 +46,7 @@ export function requestPage(seen: Seen, mine: ForMe): string {
 <p class="state ${seen.state}"><b>${word(seen)}.</b> ${safe(seen.title)}</p>
 <dl>${facts(f => !EXACT.includes(f.label))}</dl>
 ${sheet.changes.length ? `<h2>What changes</h2>\n<ul class="changes">${sheet.changes.map(c => `<li>${safe(c)}</li>`).join('')}</ul>` : ''}
-${proofs.length ? `<h2>What we looked at ourselves</h2>\n<ul class="proofs">${proofs.map(p => `<li class="${p.holds ? 'holds' : 'fine'}"><b>${p.holds ? 'Waits' : 'Fine'}</b> ${p.holds ? '' : `${safe(p.what)}: `}${safe(p.says)}</li>`).join('')}</ul>` : ''}
+${proofs.length ? `<h2>What we looked at ourselves</h2>\n<ul class="proofs">${proofs.map(p => `<li class="${p.holds ? 'holds' : p.missing ? 'missing' : 'fine'}"><b>${p.holds ? 'Waits' : p.missing ? 'Missing' : 'Fine'}</b> ${p.holds || p.missing ? '' : `${safe(p.what)}: `}${safe(p.says)}</li>`).join('')}</ul>` : ''}
 <dl class="exact">${facts(f => EXACT.includes(f.label))}</dl>
 ${said.length ? `<h2>Who said what</h2>\n<ul>${said.join('')}</ul>` : ''}
 ${mine.before ? `<p>You said yes at ${clock(mine.before.at)} to an older version. <a href="https://github.com/pavedroads/${safe(request.repository)}/compare/${safe(mine.before.head)}...${safe(request.head)}">See what is new since then</a>.</p>` : ''}

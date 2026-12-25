@@ -49,6 +49,6 @@ node /opt/pave-approval/now/first-key.ts FILE ACCOUNT   # confirms the very firs
 
 ## Try it in five minutes
 
-With Node 26: `npm ci`, then `npm run check`. Write `people: 1` into `rules/sec-03.yaml` and run it again: it says no, and why. `npm test` runs every test.
+With Node 26: `npm ci`, then `npm run check`. Write `people: 1` into `rules/sec-03.yaml` and run it again: it says no, and why. `npm test` runs every test. With `CHROME=/path/to/a/chromium` a real browser also makes a passkey on our page and says yes with it.
 
 A change here needs the yes of one person from Security who did not write it.

@@ -33,7 +33,8 @@ for (const [what, line] of [['no digest', '- refunds:v1.0.0 # R-1'], ['the numbe
 test('a blocked image as it should be', () => { const files = ours(); files.set('blocked.yaml', `${files.get('blocked.yaml')}- sha256:${'a'.repeat(64)} # R-1093\n`); assert.deepEqual(problems(files, now), []) })
 test('A word from elsewhere', () => has(changed('partners/bank.yaml', 'staging:', 'test:'), /test is not an environment/))
 for (const name of ['10.0.0.7', 'refunds.production.pavedroads.localhost', '"*.bank.example"']) test(`A partner in our own house: ${name}`, () => has(changed('partners/bank.yaml', 'api.bank.example', name), /no full host name/))
-test('a partner that may call an app without a yes', () => has(changed('partners/card-processor.yaml', 'calls: [refunds]', 'calls: [ledger]'), /ledger is not under openTo/))
+// Whom the partner may call grows with each app that asks. This test once wanted exactly one name there, and was red on the next app's request.
+test('a partner that may call an app without a yes', () => has(changed('partners/card-processor.yaml', /^calls: .*$/m, 'calls: [ledger]'), /ledger is not under openTo/))
 test('an exception as it should be', () => assert.deepEqual(problems(ours().set('exceptions/sec-04-payouts.yaml', E12), now), []))
 test('Too long', () => has(ours().set('exceptions/sec-04-payouts.yaml', E12.replace('2027-01-20', '2027-06-01')), /30 days at most/))
 test('The second person', () => has(ours().set('exceptions/sec-03-payouts.yaml', E12.replaceAll('sec-04', 'sec-03').replace('SEC-04', 'SEC-03')), /There is no exception for SEC-03/))

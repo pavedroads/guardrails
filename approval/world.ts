@@ -84,7 +84,7 @@ export class Around {
 }
 
 /** Did this commit come into main through a pull request that our check let in? GitHub keeps our check, and only our App can set it. */
-export async function cameThrough(github: GitHub, keep: Pick<Keep, 'fact'>, app: number, repository: string, commit: string): Promise<string | undefined> {
+export async function cameThrough(github: GitHub, keep: Pick<Keep, 'fact' | 'wasLetIn'>, app: number, repository: string, commit: string): Promise<string | undefined> {
   const agreed = keep.fact(`agreed ${repository} ${commit}`)         // or did somebody read it afterwards, on our page?
   if (agreed) return agreed
   const pulls = (await github.get(repository, `commits/${commit}/pulls`)).json
@@ -93,6 +93,8 @@ export async function cameThrough(github: GitHub, keep: Pick<Keep, 'fact'>, app:
     const { json } = await github.get(repository, `commits/${pull.head.sha}/check-runs?check_name=approval&app_id=${app}&filter=latest`)
     const check = json.check_runs.find((c: any) => c.app?.id === app && c.status === 'completed' && ['success', 'neutral'].includes(c.conclusion))
     if (check) return String(check.output?.title ?? 'It was let in here')
+    const had = keep.wasLetIn(repository, pull.number, pull.head.sha)      // GitHub shows the newest check only. We remember what we let in
+    if (had) return had.title
   }
   return undefined
 }

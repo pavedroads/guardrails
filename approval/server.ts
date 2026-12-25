@@ -90,7 +90,7 @@ export class Approval {
     const records = await this.pave.call('GET', `/v1/approval/records?since=${encodeURIComponent(since)}`)
     if (records.ok) {
       const said = await records.json() as any, all = Array.isArray(said) ? said : said.records ?? []
-      for (const one of all) if (/^R-\d+$/.test(one?.record)) this.keep.setRecord(one.record, one)
+      for (const one of all) if (/^[RPE]-\d+$/.test(one?.record)) this.keep.setRecord(one.record, one)
       this.keep.setFact('records since', begun)
     }
     const asks = await this.pave.call('GET', '/v1/approval/asks')

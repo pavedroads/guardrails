@@ -4,8 +4,9 @@ import { describe, test } from 'node:test'
 import type { Pave } from '../calls.ts'
 import { production } from '../production.ts'
 import { pae } from '../statement.ts'
-import { ADDRESS, begin, played } from './begin.ts'
+import { ADDRESS, PAVE, begin, cell, played, withKeys } from './begin.ts'
 import { fakeRegistry } from './fake-registry.ts'
+import { REPOSITORIES, workFiles } from './people.ts'
 
 const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' }), pem = publicKey.export({ type: 'spki', format: 'pem' }) as string
 const key = { sign: async (bytes: Buffer) => ecdsa('sha256', bytes, privateKey), publicKey: async () => pem }
@@ -17,25 +18,105 @@ const asks = {
   retire: { record: 'R-1110', kind: 'retire', app: 'refunds', person: 'leila-haddad', text: 'Leila Haddad asks to end refunds' },
   look: { record: 'R-1094', kind: 'look', app: 'refunds', person: 'owen-price', text: 'Owen Price asks to look into refunds', environment: 'production', minutes: 60 },
 }
-async function pave(t: any, list: unknown[]) {
+async function pave(t: any, list: unknown[], org = played()) {
   const store = await fakeRegistry(true), answers: any[] = []
   t.after(() => store.close())
-  const it = { list, silent: false, answers }
+  const it = { list, silent: false, answers, records: [{ record: 'R-1077', asked: { person: 'leila-haddad', at: '2026-12-25T10:00:00Z' } }] as unknown[] }
   const fake: Pave = {
     async call(method, path, body) {
       if (it.silent) throw new Error('nobody there')
       if (path === '/v1/approval/asks') return Response.json(it.list)
-      if (path.startsWith('/v1/approval/records')) return Response.json([{ record: 'R-1077', asked: { person: 'leila-haddad', at: '2026-12-25T10:00:00Z' } }])
+      if (path.startsWith('/v1/approval/records')) return Response.json(it.records)
       if (method === 'POST' && path === '/v1/approval/answers') { answers.push(body); return Response.json({}) }
       return new Response('', { status: 404 })
     },
     order: async () => 'a paper', hurry: async () => 'a paper',
   }
   const tool = store.image('pavedroads/look', { layers: ['look'] })
-  const s = await begin(t, played(), { pave: fake, production: (github, a) => production({ github, keep: a.keep, address: ADDRESS, store: store.registry, key, check: async () => { throw new Error('nothing to check') }, organisation: 'pavedroads', app: 6385411, lookTool: tool }) })
+  const s = await begin(t, org, { pave: fake, production: (github, a) => production({ github, keep: a.keep, address: ADDRESS, store: store.registry, key, check: async () => { throw new Error('nothing to check') }, organisation: 'pavedroads', app: 6385411, lookTool: tool }) })
   await s.approval.round()
   return { ...s, it, store, tool, state: (record: string) => s.approval.desk.open.get(record)?.title }
 }
+
+/** What Pave opens when an app has ended: its files go, and its line in org says since when. */
+async function ending(t: any, app: string, more: { agreed?: boolean, files?: Record<string, string | undefined>, line?: string, record?: string } = {}) {
+  const s = await pave(t, [asks.retire]), record = more.record ?? 'R-1110', line = `${app}: checkout\n`, list = REPOSITORIES.includes(line) ? REPOSITORIES : REPOSITORIES + line
+  s.github.push('org', 'main', PAVE, { 'repositories.yaml': list })
+  s.github.push('deployments', 'main', PAVE, Object.fromEntries(['development', 'staging', 'production'].map(e => [`apps/${app}/${e}.yaml`, cell(e, { app })])))
+  s.approval.around.forget()
+  if (more.agreed !== false) await (await s.visitor('sofia-marques')).yes('R-1110', s.key('sofia-marques'))
+  s.it.list = []
+  const open = (repository: string, files: Record<string, string | undefined>): string => { const head = s.github.push(repository, `pave/${record}`, PAVE, files); s.github.green(repository, head, 'repository'); s.github.pull(repository, `pave/${record}`, PAVE, { body: `The app is over.\n\nRun record: ${record}` }); return head }
+  const files = open('deployments', more.files ?? { [`apps/${app}/development.yaml`]: undefined, [`apps/${app}/staging.yaml`]: undefined, [`apps/${app}/production.yaml`]: undefined })
+  const lines = open('org', { 'repositories.yaml': list.replace(line, more.line ?? `${app}: {team: checkout, retired: 2027-03-01}\n`) })
+  await s.approval.round()
+  const says = (repository: string, head: string): string => { const c = s.github.check(repository, head); return `${c.conclusion ?? 'waits'}: ${c.output.title}` }
+  return { ...s, files: says('deployments', files), line: says('org', lines) }
+}
+
+describe('The end of an app is asked once', () => {
+  test('after that yes, its files go and its line changes without another', async t => {
+    const s = await ending(t, 'refunds')
+    assert.deepEqual([s.files, s.line], Array(2).fill('success: Pave asked for it. Its end was agreed to already. No yes is needed.'))
+  })
+  test('an app for practice ends when Pave says so', async t => {
+    const s = await ending(t, 'practice-tea', { agreed: false, record: 'R-1200' })
+    assert.deepEqual([s.files, s.line].map(x => x.split(':')[0]), ['neutral', 'neutral'])
+  })
+  const OTHER: [string, Parameters<typeof ending>[1], Parameters<typeof ending>[2]][] = [
+    ['nobody has agreed yet', 'refunds', { agreed: false }], ['the yes was for another record', 'refunds', { record: 'R-1111' }], ['the yes was for another app', 'payments', {}],
+  ]
+  for (const [what, app, more] of OTHER) test(`it is asked: ${what}`, async t => {
+    const s = await ending(t, app, more)
+    assert.match(`${s.files} ${s.line}`, /^waits: .* waits: /)
+  })
+  test('nothing else comes in with it', async t => {
+    const some = await ending(t, 'refunds', { files: { 'apps/refunds/staging.yaml': undefined }, line: 'refunds: {team: settlement, retired: 2027-03-01}\n' })
+    assert.match(some.line, /^waits: /, 'another team is another question')
+    const beside = await ending(t, 'refunds', { files: { 'apps/refunds/staging.yaml': undefined, 'apps/refunds/production.yaml': undefined, 'apps/payments/production.yaml': cell('production', { app: 'payments' }) }, line: '' })
+    assert.match(beside.files, /^waits: It changes 3 files at once\./)
+    assert.match(beside.line, /^waits: /, 'a line that goes away is no end')
+  })
+})
+
+describe('A partner and an exception, from the pull request to the answer', () => {
+  const FILES = {
+    'P-1001': ['partners/identity-check.yaml', 'apiVersion: pavedroads.dev/v1\nkind: Partner\nname: identity-check\nowner: security\naddresses: {production: [api.identity.example]}\nopenTo: {merchant-app: {sends: [name], ends: 2027-12-24, record: P-1001}}\n'],
+    'E-1002': ['exceptions/refunds-img-02.yaml', 'apiVersion: pavedroads.dev/v1\nkind: Exception\nname: refunds-img-02\nrule: img-02\napp: refunds\nreason: The new base comes on Monday\nends: 2027-01-04\nrecord: E-1002\n'],
+  } as const
+  for (const [record, [path, text]] of Object.entries(FILES)) {
+    const asked = async (t: any, records: unknown[] = [{ record, asked: { person: 'daniel-cho', at: '2026-12-25T10:00:00Z' } }]) => {
+      const s = await pave(t, [], workFiles() as any)
+      await withKeys(s, 'amara-mensah', 'daniel-cho', 'elin-berg', 'sofia-marques')
+      s.it.records = records
+      const head = s.github.push('guardrails', `pave/${record}`, PAVE, { [path]: text })
+      s.github.green('guardrails', head, 'tool')
+      s.github.pull('guardrails', `pave/${record}`, PAVE, { body: `Run record: R-1\nThis line is a reason that somebody wrote.\n\nRun record: ${record}` })
+      await s.approval.letters(); await s.approval.round()
+      return { ...s, head }
+    }
+    test(`${record}: the page has this address, whoever asked can't agree, and Pave hears the yes`, async t => {
+      const s = await asked(t), amara = await s.visitor('amara-mensah')
+      assert.equal((await amara.ask('GET', `/requests/${record}`)).status, 200)
+      await assert.rejects((await s.visitor('daniel-cho')).yes(record, s.key('daniel-cho')), /^Error: No\. You wrote it\. Amara can read it\./)
+      await amara.yes(record, s.key('amara-mensah'))
+      assert.equal(s.github.check('guardrails', s.head).conclusion, 'success')
+      await s.approval.letters()
+      assert.deepEqual(s.it.answers.map(a => [a.record, a.answer, a.by[0]]), [[record, 'yes', 'amara-mensah']])
+    })
+    test(`${record}: Pave hears the no, and why`, async t => {
+      const s = await asked(t)
+      await (await s.visitor('amara-mensah')).no(record, 'We have one like it')
+      await s.approval.letters()
+      assert.deepEqual(s.it.answers.map(a => [a.record, a.answer, a.reason]), [[record, 'no', 'We have one like it']])
+    })
+    test(`${record}: as long as nobody knows who asked, nobody agrees`, async t => {
+      const s = await asked(t, [])
+      assert.match(s.github.check('guardrails', s.head).output.title, /^Pave has not told us yet who asked for it/)
+      assert.equal(s.github.check('guardrails', s.head).status, 'in_progress')
+    })
+  }
+})
 
 describe('Asks that are no pull request', () => {
   test('a production secret: another one compares the letters, and the permit goes to Pave', async t => {

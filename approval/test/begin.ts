@@ -34,4 +34,15 @@ export async function begin(t: any, org: Record<string, string> = {}, parts: { p
   }
   return { github, approval, visitor, key, change, at, said, as: signIn.as }
 }
+/** These people have registered a passkey of their own, and somebody has confirmed it. */
+export async function withKeys(s: Pick<Awaited<ReturnType<typeof begin>>, 'approval' | 'visitor' | 'key'>, ...names: string[]): Promise<void> {
+  const { passkeys, around } = s.approval
+  for (const name of names) {
+    const v = await s.visitor(name)
+    await v.ask('POST', '/keys/add', s.key(name).register(JSON.parse((await v.ask('POST', '/keys/ask', {})).text)))
+    const { id } = passkeys.waiting()[0]!
+    passkeys.confirm(id, { account: 'the console', what: passkeys.confirmText(id) })
+  }
+  around.forget()
+}
 export const played = (more: Record<string, string> = {}) => ({ 'teams/checkout.yaml': teamText('checkout', m => m.replace('leila-haddad: engineer', 'leila-haddad: {role: engineer, playedBy: an-owner}')), ...more })

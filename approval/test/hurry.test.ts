@@ -16,7 +16,7 @@ async function hour(t: any, org: Record<string, string> = {}) {
       if (it.silent) throw new Error('nobody there')
       if (path === '/v1/approval/orders') { const paper = JSON.parse((body as any).paper); heard.push(paper); return Response.json({ paper: 'x', ...(paper.to === 'pave' && !it.old ? { record: `R-${2000 + heard.length}`, ...(paper.order === 'not-me' ? { back: 'R-1099' } : {}) } : {}) }, { status: 202 }) }
       if (path === '/v1/approval/asks') return Response.json([])
-      if (path.startsWith('/v1/approval/records')) return Response.json(it.records)
+      if (path.startsWith('/v1/approval/records')) return Response.json([...heard.map((h, i) => ({ record: `R-${2001 + i}`, asked: { person: h.by, at: '2026-12-25T10:00:00Z' } })), { record: 'R-1500', asked: { person: 'another-owner', at: '2026-12-25T10:00:00Z' } }, ...it.records])
       return Response.json({})
     },
     order: async (name, by, order = 'out') => JSON.stringify({ to: 'people', order, name, by }), hurry: async order => JSON.stringify({ to: 'pave', ...order }),

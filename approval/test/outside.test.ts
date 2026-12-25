@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { describe, test } from 'node:test'
 import { GitHub } from '../github.ts'
-import { Outside } from '../outside.ts'
+import { nobodyLooks } from '../nobody-looks.ts'
+import { lastSign, Outside } from '../outside.ts'
 import { cell } from './begin.ts'
 import { FakeGitHub } from './fake-github.ts'
 import { files } from './people.ts'
@@ -43,7 +44,7 @@ describe('The check from outside', () => {
   test('all is well: no word, and only the pages of apps that are open to the public are asked', async t => {
     const s = await begin(t)
     assert.deepEqual(await s.minutes(3), [])
-    assert.deepEqual([...s.github.repos.values()].flatMap(r => r.issues), [])
+    assert.deepEqual([...s.github.repos.values()].flatMap(r => r.issues).map(i => [i.title, i.state]), [['The last look from outside', 'closed']], 'only the sign of life')
     assert.deepEqual(s.said, [])
   })
   test('an alarm of an app is one issue in its repository, with a page and a person', async t => {
@@ -158,10 +159,11 @@ describe('The check from outside', () => {
     s.it.broken = true
     assert.deepEqual(await s.minutes(1), [])
     assert.deepEqual(await s.minutes(1), ['look at what came past us'])
-    assert.equal(s.issues('guardrails')[0].title, 'Alarm: Nobody can see what came past us from outside. The journal of pave-outside on the approval machine says why')
+    const alarm = s.issues('guardrails').find(i => i.labels[0].name === 'alarm')
+    assert.equal(alarm.title, 'Alarm: Nobody can see what came past us from outside. The journal of pave-outside on the approval machine says why')
     s.it.broken = false
     await s.minutes(6)
-    assert.equal(s.issues('guardrails')[0].state, 'closed')
+    assert.equal(alarm.state, 'closed')
   })
   const BROKEN = { 'apps/payouts/production.yaml': 'a: 1\na: 2\n' }
   test('one file that can\'t be read hides one app, and no other page', async t => {
@@ -203,6 +205,7 @@ describe('The check from outside', () => {
     s.it.alerts = arrive.slice(0, 2)
     s.it.late = '2026-12-28T09:50:00Z'
     assert.deepEqual(await s.minutes(2), ['no-figures production', 'platform pave/pave-api'])
+    assert.match(s.issues('clusters').find(i => /from production/.test(i.title)).body, /Since 09:56 UTC/, 'the sign went out at 10:01, five minutes after the last figure')
     s.down.add('metrics'); s.down.add('api')
     assert.deepEqual((await s.minutes(2)).sort(), ['no-figures the monitoring', 'platform pave/pave-api'])
     assert.match(s.issues('clusters').find(i => /Pave/.test(i.title)).body, /alarms\/pave-is-silent/)
@@ -250,5 +253,37 @@ describe('The check from outside', () => {
     assert.equal(issue.title, 'Alarm: something for Security')
     assert.doesNotMatch(JSON.stringify(issue), /abcdef|came past/)
     assert.match(issue.body, /For Security: Amara Mensah or Daniel Cho\./)
+  })
+  test('it leaves a sign of life every ten minutes, always in the same closed issue', async t => {
+    const s = await begin(t), signs = () => s.issues('guardrails').map(i => [i.state, /<!-- looked (\S+) -->/.exec(i.body)?.[1]])
+    await s.minutes(1)
+    assert.deepEqual(signs(), [['closed', '2026-12-28T10:01:00.000Z']])
+    await s.minutes(9)
+    assert.deepEqual(signs(), [['closed', '2026-12-28T10:01:00.000Z']], 'not each minute: GitHub counts our questions')
+    await s.minutes(1)
+    assert.deepEqual(signs(), [['closed', '2026-12-28T10:11:00.000Z']])
+    s.forget()                                   // the machine was made anew
+    await s.minutes(1)
+    assert.deepEqual(signs(), [['closed', '2026-12-28T10:12:00.000Z']])
+  })
+  test('nobody looks: GitHub opens one alarm after half an hour, and closes it when somebody looks again', async t => {
+    const s = await begin(t), look = { site: 'https://pavedroads.dev', approve: '', mine: '', store: '', clusters: [], timed: [], at: () => '' }, github = new GitHub({ address: s.github.address, organisation: 'pavedroads', give: async () => ({ token: 'test', expires_at: '2099-01-01T00:00:00Z' }) })
+    const ask = async (time: string): Promise<string> => { const said: string[] = []; await nobodyLooks(github, look, () => new Date(time), line => said.push(line)); return said.join() }, alarms = () => s.issues('guardrails').filter(i => i.labels[0].name === 'alarm')
+    await s.minutes(1)                           // the last look, at 10:01
+    assert.equal(await ask('2026-12-28T10:30:00Z'), 'the last look was at 10:01 UTC on 28 December')
+    assert.deepEqual(alarms(), [])
+    assert.match(await ask('2026-12-28T10:32:00Z'), /^nobody has looked since 2026-12-28T10:01:00.000Z: guardrails\/2$/)
+    assert.match(await ask('2026-12-28T10:47:00Z'), /still nobody looks, guardrails\/2 is open/)
+    assert.equal(alarms().length, 1)
+    assert.match(alarms()[0].body, /Since 10:01 UTC on 28 December\.\nWhat to do: https:\/\/pavedroads\.dev\/alarms\/nobody-looks\/\nOn call: Yuki Tanaka, then Mateo Ruiz\./)
+    s.at('2026-12-28T10:59:00Z')
+    await s.minutes(1)                           // the machine is back at 11:00
+    await ask('2026-12-28T11:02:00Z')
+    assert.deepEqual([alarms()[0].state, alarms()[0].said], ['closed', ['Somebody looks again, at 11:00 UTC on 28 December for the last time. It took 59 minutes.']])
+  })
+  test('a sign that a stranger wrote is none', async t => {
+    const s = await begin(t), github = new GitHub({ address: s.github.address, organisation: 'pavedroads', give: async () => ({ token: 'test', expires_at: '2099-01-01T00:00:00Z' }) })
+    s.issues('guardrails').push({ number: 1, state: 'open', user: { login: 'a-stranger' }, labels: [{ name: 'sign-of-life' }], body: '<!-- looked 2026-12-28T10:29:00.000Z -->' })
+    assert.equal(await lastSign(github), undefined)
   })
 })

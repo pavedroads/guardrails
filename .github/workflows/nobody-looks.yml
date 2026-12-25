@@ -1,0 +1,23 @@
+# Who notices when the approval machine stands still? All other alarms come from there. So GitHub reads the last sign of the look from outside, on a machine of its own.
+# GitHub's own timer is often some minutes late, and at busy times it leaves one out. That is why it asks four times an hour.
+name: nobody looks
+on:
+  schedule: [{cron: '4,19,34,49 * * * *'}]
+  workflow_dispatch:
+permissions: {}
+concurrency: {group: nobody-looks, cancel-in-progress: false}
+jobs:
+  nobody-looks:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write      # an alarm, here
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: main, persist-credentials: false}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: {node-version: 26.15.1, package-manager-cache: false}
+      - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund --silent
+      - run: node approval/nobody-looks.ts
+        env: {GH_TOKEN: '${{ github.token }}'}

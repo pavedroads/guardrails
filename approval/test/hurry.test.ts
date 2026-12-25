@@ -108,6 +108,72 @@ describe('Going back and stopping wait for nobody', () => {
     assert.deepEqual([alarm.state, alarm.said.length], ['closed', 2])
     assert.match(alarm.said.at(-1), /^The block of the image is over since .* UTC\. Two people agreed\.$/)
   })
+  test('their yes to end something counts no more either, after that was not me and after they were put out', async t => {
+    for (const away of ['that was not me', 'put out']) {
+      const s = await hour(t), amara = await s.person('amara-mensah'), tom = await s.person('tom-okafor'), daniel = await s.person('daniel-cho')
+      const { to } = await amara.touch(`/hurry/block/${OTHER.slice(7)}`)
+      assert.match((await tom.touch(to!)).say, /One more has to say it/)
+      if (away === 'put out') await amara.touch('/hurry/out/tom-okafor'); else await tom.v.ask('POST', '/not-me/key', {})
+      assert.match((await daniel.touch(to!)).say, /One more has to say it/, away)
+      assert.equal(s.approval.hurry.open('block').length, 1, away)
+      assert.match((await amara.touch(to!)).say, /It is over/, away)
+    }
+  })
+  for (const then of ['put out', 'not me for another yes', 'not me without a name']) test(`the no of that was not me stands, whatever comes after it: ${then}`, async t => {
+    const s = await hour(t), sofia = await s.person('sofia-marques'), amara = await s.person('amara-mensah'), { number, head } = s.change('an-owner'), id = `refunds/${number}`, live = s.release()
+    await s.approval.round()
+    await sofia.yes(id); await sofia.yes(live.id)
+    await sofia.v.ask('POST', `/not-me/${s.approval.hurry.mine('sofia-marques').find(m => m.request === id)!.id}`, {})
+    await s.approval.round()
+    if (then === 'put out') await amara.touch('/hurry/out/sofia-marques'); else await sofia.v.ask('POST', then === 'not me without a name' ? '/not-me/key' : `/not-me/${s.approval.hurry.mine('sofia-marques').find(m => m.request === live.id)!.id}`, {})
+    await s.approval.round()
+    assert.deepEqual([s.check(id, head).conclusion, s.check(id, head).output.title], ['failure', 'Sofia said no: The yes with this name was not theirs'])
+  })
+  test('our half of it is whole before GitHub is asked anything, and nothing of it stands when it breaks in the middle', async t => {
+    const s = await hour(t), sofia = await s.person('sofia-marques'), live = s.release(), { hurry, keep, passkeys } = s.approval
+    await s.approval.round(); await sofia.yes(live.id)
+    const { id } = hurry.mine('sofia-marques')[0]!, letIn = (): boolean => keep.wasLetIn('deployments', live.number, live.head) !== undefined
+    const { stop } = keep
+    keep.stop = () => { throw new Error('the power went') }
+    await assert.rejects(hurry.notMe('sofia-marques', id), /the power went/)
+    assert.deepEqual([hurry.open().length, letIn(), passkeys.keysOf('sofia-marques').length], [0, true, 0], 'only their key is shut')
+    keep.stop = stop
+    // GitHub never answers. What this machine decides itself stands before the first question to it.
+    s.approval.desk.one = () => new Promise(() => {})
+    void hurry.notMe('sofia-marques', id)
+    await new Promise(done => setImmediate(done))
+    assert.deepEqual([hurry.open().map(e => e.what), letIn(), keep.answers(live.id, s.approval.desk.open.get(live.id)!.request.sheet.digest).map(a => a.answer)], [['not-me', 'block'], false, ['no']])
+  })
+  test('said to Pave while we can not do our half: it comes again until it is done', async t => {
+    const s = await hour(t), sofia = await s.person('sofia-marques'), live = s.release(), { hurry, keep } = s.approval, { stop } = keep
+    await s.approval.round(); await sofia.yes(live.id)
+    s.it.records = [{ record: 'R-1077', ask: 'release', asked: { person: 'leila-haddad', at: '2026-12-25T10:00:00Z' }, notMe: [{ person: 'sofia-marques', at: '2026-12-25T10:05:00Z' }] }]
+    keep.stop = () => { throw new Error('the power went') }
+    await s.approval.round()
+    assert.deepEqual([hurry.open().length, s.said.some(l => /R-1077: sofia-marques says it was not them, and our half is not done yet/.test(l))], [0, true])
+    keep.stop = stop
+    await s.approval.round()
+    assert.deepEqual(hurry.open().map(e => e.what), ['not-me', 'block'])
+  })
+  test('the image that came in with it: its page names the app, says who carries the line, and nobody is asked twice when it ends', async t => {
+    const s = await hour(t), sofia = await s.person('sofia-marques'), live = s.release()
+    await s.approval.round(); await sofia.yes(live.id)
+    s.it.silent = true
+    await sofia.v.ask('POST', `/not-me/${s.approval.hurry.mine('sofia-marques')[0]!.id}`, {})
+    const { n } = s.approval.hurry.open('block')[0]!, page = (): Promise<string> => sofia.page(`/hurry/${n}`)
+    assert.match(await page(), /<h1>refunds v1\.1\.0 is blocked<\/h1>/)
+    assert.doesNotMatch(await page(), /<b>Done<\/b> Pave/)
+    s.it.silent = false
+    await s.later(); await s.later()
+    assert.match(await page(), /<b>Done<\/b> Pave: Pave brings the line together with R-1077/)
+  })
+  test('a yes that was used for a look or a secret stays "was used" in the list', async t => {
+    const s = await hour(t), sofia = await s.person('sofia-marques'), { keep, hurry } = s.approval
+    for (const n of [1080, 1081]) keep.answered({ request: `R-${n}`, digest: 'd', head: '', account: 'sofia-marques', standIn: true, answer: 'yes', reason: '' }, 'Let Owen Price look into refunds\nApp: refunds, team checkout', {})
+    keep.setFact('answered R-1080', 'passes')
+    await sofia.v.ask('POST', '/not-me/key', {})
+    assert.deepEqual(hurry.mine('sofia-marques').map(m => [m.request, m.state]).sort(), [['R-1080', 'went on'], ['R-1081', 'asked again']])
+  })
   test('that was not me, said to Pave: this machine does its half, and calls nobody a second time', async t => {
     const s = await hour(t), sofia = await s.person('sofia-marques'), live = s.release()
     await s.approval.round(); await sofia.yes(live.id)
@@ -421,6 +487,18 @@ describe('Pave brings what Security has decided already', () => {
     assert.match(await plainly('/hurry/1'), new RegExp(`Done Clusters: the line is off the list that they follow The clusters go on refusing it until somebody from Platform takes it back on their machine: blocked/lift ${OTHER}`))
     await s.approval.round()
     assert.match([...s.github.repos.values()].flatMap(r => r.issues as any[]).find(i => /^An image was blocked/.test(i.title)).said.at(-1), /UTC\. One person agreed, because there is no second real one yet\.$/)
+  })
+  test('the line of an image that came in with that was not me: the two who end the block are enough for it too', async t => {
+    const line = `# nothing yet\n- ${OTHER} # R-2001\n`, s = await hour(t, TWO)
+    await owners(s)
+    await (await s.person('an-owner')).touch(`/hurry/block/${'b'.repeat(64)}`)
+    s.approval.keep.db.exec(`UPDATE hurry SET more = '{"because":7}' WHERE n = 1`)
+    s.github.push('guardrails', 'main', PAVE, { 'blocked.yaml': line }); s.approval.around.forget()
+    for (const name of ['an-owner', 'another-owner']) await (await s.person(name)).touch('/hurry/1')
+    await s.approval.round()
+    const away = pull(s, 'guardrails', { 'blocked.yaml': '# nothing yet\n' }, /R-\d+/.exec(s.approval.hurry.steps(1).find(step => step.step === 'pave again')!.says!)![0])
+    await s.approval.round()
+    assert.equal(s.github.check('guardrails', away.head).conclusion, 'success', s.github.check('guardrails', away.head).output.title)
   })
   test('the line of a blocked image: the touch of a real person counts for it, a played one does not', async t => {
     const line = `# nothing yet\n- ${OTHER} # R-2001\n`

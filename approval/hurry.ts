@@ -78,7 +78,7 @@ export class Hurry {
     if (!change.byPave || !record || !['org', 'guardrails'].includes(change.repository)) return
     for (const e of this.all()) {
       const back = e.ended !== undefined && this.recordOf(e.n, 'pave again') === record
-      if (e.more.because || !(back || (!e.ended && e.record === record))) continue
+      if ((e.more.because && !back) || !(back || (!e.ended && e.record === record))) continue
       const fits = e.what === 'block' ? change.files.length === 1 && change.files[0]!.path === 'blocked.yaml' && onlyLine(change.files[0]!, e.about, back) && !(back && this.open('block').some(b => b.about === e.about))
         : e.what === 'out' && !back && change.files.length > 0 && change.files.every(f => onlyWithout(f, e.about, e.more.accounts ?? []))
       if (!fits) continue
@@ -161,9 +161,14 @@ export class Hurry {
   /** One touch, and it counts. */
   async start(choice: Choice, by: string, standIn: boolean, reason: string, text: string, proof: object): Promise<Event> {
     const e = this.#write(choice.what, choice.about, choice.more, by, standIn, reason, text, proof)
-    if (e.what === 'out') for (const account of [e.about, ...e.more.accounts ?? []]) { this.#o.keep.takeBack(account, `${by} put them out`); this.#o.passkeys.out(account) }
+    if (e.what === 'out') for (const account of [e.about, ...e.more.accounts ?? []]) { this.#o.keep.takeBack(account, `${by} put them out`); this.#unsay(account); this.#o.passkeys.out(account) }
     this.#after()
     return e
+  }
+
+  /** Ending something takes a yes too. One of theirs counts no more there either, for as long as it has not ended. */
+  #unsay(account: string): void {
+    for (const { n } of this.#db.prepare('DELETE FROM hurry_ends WHERE account = ? AND n IN (SELECT n FROM hurry WHERE ended IS NULL) RETURNING n').all(account) as { n: number }[]) (this.#o.log ?? console.log)(`in a hurry, ${n}: the yes of ${account} to end it does not count any more`)
   }
 
   /** The last yeses with my name. */
@@ -176,30 +181,36 @@ export class Hurry {
 
   /** "That was not me." It needs no key, because the key may be in the wrong hand. `id`: the yes that was not mine. */
   async notMe(me: string, id?: number, heardBy: 'us' | 'Pave' = 'us', record?: string): Promise<Event> {
-    const { company } = await this.around.now(), standIn = !company.accounts.has(me)
+    // Their key says who they are when GitHub is silent and nobody knows our lists: this stops for nobody.
+    const standIn = await this.around.now().then(({ company }) => !company.accounts.has(me), () => this.#o.passkeys.keysOf(me, true).some(k => k.stand_in === 1))
     const a = id === undefined ? undefined : this.#db.prepare("SELECT * FROM answers WHERE rowid = ? AND account = ? AND answer = 'yes'").get(id, me) as any
     if (id !== undefined && !a) throw new Refused('No yes with this number has your name.')
     const said = String(a?.text ?? ''), image = /^Image: .*?(sha256:[0-9a-f]{64})/m.exec(said)?.[1], named = record ?? /^Run record: (R-\d+)/m.exec(said)?.[1] ?? /^(R-\d+)$/.exec(a?.request ?? '')?.[1]
     const had = this.open('not-me').find(e => e.about === me && e.more.request === a?.request && e.more.record === named)
     if (had) return had
-    const name = standIn ? full(me) : me, e = this.#write('not-me', me, { name, ...(a ? { request: a.request } : {}), ...(named ? { record: named } : {}), ...(image ? { image } : {}) }, me, standIn, a ? `The yes to "${said.split('\n')[0]}" was not theirs` : named ? `${named} was not theirs` : 'Somebody else may have their sign-in or their key', said, {})
-    if (heardBy === 'Pave') for (const step of ['issue', 'pave']) this.#done(e.n, step, 'Pave has done it')          // they said it there, and Pave called Security already
-    // What was let in and is not merged yet stops here. What is merged goes back through Pave.
-    const [, repository, number] = /^(.+)\/(\d+)$/.exec(a?.request ?? '') ?? []
-    if (repository) this.#o.keep.stop(repository, Number(number), a.head)
-    this.#o.keep.takeBack(me, 'they said: that was not me')
+    const name = standIn ? full(me) : me, [, repository, number] = /^(.+)\/(\d+)$/.exec(a?.request ?? '') ?? []
+    const no = (digest: string, head: string, text: string): void => this.#o.keep.answered({ request: a.request, digest, head, account: me, standIn: a.stand_in === 1, answer: 'no', reason: 'The yes with this name was not theirs' }, text, {})
+    // All of our half, before anybody else is asked anything. When this machine stops in the middle, nothing of it stands, and whoever says it once more is heard.
     this.#o.passkeys.suspend(me)
-    if (a) {
-      // Their no counts for the request as it stands now, also when its text has changed since the yes.
-      const now = repository ? (await this.desk.one(repository, Number(number)).catch(() => undefined))?.request : this.desk.open.get(a.request)?.request
-      this.#o.keep.answered({ request: a.request, digest: now?.sheet.digest ?? a.digest, head: now?.head ?? a.head, account: me, standIn: a.stand_in === 1, answer: 'no', reason: 'The yes with this name was not theirs' }, now?.sheet.text ?? said, {})
-    }
-    if (image && !this.open('block').some(b => b.about === image)) {
-      const block = this.#write('block', image, { because: e.n }, me, standIn, `It came in with a yes that was not from ${name}`, said, {})
-      this.#done(block.n, 'issue', `Security is called for both: number ${e.n}`)
-      if (named) this.#done(block.n, 'pave', `Pave brings the line together with ${named}`)
-    }
+    const e = this.#o.keep.together(() => {
+      const e = this.#write('not-me', me, { name, ...(a ? { request: a.request } : {}), ...(named ? { record: named } : {}), ...(image ? { image } : {}) }, me, standIn, a ? `The yes to "${said.split('\n')[0]}" was not theirs` : named ? `${named} was not theirs` : 'Somebody else may have their sign-in or their key', said, {})
+      if (heardBy === 'Pave') for (const step of ['issue', 'pave']) this.#done(e.n, step, 'Pave has done it')          // they said it there, and Pave called Security already
+      // What was let in and is not merged yet stops here. What is merged goes back through Pave.
+      if (repository) this.#o.keep.stop(repository, Number(number), a.head)
+      this.#o.keep.takeBack(me, 'they said: that was not me')
+      this.#unsay(me)
+      if (a) no(a.digest, a.head, said)
+      if (image && !this.open('block').some(b => b.about === image)) {
+        const app = /^App: ([a-z0-9-]+)/m.exec(said)?.[1], version = /^Version: .*?([^\s]+)$/m.exec(said)?.[1]
+        const block = this.#write('block', image, { because: e.n, ...(app && version ? { app, version } : {}) }, me, standIn, `It came in with a yes that was not from ${name}`, said, {})
+        this.#done(block.n, 'issue', `Security is called for both: number ${e.n}`)
+      }
+      return e
+    })
     this.#after()
+    // Their no counts for the request as it stands now too, when its text has changed since the yes.
+    const now = !a ? undefined : repository ? (await this.desk.one(repository, Number(number)).catch(() => undefined))?.request : this.desk.open.get(a.request)?.request
+    if (now && now.sheet.digest !== a.digest) no(now.sheet.digest, now.head, now.sheet.text)
     if (repository) await this.desk.one(repository, Number(number)).then(seen => seen && this.desk.settle(seen)).catch(() => { /* the next round does it */ })
     return e
   }
@@ -271,9 +282,10 @@ export class Hurry {
       for (const { person } of said.notMe ?? []) {
         const fact = `not me ${said.record} ${person}`
         if (!NAME.test(String(person)) || this.#o.keep.fact(fact)) continue
-        this.#o.keep.setFact(fact, new Date().toISOString())
         const a = this.#db.prepare("SELECT rowid AS id FROM answers WHERE account = ? AND answer = 'yes' AND text LIKE ? ORDER BY rowid DESC LIMIT 1").get(person, `%Run record: ${said.record}%`) as { id: number } | undefined
-        await this.notMe(String(person), a?.id, 'Pave', said.record)
+        // It counts as heard when it is done, and never before. What fails here comes again in the next round, and holds up nothing else.
+        try { await this.notMe(String(person), a?.id, 'Pave', said.record); this.#o.keep.setFact(fact, new Date().toISOString()) }
+        catch (error) { (this.#o.log ?? console.log)(`${said.record}: ${person} says it was not them, and our half is not done yet: ${(error as Error).message}`) }
       }
     }
   }
@@ -306,6 +318,12 @@ export class Hurry {
       if (!all.every(Boolean)) throw new Error('The sign-in has not done it yet')
       if (!this.orders(e.n).some(o => o.step === step && o.went === 'taken')) return 'The sign-in has done it'
       return again ? 'Pave has the order that opens it again' : e.what === 'not-me' ? 'Pave has the order that ends every one of theirs. They sign in anew' : 'Pave has the order that ends it'
+    }
+    // The block that came with "that was not me" needs no order of its own: Pave brings its line together with that one.
+    const first = e.what === 'block' && !again && e.more.because ? this.one(e.more.because) : undefined
+    if (first?.more.record) {
+      if (!this.steps(first.n).find(s => s.step === 'pave')?.done) throw new Error('It waits for the order that goes to Pave first')
+      return `Pave brings the line together with ${first.more.record}`
     }
     const { app, version, image, record = again ? e.record : undefined } = e.more
     const said = await send(await pave.hurry({ order: again ? `${e.what} again` : e.what, about: e.about, by: e.by, reason: e.reason, n: e.n, at: e.at, ...(e.standIn ? { rehearsal: true } : {}), app, version, image, record, ...(again ? { people: this.ends(e.n).map(y => y.account) } : {}) }))

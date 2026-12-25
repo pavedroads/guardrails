@@ -99,7 +99,7 @@ function one(choice: Choice, path: string, me: string, hurry: Hurry, { company }
 <h1>${safe(choice.heading)}</h1>
 <p class="exactly">${safe(about)}</p>
 ${choice.refusal ? `<section class="answer"><p class="refusal">${safe(choice.refusal)}</p></section>` : `<section class="answer hurry" data-path="${safe(path)}">
-<label for="reason">${safe(choice.why)} One sentence.</label><textarea id="reason" maxlength="300" rows="2" autofocus></textarea>
+<label for="reason">${safe(choice.why)} One sentence. It stays for ten years, so no names of customers.</label><textarea id="reason" maxlength="300" rows="2" autofocus></textarea>
 <button type="button" id="go" class="stop">${safe(choice.button)}</button>
 <p id="say" role="status" aria-live="polite"></p>
 </section>`}

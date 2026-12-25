@@ -31,11 +31,17 @@ const unwritten = (fact: string): string => {
   const [, where, what] = /\benvironments (\S+) (\S+)$/.exec(fact) ?? []
   return !what ? 'none' : what === 'copies' ? `not written, so ${where === 'production' ? 2 : 1}` : 'not written'
 }
+/** Of a long list somebody wants to know what comes and what goes, and not to compare it name by name. */
+const inList = (was = '', is = ''): string | undefined => {
+  const names = (list: string): string[] => /^\[.*\]$/.test(list) ? list.slice(1, -1).split(', ') : [], before = names(was), after = names(is)
+  const come = after.filter(n => !before.includes(n)), gone = before.filter(n => !after.includes(n)), stay = after.length - come.length
+  return stay > 3 && come.length + gone.length ? [...come.map(n => `none → ${n}`), ...gone.map(n => `${n} → gone`), `${stay} others stay`].join(', ') : undefined
+}
 /** Each value of a file that will be another one: `api: copies: 2 → 3`. `shown`: facts that stand on the page already, by their whole name, because a component may be called `image` too. */
 export function valuesOf(file: File, shown: string[] = []): string[] {
   const before = readFile(file.before)
   let after: any
   try { after = file.after ? parse(file.after) : undefined } catch { return [`${file.path} can't be read`] }
   const name = (fact: string): string => fact.replace(/^(components|resources|members) (\S+) ?/, (_, _part, one) => `${one}: `)
-  return difference(before, after).filter(l => !['apiVersion', 'kind', ...shown].includes(l.fact)).map(l => `${name(l.fact)}: ${before === undefined ? l.is : after === undefined ? `${l.was} → gone` : `${l.was ?? unwritten(l.fact)} → ${l.is ?? unwritten(l.fact)}`}`.replace(/: : /, ': '))
+  return difference(before, after).filter(l => !['apiVersion', 'kind', ...shown].includes(l.fact)).map(l => `${name(l.fact)}: ${before === undefined ? l.is : after === undefined ? `${l.was} → gone` : inList(l.was, l.is) ?? `${l.was ?? unwritten(l.fact)} → ${l.is ?? unwritten(l.fact)}`}`.replace(/: : /, ': '))
 }

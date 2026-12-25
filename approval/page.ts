@@ -36,7 +36,9 @@ export const wordPage = (title: string, text: string, me?: string, link?: { to: 
 
 /** The names of things that a program compares. They stand below what a person decides. */
 const EXACT = ['Image', 'File', 'Run record', 'Pull request', 'Commit', 'Sealed value']
-const word = (seen: Seen): string => seen.state === 'waits' ? 'Waits' : seen.state === 'no' ? 'No' : 'Goes on'
+/** Pave merges what Pave has opened. What a person has opened waits for a person, also after every yes. */
+export const byHand = ({ ask, afterwards, change }: Seen['request']): boolean => !ask && !afterwards && !change.byPave
+const word = (seen: Seen): string => seen.state === 'waits' ? 'Waits' : seen.state === 'no' ? 'No' : byHand(seen.request) ? 'May be merged' : 'Goes on'
 
 /** `noKey`: they are asked, and no passkey of theirs counts. */
 export type ForMe = { me: string, refusal?: string, noKey?: 'none' | 'waits', mayNo: boolean, before?: Earlier, waitsForPave: boolean }
@@ -59,6 +61,7 @@ ${mine.before ? since(seen, mine.before) : ''}
 <section class="answer" data-request="${safe(request.id)}" data-digest="${safe(sheet.digest)}">
 ${mine.refusal ? `<p class="refusal">${safe(mine.refusal)}</p>` : mine.noKey ? `<p class="refusal">${NO_KEY[mine.noKey]}</p>` : `<p>You are asked. Your passkey signs the lines above, and nothing else.</p>\n<button type="button" id="yes">Say yes</button>`}
 ${mine.mayNo && seen.state !== 'passes' ? `<details><summary>Say no</summary><label for="reason">Why? They read this, and it stays for ten years, so no names of customers.</label><textarea id="reason" maxlength="300" rows="3"></textarea><button type="button" id="no" class="quiet">Say no</button></details>` : ''}
+${seen.state === 'passes' && byHand(request) ? `<p>Nobody merges it by itself. <a href="${safe(request.url)}">Merge it on GitHub</a>.</p>` : ''}
 <p id="say" role="status" aria-live="polite"></p>
 </section>
 ${request.ask ? '' : `<details class="theirs"><summary>What ${request.afterwards ? 'the commit' : 'the pull request'} says about itself</summary>
@@ -77,7 +80,8 @@ function since({ request }: Seen, before: Earlier): string {
 
 /** `looking`: the first round after a start has not ended, so nobody can say yet that nothing waits. */
 export function homePage(me: string, mine: Seen[], others: Seen[], news: News[], looking = false): string {
-  const row = (s: Seen): string => `<li><a href="/requests/${safe(s.request.id)}">${safe(s.request.sheet.heading)}</a><span>${safe(s.request.id)}. ${safe(s.title)}</span></li>`
+  // Many of them are called "Read a change in pave". What the pull request calls itself tells them apart, as a quotation.
+  const row = (s: Seen): string => `<li><a href="/requests/${safe(s.request.id)}">${safe(s.request.sheet.heading)}</a>${!s.request.ask && s.request.theirs.title ? `<q>${safe(s.request.theirs.title)}</q>` : ''}<span>${safe(s.request.id)}. ${safe(s.title)}</span></li>`
   return shell('Paved Roads approvals', `
 <h1>${mine.length ? `${mine.length === 1 ? 'One request waits' : `${mine.length} requests wait`} for you` : looking ? 'We are still looking' : 'Nothing waits for you'}</h1>
 ${looking ? '<p>We have just started. In two minutes everything that waits for you stands here.</p>' : ''}
@@ -96,7 +100,7 @@ export function keysPage(me: string, own: KeyRow[], waiting: KeyRow[], mayAdd: b
   const row = (k: KeyRow, button: boolean): string => `<li data-key="${safe(k.id)}"><span>${safe(full(k.account))}, made ${clock(k.made)}, number ${safe(k.id.slice(0, 12))}</span>${k.confirmed ? '<b>Counts</b>' : button ? '<button type="button" class="confirm">Confirm with my key</button>' : '<b>Waits for its yes</b>'}${off(k)}</li>`
   return shell('My passkeys', `
 <h1>My passkeys</h1>
-<ul class="list keys">${own.map(k => row(k, counts > 0)).join('') || '<li><span>You have none here yet.</span></li>'}</ul>
+<ul class="list keys">${own.map(k => row(k, counts > 0)).join('') || `<li><span>You have none here yet.${mayAdd ? ' The one that you sign in with is another one, and says yes to nothing.' : ''}</span></li>`}</ul>
 ${next}
 ${mayAdd ? '<p>A new passkey counts only after your old one, or somebody from Security, has confirmed it.</p>\n<button type="button" id="new-key">Make a passkey on this device</button>' : '<p>You are played in a rehearsal, so your passkey is one of code. It counts for apps of invented teams only.</p>'}
 ${waiting.length ? `<h2>Passkeys of others that wait for Security</h2>\n<p>Ask them in person, or in a call, before you confirm one.</p>\n<ul class="list keys">${waiting.map(k => row(k, true)).join('')}</ul>` : ''}

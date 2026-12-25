@@ -157,7 +157,8 @@ export function judge(change: Change, company: Company, facts: Facts): Verdict {
 }
 
 export function wrote(change: Change, c: Company): string {
-  const names = [...new Set(change.writers.map(w => shortName(c, nameIn(c, ownerOf(change, c), w))))]
+  // Only in the apps of invented teams somebody real goes by the name that they play. Where real people count, "Amara wrote it, u-ways said yes" would name one person as two.
+  const played = isRehearsal(change, c), names = [...new Set(change.writers.map(w => shortName(c, played ? nameIn(c, ownerOf(change, c), w) : w)))]
   if (change.robot) return `${change.robot} wrote it`
   if (change.agent) return `The agent ${change.agent} wrote it`
   if (change.strangers) return names.length ? `${list(names, 'and')} and somebody from outside wrote it` : 'Somebody from outside wrote it'

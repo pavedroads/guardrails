@@ -64,7 +64,7 @@ export class Outside {
 
   async run(): Promise<Trouble[]> {
     const company = await this.company(), all: Trouble[] = [], { log } = this.#o
-    let whole = true
+    const unseen = new Set<string>()
     this.#blind = new Set()
     const parts: { what: string, word: string, look: () => Promise<Trouble[]> }[] = [
       { what: 'our own pages', word: 'page-does-not-open', look: () => this.#own() }, { what: 'the pages of the apps', word: 'page-does-not-open', look: () => this.#apps(company) }, { what: 'the alarms that ring', word: 'no-figures', look: () => this.#alerts(company) },
@@ -73,14 +73,13 @@ export class Outside {
     ]
     for (const { what, word, look } of parts) {
       let bad = false
-      try { all.push(...await look()) } catch (error) { bad = true; whole = false; log(`one part of the look did not end, ${what}: ${(error as Error).message}`) }
+      try { all.push(...await look()) } catch (error) { bad = true; unseen.add(word); log(`one part of the look did not end, ${what}: ${(error as Error).message}`) }
       // A look that sees nothing is a trouble of its own, or nobody would miss it.
       const since = this.#since(`look ${what}`, bad)
       if (since) all.push({ key: `look at ${what}`, word, says: `Nobody can see ${what} from outside. The journal of pave-outside on the approval machine says why.`, since, repository: 'guardrails', tier: 'standard' })
     }
     for (const key of new Set(all.map(t => t.key))) try { await this.#open(all.filter(t => t.key === key), company) } catch (error) { log(`${key}: ${(error as Error).message}`) }
-    // Whoever saw only half of it can't say that something is over.
-    if (whole) try { await this.#over(all) } catch (error) { log(`${(error as Error).message}`) }
+    try { await this.#over(all, unseen) } catch (error) { log(`${(error as Error).message}`) }
     try { await this.#sign() } catch (error) { this.#setNote('sign', ''); log(`the sign of life: ${(error as Error).message}`) }
     return all
   }
@@ -101,8 +100,13 @@ export class Outside {
   async company(): Promise<Company | undefined> {
     const { github } = this.#o, files = new Map<string, string>()
     try {
-      for (const path of ['accounts.yaml', 'repositories.yaml', 'rota.yaml', 'teams/security.yaml', 'teams/platform.yaml']) { const text = await github.file('org', path, 'main'); if (text !== undefined) files.set(path, text) }
-      return readCompany(files, this.#o.now())
+      const { json } = await github.get('org', 'git/trees/main?recursive=1'), teams: string[] = json.tree.map((f: any) => String(f.path)).filter((p: string) => /^teams\/[a-z0-9-]+\.yaml$/.test(p))
+      for (const path of ['accounts.yaml', 'repositories.yaml', 'rota.yaml', ...teams]) { const text = await github.file('org', path, 'main'); if (text !== undefined) files.set(path, text) }
+      try { return readCompany(files, this.#o.now()) } catch {
+        // One team's file with a mistake in it takes nobody else's name away. Then we don't know who of them is away.
+        for (const path of teams) if (path !== 'teams/security.yaml' && path !== 'teams/platform.yaml') files.delete(path)
+        return readCompany(files, this.#o.now())
+      }
     } catch { return undefined }
   }
 
@@ -144,6 +148,9 @@ export class Outside {
     const out: Trouble[] = []
     for (const [name, address, fine, repository, tier, key, app] of pages) {
       const says = await this.#answers(name, address, fine), since = this.#since(`page ${name}`, Boolean(says))
+      if (!says && app) this.#setNote(`was open ${name}`, 'yes')
+      // The file of a new app stands on main ten minutes before Pave opens its page. So one that was never open calls somebody only after half an hour.
+      if (since && app && !this.#note(`was open ${name}`) && this.#o.now().getTime() - Date.parse(since) < 30 * MINUTE) continue
       if (since) out.push({ key, word: 'page-does-not-open', says: says!, since, repository, tier, ...(app ? { app } : {}) })
     }
     return out
@@ -278,10 +285,10 @@ export class Outside {
 
   text(trouble: Trouble, company?: Company, released = ''): { title: string, body: string, assignees: string[] } {
     const { look, now } = this.#o, today = now().toISOString().slice(0, 10), week = [...company?.rota ?? []].filter(([from]) => from <= today).sort(([a], [b]) => a < b ? 1 : -1)[0]?.[1]
-    const people = trouble.security ? (company?.teams.get('security')?.members ?? []).filter(m => m.role === 'security' && !m.away).map(m => m.name) : [week?.first, week?.second].filter((n): n is string => Boolean(n))
+    const people = trouble.security ? (company?.teams.get('security')?.members ?? []).filter(m => m.role === 'security' && !m.away).map(m => m.name) : [week?.first, week?.second].filter((n): n is string => Boolean(n) && ![...company?.teams.values() ?? []].some(t => t.members.some(m => m.name === n && m.away)))
     // A name with an at sign rings a bell at GitHub, and there an invented name can belong to a stranger.
     const real = people.filter(p => company?.accounts.has(p)), named = people.map(p => real.includes(p) ? `@${p}` : quiet(full(p)))
-    const who = !named.length ? 'Nobody stands in the list of who is on call. Whoever reads this first, takes it.' : trouble.security ? `For Security: ${list(named, 'or')}.` : `On call: ${named.join(', then ')}.`
+    const who = !named.length ? `${week && !trouble.security ? 'Everybody who is on call this week is away.' : 'Nobody stands in the list of who is on call.'} Whoever reads this first, takes it.` : trouble.security ? `For Security: ${list(named, 'or')}.` : `On call: ${named.join(', then ')}.${named.length > 1 ? ' No answer within ten minutes? Call the second one yourself.' : ''}`
     const says = trouble.security ? `Something for Security to look at. It is told behind our sign-in only: ${look.approve}` : quiet(trouble.says)
     return {
       title: trouble.security ? 'Alarm: something for Security' : `Alarm: ${flat(trouble.says).replace(/\.$/, '')}`.slice(0, 200), assignees: real,
@@ -289,10 +296,12 @@ export class Outside {
     }
   }
 
-  async #over(all: Trouble[]): Promise<void> {
+  /** `unseen`: the words of what could not be looked at this time. Nobody can say that one of those is over, and everything else can end. */
+  async #over(all: Trouble[], unseen: Set<string>): Promise<void> {
     const { github, now, dry, log } = this.#o, at = now()
     for (const row of this.db.prepare('SELECT * FROM troubles WHERE ended IS NULL').all() as Row[]) {
       const wait = Math.min(OVER * 2 ** row.back, HOUR)
+      if (row.words.split(' ').some(word => unseen.has(word)) || (unseen.has('no-figures') && row.cluster)) continue
       if (dry || all.some(t => t.key === row.key) || this.#blind.has(row.cluster ?? '') || [...this.#blind].some(app => row.key.startsWith(component('production', `${app}-`))) || at.getTime() - Date.parse(row.last) < wait) continue
       const minutes = Math.max(1, Math.round((Date.parse(row.last) - Date.parse(row.since)) / MINUTE))
       await github.send('POST', row.repository, `issues/${row.number}/comments`, { body: `It is over since ${clock(row.last)}. It took ${minutes === 1 ? 'a minute' : minutes < 120 ? `${minutes} minutes` : `${Math.round(minutes / 60)} hours`}.` }, RIGHTS)

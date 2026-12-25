@@ -60,6 +60,20 @@ describe('The check from outside', () => {
     assert.doesNotMatch(issue.body, /@/, 'an invented person gets no at sign')
     assert.deepEqual(issue.assignees, [])
   })
+  test('whoever is away is not called, and with two names it says what to do when the first does not answer', async t => {
+    const s = await begin(t)
+    s.it.alerts.push(FAIL); await s.minutes(1)
+    assert.match(s.issues('refunds')[0].body, /On call: Yuki Tanaka, then Mateo Ruiz\. No answer within ten minutes\? Call the second one yourself\./)
+    const team = files().get('teams/checkout.yaml')!, away = await begin(t, { 'teams/checkout.yaml': team.replace('yuki-tanaka: approver', 'yuki-tanaka: {role: approver, away: true}') })
+    away.it.alerts.push(FAIL); await away.minutes(1)
+    assert.match(away.issues('refunds')[0].body, /On call: Mateo Ruiz\.\n/)
+    const nobody = await begin(t, { 'teams/checkout.yaml': team.replace('yuki-tanaka: approver', 'yuki-tanaka: {role: approver, away: true}'), 'rota.yaml': '2026-12-28: {first: yuki-tanaka}\n' })
+    nobody.it.alerts.push(FAIL); await nobody.minutes(1)
+    const mistake = await begin(t, { 'teams/checkout.yaml': 'name: [checkout\n' })
+    mistake.it.alerts.push(FAIL); await mistake.minutes(1)
+    assert.match(mistake.issues('refunds')[0].body, /On call: Yuki Tanaka, then Mateo Ruiz\./, 'a mistake in one file takes no name away')
+    assert.match(nobody.issues('refunds')[0].body, /Everybody who is on call this week is away\. Whoever reads this first, takes it\./)
+  })
   test('a real account on call gets the at sign and the issue', async t => {
     const s = await begin(t, { 'rota.yaml': '2026-12-28: {first: an-owner, second: elin-berg}\n' })
     s.it.alerts.push(FAIL)
@@ -135,7 +149,7 @@ describe('The check from outside', () => {
     await s.minutes(6)
     assert.equal(s.issues('refunds')[0].state, 'closed')
   })
-  test('a cluster without figures, or half a look, ends no alarm', async t => {
+  test('a cluster without figures ends no alarm, and a part that can not look keeps only its own alarms', async t => {
     const s = await begin(t)
     s.it.alerts.push(FAIL)
     await s.minutes(2)
@@ -146,13 +160,17 @@ describe('The check from outside', () => {
     s.down.add('metrics')
     await s.minutes(15)
     assert.equal(s.issues('refunds')[0].state, 'open')
+    s.it.past = [{ repository: 'refunds', commit: 'a'.repeat(40) }]
+    await s.minutes(2)
+    const past = s.issues('org').concat(s.issues('refunds'), s.issues('guardrails')).find((i: any) => i.title === 'Alarm: something for Security')
     s.down.clear(); s.it.alerts = [...arrive]
     s.it.broken = true
     await s.minutes(15)
-    assert.equal(s.issues('refunds')[0].state, 'open')
-    s.it.broken = false
+    assert.deepEqual([s.issues('refunds')[0].state, ...s.issues('clusters').map((i: any) => i.state)], ['closed', 'closed', 'closed'], 'the figures say that it is over')
+    assert.equal(past.state, 'open', 'nobody can see now what came past us, so nobody says that it is over')
+    s.it.broken = false; s.it.past = []
     await s.minutes(6)
-    assert.deepEqual([s.issues('refunds')[0].state, ...s.issues('clusters').map((i: any) => i.state)], ['closed', 'closed', 'closed'])
+    assert.equal(past.state, 'closed')
   })
   test('a part of the look that sees nothing is a trouble of its own the second time', async t => {
     const s = await begin(t)
@@ -168,6 +186,7 @@ describe('The check from outside', () => {
   const BROKEN = { 'apps/payouts/production.yaml': 'a: 1\na: 2\n' }
   test('one file that can\'t be read hides one app, and no other page', async t => {
     const s = await begin(t)
+    await s.minutes(1)
     s.github.push('deployments', 'main', 'x', BROKEN)
     for (const name of ['portal', 'login', 'mine', 'refunds.production']) s.down.add(name)
     assert.deepEqual((await s.minutes(2)).sort(), ['platform openriti-control-plane/backstage', 'platform sign-in/keycloak', 'production refunds-api', 'the file of payouts', 'the page for a yes'])
@@ -191,6 +210,7 @@ describe('The check from outside', () => {
   })
   test('the alarm of an app stays open while its file can\'t be read', async t => {
     const s = await begin(t), whole = cell('production', { components: '{api: {type: api 3.1.0, openTo: {public: [read]}}}' })
+    await s.minutes(1)
     s.down.add('refunds.production')
     await s.minutes(2)
     s.down.clear(); s.github.push('deployments', 'main', 'x', { 'apps/refunds/production.yaml': 'a: 1\na: 2\n' })
@@ -244,8 +264,18 @@ describe('The check from outside', () => {
     assert.deepEqual(await s.minutes(2), ['the page for a yes'], 'an app that says such a thing about itself is no trouble, as long as it answers')
     assert.equal(s.issues('guardrails').find(i => i.labels[0].name === 'alarm').title, `Alarm: The page for a yes opens, and nothing goes on there: ${s.it.why}`)
   })
+  test('the page of a new app is not there yet: ten minutes call nobody, half an hour does', async t => {
+    const s = await begin(t)
+    s.down.add('refunds.production')
+    assert.deepEqual(await s.minutes(11), [], 'its file is on main, and Pave still puts it into the clusters')
+    assert.deepEqual(await s.minutes(21), ['production refunds-api'])
+    s.down.clear(); await s.minutes(6)
+    s.down.add('refunds.production')
+    assert.deepEqual(await s.minutes(2), ['production refunds-api'], 'it was open once, so now nobody waits')
+  })
   test('a page that does not open is an alarm the second time', async t => {
     const s = await begin(t)
+    await s.minutes(1)
     s.down.add('refunds.production')
     assert.deepEqual(await s.minutes(1), [])
     assert.deepEqual(await s.minutes(1), ['production refunds-api'])

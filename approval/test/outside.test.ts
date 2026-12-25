@@ -7,7 +7,7 @@ import { nobodyLooks } from '../nobody-looks.ts'
 import { lastSign, Outside } from '../outside.ts'
 import { cell } from './begin.ts'
 import { FakeGitHub } from './fake-github.ts'
-import { files } from './people.ts'
+import { files, teamText, workFiles } from './people.ts'
 
 const arrive = ['platform', 'nonprod', 'production'].map(cluster => ({ state: 'firing', labels: { alertname: 'FiguresArrive', alarm: 'figures-arrive', cluster }, annotations: { says: '' } }))
 const FAIL = { state: 'firing', activeAt: '2026-12-28T09:58:00.477107104Z', labels: { alertname: 'CallsFail', alarm: 'calls-fail', app: 'refunds', component: 'refunds-api', tier: 'critical', environment: 'production', cluster: 'production' }, annotations: { says: 'refunds-api: calls fail 20 times faster than its goal allows.' } }
@@ -56,30 +56,39 @@ describe('The check from outside', () => {
     assert.equal(more.length, 0)
     assert.equal(issue.title, 'Alarm: refunds-api: calls fail 20 times faster than its goal allows')
     assert.deepEqual(issue.labels, [{ name: 'alarm' }])
-    assert.match(issue.body, /On call: Yuki Tanaka, then Mateo Ruiz\./)
+    assert.match(issue.body, /\nOn call: Yuki Tanaka, then Mateo Ruiz \(both invented, the owner reads this\)\.\n/)
     assert.match(issue.body, /https:\/\/pavedroads\.dev\/alarms\/calls-fail\//)
     assert.doesNotMatch(issue.body, /@/, 'an invented person gets no at sign')
     assert.deepEqual(issue.assignees, [])
   })
+  test('it says who is invented, and tells nobody to call such a person', async t => {
+    const line = async (org = {}): Promise<string> => { const s = await begin(t, org); s.it.alerts.push(FAIL); await s.minutes(1); return /\n(On call: .*)\n/.exec(s.issues('refunds')[0].body)![1]! }, team = files().get('teams/checkout.yaml')!
+    assert.equal(await line(), 'On call: Yuki Tanaka, then Mateo Ruiz (both invented, the owner reads this).')
+    assert.equal(await line({ 'teams/checkout.yaml': team.replace('yuki-tanaka: approver', 'yuki-tanaka: {role: approver, playedBy: an-owner}') }), 'On call: Yuki Tanaka, then Mateo Ruiz (both invented, the owner reads this).', 'whoever is played is invented too')
+    assert.equal(await line({ 'rota.yaml': '2026-12-28: {first: yuki-tanaka}\n' }), 'On call: Yuki Tanaka (invented, the owner reads this).')
+    assert.equal(await line({ 'rota.yaml': '2026-12-28: {first: an-owner, second: elin-berg}\n' }), 'On call: @an-owner, then Elin Berg (invented).')
+    assert.equal(await line({ 'rota.yaml': '2026-12-28: {first: an-owner}\n', 'teams/checkout.yaml': teamText('checkout', m => `${m}, an-owner: engineer`) }), 'On call: @an-owner.', 'a real one in an invented team')
+    assert.equal(await line({ 'rota.yaml': '2026-12-28: {first: elin-berg, second: an-owner}\n' }), 'On call: Elin Berg (invented), then @an-owner. No answer within ten minutes? Call the second one yourself.')
+  })
   test('whoever is away is not called, and with two names it says what to do when the first does not answer', async t => {
-    const s = await begin(t)
+    const s = await begin(t, workFiles())
     s.it.alerts.push(FAIL); await s.minutes(1)
-    assert.match(s.issues('refunds')[0].body, /On call: Yuki Tanaka, then Mateo Ruiz\. No answer within ten minutes\? Call the second one yourself\./)
+    assert.match(s.issues('refunds')[0].body, /On call: @yuki-tanaka, then @mateo-ruiz\. No answer within ten minutes\? Call the second one yourself\.\n/)
     const team = files().get('teams/checkout.yaml')!, away = await begin(t, { 'teams/checkout.yaml': team.replace('yuki-tanaka: approver', 'yuki-tanaka: {role: approver, away: true}') })
     away.it.alerts.push(FAIL); await away.minutes(1)
-    assert.match(away.issues('refunds')[0].body, /On call: Mateo Ruiz\.\n/)
+    assert.match(away.issues('refunds')[0].body, /On call: Mateo Ruiz \(invented, the owner reads this\)\.\n/)
     const nobody = await begin(t, { 'teams/checkout.yaml': team.replace('yuki-tanaka: approver', 'yuki-tanaka: {role: approver, away: true}'), 'rota.yaml': '2026-12-28: {first: yuki-tanaka}\n' })
     nobody.it.alerts.push(FAIL); await nobody.minutes(1)
     const mistake = await begin(t, { 'teams/checkout.yaml': 'name: [checkout\n' })
     mistake.it.alerts.push(FAIL); await mistake.minutes(1)
-    assert.match(mistake.issues('refunds')[0].body, /On call: Yuki Tanaka, then Mateo Ruiz\./, 'a mistake in one file takes no name away')
+    assert.match(mistake.issues('refunds')[0].body, /On call: Yuki Tanaka, then Mateo Ruiz \(invented\)\./, 'a mistake in one file takes no name away')
     assert.match(nobody.issues('refunds')[0].body, /Everybody who is on call this week is away\. Whoever reads this first, takes it\./)
   })
   test('a real account on call gets the at sign and the issue', async t => {
     const s = await begin(t, { 'rota.yaml': '2026-12-28: {first: an-owner, second: elin-berg}\n' })
     s.it.alerts.push(FAIL)
     await s.minutes(1)
-    assert.match(s.issues('refunds')[0].body, /On call: @an-owner, then Elin Berg/)
+    assert.match(s.issues('refunds')[0].body, /On call: @an-owner, then Elin Berg \(invented\)\.\n/)
     assert.deepEqual(s.issues('refunds')[0].assignees, ['an-owner'])
   })
   test('the issue says since when, and what went out last. A pause is no release', async t => {
@@ -206,7 +215,7 @@ describe('The check from outside', () => {
     assert.equal(more.length, 0, 'one for each look, and none for what is no number of ours')
     assert.equal(issue.title, 'Somebody may look into refunds in production until 03:14 UTC on 29 December')
     assert.deepEqual(issue.labels, [{ name: 'look' }], 'Pave makes an incident of each alarm, and this is none')
-    assert.match(issue.body, /Who it is, and why: `pave why R-1094`\nOn call: Yuki Tanaka, then Mateo Ruiz\.\n\n/)
+    assert.match(issue.body, /Who it is, and why: `pave why R-1094`\nOn call: Yuki Tanaka, then Mateo Ruiz \(both invented, the owner reads this\)\.\n\n/)
     assert.match(issue.body, /put them out at once: http:\/\/approve\/hurry\n/)
     assert.match(issue.body, /https:\/\/pavedroads\.dev\/do\/look-inside-production\//)
     s.forget(); await s.minutes(3)
@@ -362,7 +371,7 @@ describe('The check from outside', () => {
     const [issue] = s.issues('org')
     assert.equal(issue.title, 'Alarm: something for Security')
     assert.doesNotMatch(JSON.stringify(issue), /abcdef|came past/)
-    assert.match(issue.body, /For Security: Amara Mensah or Daniel Cho\./)
+    assert.match(issue.body, /For Security: Amara Mensah or Daniel Cho \(both invented, the owner reads this\)\./)
   })
   test('it leaves a sign of life every ten minutes, always in the same closed issue', async t => {
     const s = await begin(t), signs = () => s.issues('guardrails').map(i => [i.state, /<!-- looked (\S+) -->/.exec(i.body)?.[1]])
@@ -385,7 +394,7 @@ describe('The check from outside', () => {
     assert.match(await ask('2026-12-28T10:32:00Z'), /^nobody has looked since 2026-12-28T10:01:00.000Z: guardrails\/2$/)
     assert.match(await ask('2026-12-28T10:47:00Z'), /still nobody looks, guardrails\/2 is open/)
     assert.equal(alarms().length, 1)
-    assert.match(alarms()[0].body, /Since 10:01 UTC on 28 December\.\nWhat to do: https:\/\/pavedroads\.dev\/alarms\/nobody-looks\/\nOn call: Yuki Tanaka, then Mateo Ruiz\./)
+    assert.match(alarms()[0].body, /Since 10:01 UTC on 28 December\.\nWhat to do: https:\/\/pavedroads\.dev\/alarms\/nobody-looks\/\nOn call: Yuki Tanaka, then Mateo Ruiz \(both invented, the owner reads this\)\./)
     s.at('2026-12-28T10:59:00Z')
     await s.minutes(1)                           // the machine is back at 11:00
     await ask('2026-12-28T11:02:00Z')

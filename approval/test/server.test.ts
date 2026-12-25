@@ -481,6 +481,37 @@ describe('The page', () => {
   })
 })
 
+describe('Signing out', () => {
+  const FORM = { 'content-type': 'application/x-www-form-urlencoded' }, words = (html: string): string => /<main>([\s\S]*)<\/main>/.exec(html)![1]!.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+  test('this page forgets the visit, says what goes on, and keeps what was said', async t => {
+    const s = await begin(t, played()), { number, head } = s.change('an-owner'); await s.approval.round()
+    const sofia = await s.visitor('sofia-marques'), elsewhere = await s.visitor('sofia-marques')
+    await sofia.yes(`refunds/${number}`, s.key('sofia-marques'))
+    assert.match((await sofia.ask('GET', '/keys')).text, /<form method="post" action="\/sign-out"><button>Sign out<\/button><\/form><\/header>/)
+    const { status, text, headers } = await sofia.ask('POST', '/sign-out', {}, FORM)
+    assert.deepEqual([status, headers['set-cookie']], [200, ['__Host-visit=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0']])
+    assert.equal(words(text), 'You are signed out here This page has forgotten you. The sign-in has not: in this browser it lets you in again without a password. A yes needs your passkey each time. Sign in again')
+    assert.doesNotMatch(text, /Sofia|action="\/sign-out"/)
+    const next = await sofia.ask('GET', '/keys')
+    assert.deepEqual([next.status, next.headers.location], [303, '/sign-in?to=%2Fkeys'])
+    assert.deepEqual([(await sofia.ask('POST', `/requests/refunds/${number}/ask`, {})).status, (await elsewhere.ask('GET', '/keys')).status], [401, 200], 'their visit in another browser goes on')
+    assert.equal(s.github.check('refunds', head).conclusion, 'neutral')
+  })
+  test('no other page can do it, and no address alone', async t => {
+    const s = await begin(t, played()), sofia = await s.visitor('sofia-marques')
+    const FROM: [string, Record<string, string>][] = [['a test copy of an app', { origin: 'http://refunds-pr-41.preview.pavedroads.localhost:7080', 'sec-fetch-site': 'same-site' }], ['a page that hides where it is', { origin: 'null', 'sec-fetch-site': 'cross-site' }], ['a frame of another page', { 'sec-fetch-site': 'cross-site' }]]
+    for (const [who, headers] of FROM) assert.deepEqual(await sofia.ask('POST', '/sign-out', {}, { ...FORM, ...headers }).then(a => [a.status, a.headers['set-cookie']]), [403, undefined], who)
+    assert.equal((await sofia.ask('GET', '/sign-out')).status, 404)
+    assert.equal((await sofia.ask('GET', '/keys')).status, 200)
+  })
+  test('whoever is not known here, or was here too long, can go too', async t => {
+    const s = await begin(t, played()), stranger = await s.visitor('nobody-we-know')
+    assert.match((await stranger.ask('GET', '/')).text, /action="\/sign-out"/)
+    for (const what of ['the visit', 'no visit any more']) assert.equal((await stranger.ask('POST', '/sign-out', {}, FORM)).status, 200, what)
+    assert.equal((await stranger.ask('GET', '/')).status, 303)
+  })
+})
+
 describe('One real person alone is not held up', () => {
   test('a new passkey waits, and counts after it was confirmed', async t => {
     const s = await begin(t), owner = await s.visitor('an-owner'), { number, head } = s.change('an-owner', 'mine', { 'docs/a.md': 'a\n' }, 'refunds')

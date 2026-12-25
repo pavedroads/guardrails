@@ -1,5 +1,7 @@
 # Tasks
 
+A task gets its tick when its whole test has passed. Each open one says what is missing, and often what was seen already.
+
 ## 1. Try first what nobody has tried
 
 - [ ] 1.1 Try the App `pave-approval` in one public test repository, and nowhere else. By hand, by the owner: let it in there, and make a key in the browser, for this try only. Let the App set `approval` as failed, neutral and passed, and name it in the rule for `main`. See that GitHub refuses the first and lets the other two in. When GitHub wants another right for it, write that down for `org/github-settings`.

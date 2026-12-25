@@ -4,7 +4,7 @@ import type { GitHub, Rights } from './github.ts'
 import { type Verdict, isRehearsal, judge, mayNot } from './judge.ts'
 import { type Answer, type Earlier, type Keep, kept } from './keep.ts'
 import { askRequest } from './asks.ts'
-import { type Cell, type Request, type Pull, digestsOf, isPractice, readCommit, readRequest, sheetsOf, PAVE } from './requests.ts'
+import { type Cell, type Request, type Pull, digestsOf, isPractice, readCommit, readRequest, recordIn, sheetsOf, PAVE } from './requests.ts'
 import { toOutside } from './app-file.ts'
 import { newSince, plain } from './sheet.ts'
 import { checkOf } from './table.ts'
@@ -13,6 +13,8 @@ import { list } from './words.ts'
 
 /** `again`: whose yes was for something else, so they are asked again. */
 export type Seen = { request: Request, verdict: Verdict, answers: Answer[], again: Earlier[], world: World, proofs: Proof[], state: 'waits' | 'passes' | 'no', title: string, at: number }
+/** A pull request that is over. `head`: its last commit. `merged`: when. `title`: what we said when we let it in. */
+export type Gone = { id: string, url: string, head: string, merged?: string, title?: string, record?: string }
 /** One thing we looked at ourselves, and what we found. `holds`: nothing goes on before it is right, and `says` is a whole sentence. */
 export type Proof = { what: string, says: string, holds: boolean, missing?: true }          // missing: two people can stand in for it
 export type Production = { look: (request: Request, world: World) => Promise<Proof[]>, own: (cell: Cell, world: World) => Promise<Proof[]>, back: (cell: Cell) => Promise<string | undefined>, permit: (seen: Seen) => Promise<string>, answer: (seen: Seen) => Promise<object>, practice: (request: Request) => Promise<boolean>, version?: (request: Request, world: World, person?: boolean) => Promise<Proof[]> }
@@ -157,19 +159,30 @@ export class Desk {
     if (status === 404 || json.state !== 'open' || json.base.ref !== 'main') return undefined
     return this.see(repository, json)
   }
-  /** The pull request of a run record that no round has met yet. Pave names its branch after the record. */
-  async byRecord(record: string, app?: string): Promise<Seen | 'merged' | undefined> {
+  /** What came of a request that is not open any more. Undefined: it is open, or GitHub has none with this number. */
+  async gone(name: string, number: string): Promise<Gone | undefined> {
+    const repository = await this.#where(name)
+    if (!repository || !/^\d{1,9}$/.test(number)) return undefined
+    const { status, json } = await this.#o.github.get(repository, `pulls/${number}`, { missing: true })
+    return status === 404 || json.state === 'open' ? undefined : this.#over(repository, json)
+  }
+  #over(repository: string, { number, html_url: url, merged_at: merged, head, user, body }: Pull): Gone {
+    const title = this.#o.keep.wasLetIn(repository, number, head.sha)?.title, record = user?.login === PAVE ? recordIn(body) : undefined
+    return { id: `${repository}/${number}`, url, head: head.sha, ...(merged ? { merged } : {}), ...(title ? { title } : {}), ...(record ? { record } : {}) }
+  }
+  /** The pull request of a run record that no round has met yet, or that is over. Pave names its branch after the record. */
+  async byRecord(record: string, app?: string): Promise<Seen | Gone | undefined> {
     const { github, organisation } = this.#o
-    let merged = false
+    let over: Gone | undefined
     for (const name of new Set(['deployments', 'org', 'guardrails', app ?? ''])) {
       const repository = await this.#where(name)
       if (!repository) continue
       for (const pull of (await github.get(repository, `pulls?state=all&base=main&head=${organisation}:pave/${record}&per_page=5`)).json) {
         if (pull.state === 'open') return this.see(repository, pull as Pull)
-        merged ||= Boolean(pull.merged_at)
+        if (!over?.merged) over = this.#over(repository, pull)
       }
     }
-    return merged ? 'merged' : undefined
+    return over
   }
   /** A change that is on main and never had its yes. */
   async afterwards(name: string, commit: string): Promise<Seen | undefined> {

@@ -89,6 +89,10 @@ test('a real browser makes a passkey without a certificate, and says yes and no 
   await page.run('document.querySelector("#no").click()')
   await again('You said no. They read your reason on their pull request.', async () => await page.said() === 'You said no. They read your reason on their pull request.')
   assert.match(s.github.check('refunds', two.head).output.title, /said no: It pays twice$/)
+  // A plain form, without a script: the browser itself says which page it comes from.
+  await page.go(`${ADDRESS}/keys?last`, '?last'); await button('header button')
+  await again('the page after signing out', () => page.run('document.readyState === "complete" && document.querySelector("h1").textContent === "You are signed out here"'))
+  await page.go(`${ADDRESS}/keys`, '/realms/pavedroads/')
   assert.deepEqual(page.trouble, [])
 })
 

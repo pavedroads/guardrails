@@ -58,6 +58,12 @@ export class Visitors {
     return visit && visit.until > Date.now() ? visit.account : undefined
   }
 
+  // Signing out: this visit is over, here and in the browser. The sign-in is not asked, so it goes on.
+  forget(cookies: string | undefined): string {
+    this.#visits.delete(read(cookies, 'visit') ?? '')
+    return cookie('visit', '', 0)
+  }
+
   // Right before a yes counts. Here a sign-in that does not answer means no: nothing is lost, they ask again.
   async stillIn(cookies: string | undefined): Promise<string> {
     const id = read(cookies, 'visit') ?? '', visit = this.#visits.get(id)

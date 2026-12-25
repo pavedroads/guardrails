@@ -20,7 +20,7 @@ const check: Checker = async (image, bundles, wanted) => {
 }
 
 /** Mateo asks for v1.0.1 of a tool. v1.0.0 is out, and two changes came after it. */
-async function asked(t: any, org: Record<string, string>, more: { app?: string, read?: number, change?: (ask: any, branch: () => string) => any, images?: Record<string, { signer?: string, commit?: string, noParts?: true, away?: true }>, blocked?: string } = {}) {
+async function asked(t: any, org: Record<string, string>, more: { app?: string, read?: number, only?: true, change?: (ask: any, branch: () => string) => any, images?: Record<string, { signer?: string, commit?: string, noParts?: true, away?: true }>, blocked?: string } = {}) {
   const app = more.app ?? 'workflows', store = await fakeRegistry(true), answers: any[] = [], list: any[] = []
   t.after(() => store.close())
   const fake: Pave = {
@@ -41,7 +41,7 @@ async function asked(t: any, org: Record<string, string>, more: { app?: string, 
     if (read) repo.checks.push({ id: repo.checks.length + 1, name: 'approval', head_sha: head, app: { id: 6385411 }, status: 'completed', conclusion: 'success', output: { title: 'Elin wrote it, Tom read it' } })
     return s.github.merge(app, number, 'an-owner')
   }
-  merge('two', (more.read ?? 2) > 0)
+  if (!more.only) merge('two', (more.read ?? 2) > 0)
   const commit = merge('three', (more.read ?? 2) > 1), images = []
   for (const [name, { signer = TOOL, commit: from = commit, noParts, away }] of Object.entries(more.images ?? {})) {
     const digest = store.image(`pavedroads/${name}`, { layers: [name] })
@@ -71,6 +71,11 @@ describe('A new version of one of our own tools', () => {
     await elin.yes('R-1130', s.key('elin-berg'))
     await s.approval.round()
     assert.deepEqual(s.answers, [{ record: 'R-1130', answer: 'yes', by: ['elin-berg'], commit: s.commit }])
+  })
+
+  test('with one single change in it, it says so in words that fit one', async t => {
+    const s = await asked(t, workFiles(), { only: true })
+    assert.deepEqual(s.looks().filter(line => /since/.test(line)), ['fine: one since v1.0.0, let in here'])
   })
 
   test('Two stand-in keys get out: nothing of ours gets a version with them', async t => {

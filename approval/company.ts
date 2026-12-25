@@ -126,6 +126,9 @@ export const speaksFor = (c: Company, account: string, standIn: boolean, name: s
 /** Whoever stands in a team file goes by their first name, as on the slides. Any other account keeps its name as GitHub writes it. */
 export const shortName = (c: Company, name: string): string => [...c.teams.values()].some(t => t.members.some(m => m.name === name)) ? full(name).split(' ')[0]! : name
 
+/** Nobody has an account with this name, and their team says that it is invented. */
+export const isInvented = (c: Company, name: string): boolean => !c.accounts.has(name) && [...c.teams.values()].some(t => t.invented && t.members.some(m => m.name === name))
+
 export const known = (c: Company, account: string): boolean => c.accounts.has(account) || [...c.teams.values()].some(t => t.members.some(m => m.name === account))
 
 /** One of Security who is a real person, or an invented one for what belongs to invented people. */

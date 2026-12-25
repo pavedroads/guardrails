@@ -12,7 +12,7 @@ import { hurryAnswer, hurryPage } from './hurry-page.ts'
 import { Keep } from './keep.ts'
 import { openKeys, signAsApp, signCall } from './keys.ts'
 import { NewKeys } from './new-keys.ts'
-import { byHand, homePage, keysPage, requestPage, wordPage } from './page.ts'
+import { byHand, clock, homePage, keysPage, type Link, overPage, requestPage, wordPage } from './page.ts'
 import { Passkeys, Refused } from './passkeys.ts'
 import { production } from './production.ts'
 import { proofChecker } from './proofs.ts'
@@ -30,12 +30,13 @@ export type Settings = {
   data: string, secrets: string, everywhere?: boolean, lookTool?: string, github?: string, byHand?: string, metrics?: string
 }
 class Stop extends Error { readonly status: number; constructor(status: number, say: string) { super(say); this.status = status } }
-const LATER = 'We can\'t look at this right now. It is not you, and nothing is lost. Try again in a minute.'
+const LATER = 'We can\'t look at this right now. It is not you, and nothing is lost. Try again in a minute.', NOT_OURS = 'This did not come from our own page.'
 const MINUTE = 'That happens for about a minute while it gets another name'
-/** Something that we can't show. `last`: it may still come, so the page looks again by itself. After two minutes it says this. */
-class NotHere extends Stop { readonly title: string; readonly last?: string; constructor(title: string, say: string, last?: string) { super(404, say); this.title = title; if (last) this.last = last } }
+/** Something that we can't show. `last`: it may still come, so the page looks again by itself. After two minutes it says this. `links`: where more of it stands. */
+class NotHere extends Stop { readonly title: string; readonly last?: string; readonly links: Link[]; constructor(title: string, say: string, last?: string, links: Link[] = []) { super(404, say); this.title = title; this.links = links; if (last) this.last = last } }
 const OVER: Record<string, string> = { done: 'is done', refused: 'was refused', 'taken-back': 'was taken back', failed: 'ended without a result' }
 const LOOKS = 24                          // one every five seconds
+const REQUEST = /^\/requests\/([A-Za-z0-9._-]+)(?:\/([0-9a-f]{40}|\d+)(?![0-9a-f]))?/, RECORD = /^[RPE]-\d{1,9}$/
 const here = new URL('.', import.meta.url)
 const files: Record<string, [string, string]> = { '/page.js': ['text/javascript', 'page.js'], '/page.css': ['text/css', 'page.css'], '/hurry.js': ['text/javascript', 'hurry.js'], '/hurry.css': ['text/css', 'hurry.css'] }
 
@@ -128,8 +129,8 @@ export class Approval {
     const known = this.keep.record(record), why = `"pave why ${record}"`
     if (OVER[known?.state]) throw new NotHere('This is over', `${record} ${OVER[known.state]}, so nobody has to say yes any more. ${why} tells the whole story.`)
     const pull = known && await this.desk.byRecord(record, known.app)
-    if (pull === 'merged' || this.keep.fact(`answered ${record}`)) throw new NotHere('It goes on', `Nobody has to say yes to ${record} any more. ${why} says where it stands.`)
-    if (pull) return pull
+    if ((pull && 'id' in pull && pull.merged) || this.keep.fact(`answered ${record}`)) throw new NotHere('It goes on', `Nobody has to say yes to ${record} any more. ${why} says where it stands.`)
+    if (pull && !('id' in pull)) return pull
     if (!asks) throw new NotHere('Not here yet', `Pave does not answer right now, so we can't look ${record} up.`, `Pave does not answer, so we can't look ${record} up. Nothing is lost: what waits comes here when Pave is back.`)
     if (!known) throw new NotHere('Not here yet', `We have not heard of ${record} yet.`, `Nobody here knows ${record}, and Pave does not either. Look at the number once more.`)
     throw new NotHere('Not here yet', `Pave is working on ${record}, and nobody has to say yes to it yet.`, `Pave is working on ${record}, and nobody has to say yes to it now. ${why} says where it stands.`)
@@ -158,6 +159,10 @@ export class Approval {
       if (wantsPage && files[url.pathname]) return send(200, files[url.pathname]![0], readFileSync(new URL(files[url.pathname]![1], here), 'utf8'))
       if (wantsPage && url.pathname === '/sign-in') { const start = this.visitors.start(url.searchParams.get('to') ?? '/'); return go(start.location, start.cookie) }
       if (wantsPage && url.pathname === '/signed-in') { const back = await this.visitors.back(url.searchParams, q.headers.cookie); return go(back.to, back.cookie) }
+      if (q.method === 'POST' && url.pathname === '/sign-out') {
+        if (!this.visitors.fromOurPage(q.headers as any)) throw new Stop(403, NOT_OURS)
+        return send(200, 'text/html', wordPage('You are signed out here', 'This page has forgotten you. The sign-in has not: in this browser it lets you in again without a password. A yes needs your passkey each time.', undefined, [{ to: '/', says: 'Sign in again' }]), { 'set-cookie': this.visitors.forget(q.headers.cookie) })
+      }
       me = this.visitors.who(q.headers.cookie)?.toLowerCase()
       if (!me) { if (wantsPage) return go(`/sign-in?to=${encodeURIComponent(url.pathname)}`); throw new Stop(401, 'Sign in first.') }
       const { company } = await this.around.now()
@@ -167,7 +172,7 @@ export class Approval {
       if (moved) return go(moved)
       if (wantsPage) return send(200, 'text/html', await this.#page(url.pathname, me))
       if (q.method !== 'POST') throw new Stop(405, 'This page is read, or answered.')
-      if (!this.visitors.fromOurPage(q.headers as any)) throw new Stop(403, 'This did not come from our own page.')
+      if (!this.visitors.fromOurPage(q.headers as any)) throw new Stop(403, NOT_OURS)
       if (!/^application\/json\b/.test(q.headers['content-type'] ?? '')) throw new Stop(415, 'This page speaks JSON.')
       if ((await this.visitors.stillIn(q.headers.cookie)).toLowerCase() !== me) throw new Stop(401, 'Sign in first.')
       return send(200, 'application/json', JSON.stringify(await this.#answer(url.pathname, me, await body(q))))
@@ -177,8 +182,8 @@ export class Approval {
       const say = status === 503 ? LATER : (error as Error).message
       if (wantsPage && error instanceof NotHere) {
         const looked = Number(url.searchParams.get('looked')) || 0, again = error.last !== undefined && looked < LOOKS
-        send(status, 'text/html', wordPage(error.title, again ? `${say} This page looks again by itself.` : error.last ?? say, me, undefined, again ? `${url.pathname}?looked=${looked + 1}` : undefined))
-      } else if (wantsPage) send(status, 'text/html', wordPage(status === 503 ? 'Not right now' : status === 404 ? 'Nothing here' : 'No', say, me, status === 400 ? { to: '/', says: 'Sign in once more' } : undefined))
+        send(status, 'text/html', wordPage(error.title, again ? `${say} This page looks again by itself.` : error.last ?? say, me, error.links, again ? `${url.pathname}?looked=${looked + 1}` : undefined))
+      } else if (wantsPage) send(status, 'text/html', wordPage(status === 503 ? 'Not right now' : 'No', say, me, status === 400 ? [{ to: '/', says: 'Sign in once more' }] : []))
       else send(status, 'application/json', JSON.stringify({ say }))
     }
   }
@@ -193,14 +198,29 @@ export class Approval {
     }
   }
   async #find(path: string): Promise<Seen> {
-    const [, one = '', two] = /^\/requests\/([A-Za-z0-9._-]+)(?:\/([0-9a-f]{40}|\d+)(?![0-9a-f]))?/.exec(path) ?? []
+    const [, one = '', two] = REQUEST.exec(path) ?? []
     const known = two ? undefined : this.desk.record(one)
     const seen = known?.request.ask ? await this.desk.ask(known.request.ask) : known ? await this.desk.one(known.request.repository, known.request.number) : two?.length === 40 ? await this.desk.afterwards(one, two) : two ? await this.desk.one(one, Number(two)) : undefined
-    if (!seen && !two && /^[RPE]-\d{1,9}$/.test(one)) return this.#byRecord(one)
+    if (!seen && !two && RECORD.test(one)) return this.#byRecord(one)
     const none = 'No open request has this name. It may be merged or closed already.'
     if (!seen && await this.desk.away(one)) { this.around.again(); throw new NotHere('Not here yet', `We can't find the repository ${one} right now. ${orgWaits(await this.around.now()) ?? MINUTE}.`, none) }
-    if (!seen) throw new Stop(404, none)
+    if (!seen) throw new NotHere('Nothing here', none)
     return seen
+  }
+
+  /** Whoever comes back when it is over still reads what was said here. That stands in our own memory. GitHub knows what came of a pull request, and which one belonged to a run record. */
+  async #over(path: string, me: string, error: unknown): Promise<string> {
+    if (!(error instanceof NotHere) || error.last !== undefined) throw error
+    const [, one = '', two] = REQUEST.exec(path) ?? [], { company } = await this.around.now(), known = two ? undefined : this.keep.record(one)
+    const pull = two ? await this.desk.gone(one, two) : known && await this.desk.byRecord(one, known.app).catch(() => undefined), gone = pull && 'id' in pull ? pull : undefined
+    const own = this.keep.past(two ? `${one}/${two}` : one), texts = own.length || !gone ? own : this.keep.past(gone.id), record = known ? one : gone?.record
+    const links: Link[] = [...(gone ? [{ to: `${gone.url}/files`, says: 'Read every line on GitHub' }] : []), ...(record ? [{ to: `${this.settings.address.replace('//approve.', '//portal.')}/records/${record}`, says: `Its run record, ${record}` }] : [])]
+    if (!texts.length && !(two && gone?.title)) throw two && gone ? new NotHere('This is over', `${gone.merged ? 'It is merged' : 'It was closed without a merge'}, and this page remembers nothing about it.`, undefined, links) : new NotHere(error.title, error.message, undefined, links)
+    // What came in is the last commit. A yes to another one stands below it, and never as if it was for this one.
+    const last = gone?.merged ? texts.find(({ answers }) => answers.some(a => a.head === gone.head)) : texts[0]
+    return overPage(company, last, texts.filter(text => text !== last), !two ? { state: ['refused', 'taken-back', 'failed'].includes(known?.state) ? 'no' : 'passes', word: `${error.title}.`, says: error.message }
+      : !gone ? { state: 'waits', word: 'Not open here.', says: error.message }
+      : gone.merged ? { state: 'passes', word: 'Merged', says: `at ${clock(gone.merged)}. ${gone.title ?? (last ? '' : 'Nobody answered its last commit here.')}` } : { state: 'no', word: 'Closed.', says: 'Nobody merged it, so nothing of it came in.' }, links, me)
   }
 
   async #page(path: string, me: string): Promise<string> {
@@ -216,7 +236,9 @@ export class Approval {
     }
     const hurry = await hurryPage(this.hurry, path, me, standIn, world)
     if (hurry) return hurry
-    const seen = await this.#seen(path), before = this.keep.earlier(seen.request.id, ...digestsOf(seen.request)).find(e => e.account === me), refusal = this.desk.mayNot(seen, me, standIn), keys = this.passkeys.keysOf(me, true)
+    const seen = await this.#seen(path).catch(error => this.#over(path, me, error))
+    if (typeof seen === 'string') return seen
+    const before = this.keep.earlier(seen.request.id, ...digestsOf(seen.request)).find(e => e.account === me), refusal = this.desk.mayNot(seen, me, standIn), keys = this.passkeys.keysOf(me, true)
     return requestPage(seen, { me, ...(keys.some(k => k.confirmed) ? {} : { noKey: keys.length ? 'waits' : 'none' }), mayNo: this.desk.maySayNo(seen, me, standIn), waitsForPave: false, ...(refusal ? { refusal } : {}), ...(before ? { before } : {}) })
   }
 

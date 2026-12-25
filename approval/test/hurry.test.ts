@@ -210,7 +210,7 @@ describe('What works while Pave is down', () => {
     await s.approval.round()
     assert.equal((await owen.v.ask('GET', '/')).status, 403)
     assert.equal(s.issues('org').length, 1)
-    assert.match(await amara.page(to!), /<li class="missing"><b>Waits<\/b> Pave: Not yet: /)
+    assert.match(await amara.page(to!), /<li class="missing"><b>Waits<\/b> Pave: /)
     s.it.silent = false
     await s.later(); await s.approval.round()
     assert.deepEqual([s.papers('pave'), s.papers('people'), s.issues('org').length], [['out'], ['out'], 1])
@@ -239,7 +239,7 @@ describe('What works while Pave is down', () => {
     s.it.old = true
     const { to } = await amara.touch(`/hurry/block/${'b'.repeat(64)}`)
     await s.approval.round()
-    assert.match(await amara.page(to!), /<b>Waits<\/b> Pave: Not yet: Pave does not know this order yet/)
+    assert.match(await amara.page(to!), /<b>Waits<\/b> Pave: Pave does not know this order yet/)
     s.it.old = false
     await s.later()
     assert.match(await amara.page(to!), /Pave has written it down as R-200\d/)

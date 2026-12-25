@@ -249,7 +249,7 @@ export class Hurry {
     const due = (): { n: number, step: string, tries: number }[] => this.#db.prepare('SELECT n, step, tries FROM hurry_steps WHERE done IS NULL AND (next IS NULL OR next <= ?) ORDER BY n, rowid').all(new Date().toISOString()) as any[]
     for (let all = due(); all.length; all = due().filter(s => s.tries === 0)) for (const { n, step, tries } of all) {
       try { this.#done(n, step, await this.#step(this.one(n)!, step)) }
-      catch (error) { this.#db.prepare('UPDATE hurry_steps SET says = ?, tries = ?, next = ? WHERE n = ? AND step = ?').run(`Not yet: ${plain((error as Error).message, 200)}`, tries + 1, new Date(Date.now() + Math.min(300_000, 10_000 * 2 ** tries)).toISOString(), n, step) }
+      catch (error) { this.#db.prepare('UPDATE hurry_steps SET says = ?, tries = ?, next = ? WHERE n = ? AND step = ?').run(plain((error as Error).message, 200), tries + 1, new Date(Date.now() + Math.min(300_000, 10_000 * 2 ** tries)).toISOString(), n, step) }
     }
   }
   #done(n: number, step: string, says: string) { this.#db.prepare('UPDATE hurry_steps SET done = ?, says = ? WHERE n = ? AND step = ?').run(new Date().toISOString(), says, n, step) }

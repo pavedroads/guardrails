@@ -37,7 +37,7 @@ function start(hurry: Hurry, me: string): string {
   const open = hurry.open(), silent = hurry.silent()
   return page('In a hurry', `
 <h1>In a hurry</h1>
-<p>One person is enough. Choose one. Nothing happens before the next page.</p>
+<p>One person is enough. Nothing happens yet: the next pages ask who or what.</p>
 <ul class="rows">
 ${row('/not-me', 'That was not me', 'Somebody said yes in my name, or may have my sign-in or my key.')}
 ${row('/hurry/out', 'Put somebody out', 'They get in nowhere. Security does this.')}
@@ -58,13 +58,13 @@ ${silent ? '<p class="state no"><b>Pave is silent.</b> This page works without i
 async function choose(hurry: Hurry, what: 'out' | 'block' | 'agent', me: string, world: World): Promise<string> {
   if (what === 'out') return page('Put somebody out', `
 <h1>Who has to go?</h1>
-<p>Nothing happens before the next page.</p>
+<p>Nothing happens yet.</p>
 ${hurry.people(world).map(t => `<h2>${safe(teamName(t.team))}</h2>\n<ul class="rows">${t.names.map(n => row(`/hurry/out/${n.name}`, n.role === 'real account' ? n.name : full(n.name), n.role, n.out ? 'is out already' : '')).join('')}</ul>`).join('\n')}`, me)
   if (what === 'block') {
     const places = await hurry.places(), images = [...new Map(places.map(p => [p.image, places.filter(q => q.image === p.image)])).entries()]
     return page('Block an image', `
 <h1>Which image?</h1>
-<p>Nothing happens before the next page.</p>
+<p>Nothing happens yet.</p>
 <ul class="rows">${images.map(([image, at]) => row(`/hurry/block/${image.slice(7)}`, `${at[0]!.app} ${at[0]!.version}`, `in ${list(at.map(p => p.environment), 'and')}, ${image.slice(7, 19)}`, world.lists.blocked.includes(image) ? 'is blocked already' : '')).join('')}</ul>
 <h2>Another one</h2>
 <form class="other"><label for="digest">Its digest, sha256 and 64 letters after it</label><input id="digest" autocomplete="off" spellcheck="false"><button type="submit" class="quiet">Look at it</button><p id="say" role="status" aria-live="polite"></p></form>`, me)
@@ -72,7 +72,7 @@ ${hurry.people(world).map(t => `<h2>${safe(teamName(t.team))}</h2>\n<ul class="r
   const agents = await hurry.agents(), paused = (name: string): boolean => hurry.open('agent').some(e => e.about === name)
   return page('Pause an agent', `
 <h1>Which agent?</h1>
-<p>Nothing happens before the next page.</p>
+<p>Nothing happens yet.</p>
 <ul class="rows">${agents.map(name => row(`/hurry/agent/${name}`, name, paused(name) ? 'is paused already' : 'an agent of ours')).join('')}${agents.length ? row('/hurry/agent/all', 'All of them', paused('all') ? 'are paused already' : 'every agent of ours') : '<li>There is no agent.</li>'}</ul>`, me)
 }
 
@@ -91,14 +91,14 @@ ${choice.refusal ? `<section class="answer"><p class="refusal">${safe(choice.ref
 ${lines(choice.now)}
 <h2>${hurry.silent() ? 'When Pave is back' : 'Within minutes'}</h2>
 ${lines(choice.later)}
-<p class="small">To end it again takes two people. <a href="/hurry${choice.what === 'out' ? '/out' : choice.what === 'block' ? '/block' : '/agent'}">No, somebody or something else</a></p>`, me)
+<p class="small">Ending it takes two people. <a href="/hurry${choice.what === 'out' ? '/out' : choice.what === 'block' ? '/block' : '/agent'}">No, somebody or something else</a></p>`, me)
 }
 
 function notMe(hurry: Hurry, me: string): string {
   const mine = hurry.mine(me), STATE = { waits: 'was not used yet', 'went on': 'was used', 'asked again': 'is asked again already' }
   return page('That was not me', `
 <h1>Which yes was not yours?</h1>
-<p>Nothing happens before the next page.</p>
+<p>Nothing happens yet.</p>
 <ul class="rows">${mine.map(m => row(`/not-me/${m.id}`, m.heading, `${m.request}. Yes at ${clock(m.at)}. It ${STATE[m.state]}.`)).join('')}
 ${row('/not-me/key', mine.length ? 'None of these' : 'I said no yes here', 'But somebody may have my sign-in or my key.')}</ul>
 <p class="small">These are the last yeses with your name. Was something asked for in your name? <code>pave refuse R-1077 --not-me</code>, with its number.</p>`, me)

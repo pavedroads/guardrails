@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { generateKeyPairSync, sign as ecdsa, verify } from 'node:crypto'
 import { describe, test } from 'node:test'
 import type { Pave } from '../calls.ts'
+import { openLooks } from '../counter.ts'
 import { production, readPermits } from '../production.ts'
 import { pae } from '../statement.ts'
 import { ADDRESS, PAVE, begin, cell, played, withKeys } from './begin.ts'
@@ -209,6 +210,7 @@ describe('Asks that are no pull request', () => {
     await (await s.visitor('sofia-marques')).yes('R-1094', s.key('sofia-marques'))
     const [permit] = await readPermits(s.store.registry, key, 'pavedroads/look', s.tool)
     assert.deepEqual([permit.app, permit.environment, permit.person, permit.approvedBy, Date.parse(permit.end) - Date.parse(permit.timestamp)], ['refunds', 'production', 'owen-price', 'sofia-marques', 3_600_000])
+    assert.deepEqual(openLooks(s.approval.keep.facts('look '), new Date(permit.timestamp)), [{ record: 'R-1094', app: 'refunds', since: permit.timestamp, until: permit.end }], 'whoever is on call hears of it, without a name and past Pave')
     await s.approval.letters()
     const [answer] = s.it.answers, { dsseEnvelope: e } = answer.permit, payload = Buffer.from(e.payload, 'base64')
     assert.deepEqual([answer.record, answer.answer, answer.by], ['R-1094', 'yes', ['sofia-marques']])
@@ -220,6 +222,7 @@ describe('Asks that are no pull request', () => {
     await s.approval.letters()
     const [permit] = await readPermits(s.store.registry, key, 'pavedroads/look', s.tool)
     assert.deepEqual([permit.environment, permit.person, permit.approvedBy], ['staging', 'owen-price', 'owen-price'])
+    assert.deepEqual(s.approval.keep.facts('look '), [], 'nobody is called for staging')
     assert.deepEqual([s.it.answers.length, s.it.answers[0].answer, s.it.answers[0].by, typeof s.it.answers[0].permit], [1, 'yes', [], 'object'])
     await s.approval.round(); await s.approval.letters()
     assert.equal((await readPermits(s.store.registry, key, 'pavedroads/look', s.tool)).length, 1, 'one ask, one permit')

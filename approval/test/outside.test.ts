@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { describe, test } from 'node:test'
+import type { OpenLook } from '../counter.ts'
 import { GitHub } from '../github.ts'
 import { nobodyLooks } from '../nobody-looks.ts'
 import { lastSign, Outside } from '../outside.ts'
@@ -15,7 +16,7 @@ const FAIL = { state: 'firing', activeAt: '2026-12-28T09:58:00.477107104Z', labe
 async function begin(t: any, org: Record<string, string> = {}) {
   const github = await new FakeGitHub().start(t), said: string[] = [], down = new Set<string>()
   let now = new Date('2026-12-28T10:00:00Z')                                              // a Monday, with Yuki on call
-  const it = { alerts: [...arrive] as any[], late: '', never: false, past: [] as { repository: string, commit: string }[], broken: false, why: '' }
+  const it = { alerts: [...arrive] as any[], late: '', never: false, past: [] as { repository: string, commit: string }[], looks: [] as OpenLook[], broken: false, why: '' }
   for (const name of ['clusters', 'guardrails', 'refunds', 'org', 'porthos']) github.repo(name)
   github.push('org', 'main', 'x', Object.fromEntries(files(org)))
   github.repo('deployments', { 'apps/refunds/production.yaml': cell('production', { components: '{api: {type: api 3.1.0, openTo: {public: [read]}}}' }), 'apps/payouts/production.yaml': cell('production', { app: 'payouts' }) })
@@ -32,7 +33,7 @@ async function begin(t: any, org: Record<string, string> = {}) {
   t.after(() => { server.close(); server.closeAllConnections() })
   const at = (name: string): string => `http://127.0.0.1:${(server.address() as any).port}/${name}`
   const make = () => new Outside(':memory:', {
-    github: new GitHub({ address: github.address, organisation: 'pavedroads', jwt: async () => 'test' }), now: () => now, past: async () => { if (it.broken) throw new Error('the counter does not answer'); return it.past }, log: line => said.push(line),
+    github: new GitHub({ address: github.address, organisation: 'pavedroads', jwt: async () => 'test' }), now: () => now, past: async () => { if (it.broken) throw new Error('the counter does not answer'); return it.past }, looks: async () => it.looks.filter(l => Date.parse(l.until) > now.getTime()), log: line => said.push(line),
     look: { site: 'https://pavedroads.dev', approve: 'http://approve', mine: at('mine'), store: at('store'), clusters: ['platform', 'nonprod', 'production'], at, timed: [{ repository: 'org', file: 'people.yml', hours: 1 }, { repository: 'org', file: 'settings.yml', hours: 1 }, { repository: 'porthos', file: 'look.yml', hours: 24 }] },
   })
   let outside = make()
@@ -171,6 +172,26 @@ describe('The check from outside', () => {
     s.it.broken = false; s.it.past = []
     await s.minutes(6)
     assert.equal(past.state, 'closed')
+  })
+  test('A look inside at night', async t => {
+    const s = await begin(t)
+    s.at('2026-12-29T02:14:00Z'); s.down.add('api')                                          // Pave is silent, or lies
+    s.it.looks = [{ record: 'R-1094', app: 'refunds', since: '2026-12-29T02:14:10Z', until: '2026-12-29T03:14:10Z' }, { record: 'R-1 @all', app: 'refunds', since: '2026-12-29T02:14:10Z', until: '2026-12-29T03:14:10Z' }]
+    await s.minutes(2)
+    const [issue, ...more] = s.issues('refunds')
+    assert.equal(more.length, 0, 'one for each look, and none for what is no number of ours')
+    assert.equal(issue.title, 'Somebody may look into refunds in production until 03:14 UTC on 29 December')
+    assert.deepEqual(issue.labels, [{ name: 'look' }], 'Pave makes an incident of each alarm, and this is none')
+    assert.match(issue.body, /Who it is, and why: `pave why R-1094`\nOn call: Yuki Tanaka, then Mateo Ruiz\.\n\n/)
+    assert.match(issue.body, /put them out at once: http:\/\/approve\/hurry\n/)
+    assert.match(issue.body, /https:\/\/pavedroads\.dev\/do\/look-inside-production\//)
+    s.forget(); await s.minutes(3)
+    assert.equal(s.issues('refunds').length, 1, 'a machine that has forgotten it finds it again')
+    await s.minutes(50)
+    assert.equal(issue.state, 'open')
+    await s.minutes(12)
+    assert.equal(issue.state, 'closed')
+    assert.deepEqual(issue.said, ['It is over since 03:14 UTC on 29 December. It took 60 minutes.'])
   })
   test('a part of the look that sees nothing is a trouble of its own the second time', async t => {
     const s = await begin(t)

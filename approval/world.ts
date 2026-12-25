@@ -60,7 +60,7 @@ export class Around {
     if (json.status !== 'ahead') { strangers.push({ repository, commit: head }); return had }
     let last = had
     for (const commit of json.commits) {
-      if (!await cameThrough(github, this.#o.app, repository, commit.sha) && !keep.fact(`agreed ${repository} ${commit.sha}`)) { strangers.push({ repository, commit: commit.sha }); break }
+      if (!await cameThrough(github, keep, this.#o.app, repository, commit.sha)) { strangers.push({ repository, commit: commit.sha }); break }
       last = commit.sha
     }
     keep.setFact(name, last)
@@ -80,7 +80,9 @@ export class Around {
 }
 
 /** Did this commit come into main through a pull request that our check let in? GitHub keeps our check, and only our App can set it. */
-export async function cameThrough(github: GitHub, app: number, repository: string, commit: string): Promise<string | undefined> {
+export async function cameThrough(github: GitHub, keep: Pick<Keep, 'fact'>, app: number, repository: string, commit: string): Promise<string | undefined> {
+  const agreed = keep.fact(`agreed ${repository} ${commit}`)         // or did somebody read it afterwards, on our page?
+  if (agreed) return agreed
   const pulls = (await github.get(repository, `commits/${commit}/pulls`)).json
   for (const pull of pulls) {
     if (pull.merge_commit_sha !== commit || pull.base?.ref !== 'main' || !pull.merged_at) continue

@@ -11,12 +11,12 @@ import type { Ask } from './asks.ts'
 
 export const PAVE = 'pavedroads-pave[bot]'
 export type Lists = { versions: Record<string, string[]>, blocked: string[], people: number, touches: number }
-export type Pull = { number: number, title: string, body: string | null, html_url: string, draft: boolean, user: { login: string, type: string }, labels: { name: string }[], head: { ref: string, sha: string, repo: { full_name: string } | null }, base: { ref: string } }
+export type Pull = { number: number, title: string, body: string | null, html_url: string, draft: boolean, user: { login: string, type: string }, labels: { name: string }[], head: { ref: string, sha: string, repo: { full_name: string } | null }, base: { ref: string }, merged_at?: string | null }
 export type Cell = { app: string, environment: string, path: string, version: string, image: string, record: string, before?: any }
 export type Request = {
   id: string, repository: string, number: number, head: string, start: string, url: string, opener: string
   theirs: { title: string, text: string }
-  change: Change, cell?: Cell, record?: string, ask?: Ask, sheet: Sheet
+  change: Change, cell?: Cell, record?: string, ask?: Ask, afterwards?: true, sheet: Sheet
 }
 type Around = { github: GitHub, organisation: string, company: Company, lists: Lists, asker?: (record: string) => string | undefined, try?: true }
 
@@ -70,15 +70,51 @@ export async function readRequest(around: Around, repository: string, pull: Pull
   return { ...request, sheet: describe(request, pull, listed, company) }
 }
 
+/** A change that is on main already and that nobody else has read. It gets its yes afterwards, on its own page. */
+export async function readCommit(around: Around, repository: string, commit: string): Promise<Request | undefined> {
+  const { github, organisation, company } = around, { status, json } = await github.get(repository, `commits/${commit}`, { missing: true })
+  if (status !== 200 || json.sha !== commit) return undefined
+  const on = (await github.get(repository, `compare/${commit}...main?per_page=1`, { missing: true })).json, parent = json.parents?.[0]?.sha as string | undefined
+  if (!['ahead', 'identical'].includes(on?.status)) return undefined                    // only what is on main can be read afterwards
+  const listed: any[] = json.files ?? [], problems: string[] = listed.length >= 300 ? ['There are too many files in it to look at'] : [], files: File[] = []
+  for (const f of listed) for (const path of f.status === 'renamed' ? [f.previous_filename, f.filename] : [f.filename]) {
+    const file: File = { path }
+    if (wanted(repository, path)) {
+      const before = parent && await github.file(repository, path, parent), after = await github.file(repository, path, commit)
+      if (before !== undefined) file.before = before
+      if (after !== undefined) file.after = after
+    }
+    files.push(file)
+  }
+  const pull = ((await github.get(repository, `commits/${commit}/pulls`)).json as any[]).find(p => p.merge_commit_sha === commit && p.merged_at)
+  const sent = pull ? await senders(github, organisation, repository, pull) : await pusher(github, repository, commit)
+  const people = sent.filter(s => company.accounts.has(s.toLowerCase())).map(s => s.toLowerCase())
+  const change: Change = { repository, files, problems, writers: people, ...(people.length < sent.length || !sent.length ? { strangers: true } : {}) }
+  const request = { id: `${repository}/${commit}`, repository, number: 0, head: commit, start: parent ?? '', url: `https://github.com/${organisation}/${repository}/commit/${commit}`, opener: '', theirs: { title: plain(String(json.commit?.message ?? '').split('\n')[0], 200), text: '' }, change, afterwards: true as const }
+  const sheet = describe(request, undefined, listed, company)
+  return { ...request, sheet: makeSheet(`Read a change that is already in ${repository}`, sheet.facts, sheet.changes) }
+}
+
+/** Who sent this commit straight to main? The first push that brought it. */
+async function pusher(github: GitHub, repository: string, commit: string): Promise<string[]> {
+  const pushes = (await github.all(repository, 'activity?ref=refs/heads/main', { most: 500 })).reverse()
+  for (const { before, after, actor } of pushes) {
+    if (after !== commit && (/^0+$/.test(before) || !((await github.get(repository, `compare/${before}...${after}`, { missing: true })).json?.commits ?? []).some((c: any) => c.sha === commit))) continue
+    return [String(actor?.login ?? 'somebody who is gone')]
+  }
+  return []
+}
+
 /** Whoever sent the commits of this branch to GitHub. The names inside the commits say nothing: anybody can write any name there. Empty: nobody can tell. */
 export async function senders(github: GitHub, organisation: string, repository: string, pull: Pull): Promise<string[]> {
   if (pull.head.repo?.full_name !== `${organisation}/${repository}`) return []          // from a copy outside
   const all = await github.all(repository, `activity?ref=${encodeURIComponent(`refs/heads/${pull.head.ref}`)}`)
   // Newest first. A branch of the same name may have lived and gone before.
+  if (pull.merged_at && all[0]?.activity_type === 'branch_deletion') all.shift()       // it went away after the merge
   const gone = all.findIndex(a => a.activity_type === 'branch_deletion'), now = gone < 0 ? all : all.slice(0, gone)
   if (now[0]?.after !== pull.head.sha) return []                                        // GitHub does not know yet, or no longer
   if (now.at(-1)?.activity_type !== 'branch_creation') return []                        // the beginning is missing
-  return [...new Set(now.map(a => String(a.actor?.login ?? '')))].filter(Boolean)
+  return [...new Set(now.map(a => String(a.actor?.login ?? 'somebody who is gone')))]
 }
 
 /** A robot's line may change a version, a digest or a check sum, and nothing beside it. */
@@ -137,7 +173,7 @@ export function isCopy(ours: string | undefined, copy: string | undefined): bool
 
 export const isPractice = (change: Change, cell?: Cell): boolean => (cell?.app ?? change.repository).startsWith('practice-')
 
-function describe(request: Omit<Request, 'sheet'>, pull: Pull, listed: any[], company: Company): Sheet {
+function describe(request: Omit<Request, 'sheet'>, pull: Pull | undefined, listed: any[], company: Company): Sheet {
   const { change, cell, repository } = request, team = ownerOf(change, company), facts: Fact[] = []
   let heading = `Read a change in ${repository}`, changes: string[] = []
   if (cell) {
@@ -151,9 +187,9 @@ function describe(request: Omit<Request, 'sheet'>, pull: Pull, listed: any[], co
     const others = listed.filter(f => !seen.some(s => s.path === f.filename)), shown = others.slice(0, 30)
     changes.push(...shown.map(f => `${f.filename} (${f.status === 'added' ? 'new, ' : f.status === 'removed' ? 'gone, ' : f.status === 'renamed' ? `was ${f.previous_filename}, ` : ''}${f.status === 'removed' ? '' : `${f.additions} ${f.additions === 1 ? 'line' : 'lines'}`}${f.status === 'added' || f.status === 'removed' ? '' : ` in, ${f.deletions} out`})`.replace(', )', ')')))
     if (others.length > shown.length) changes.push(`${others.length - shown.length} more files. All of them together: ${createHash('sha256').update(JSON.stringify(others.map(f => [f.filename, f.sha]))).digest('hex').slice(0, 16)}`)
-    const size = pull.labels.map(l => l.name).filter(n => ['patch', 'minor', 'major'].includes(n)).join(', ')
+    const size = (pull?.labels ?? []).map(l => l.name).filter(n => ['patch', 'minor', 'major'].includes(n)).join(', ')
     facts.push({ label: 'Repository', value: `${repository}, team ${team || 'nobody'}` }, ...(size ? [{ label: 'Size', value: size }] : []))
   }
-  facts.push({ label: 'Who', value: wrote(change, company) }, { label: 'Pull request', value: `${request.id} into ${pull.base.ref}` }, { label: 'Commit', value: request.head })
+  facts.push({ label: 'Who', value: wrote(change, company) }, ...(pull ? [{ label: 'Pull request', value: `${request.id} into ${pull.base.ref}` }] : []), { label: 'Commit', value: request.head })
   return makeSheet(heading, facts, changes)
 }

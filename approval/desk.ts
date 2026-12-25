@@ -1,10 +1,10 @@
 // The desk: it looks at the open pull requests, asks the judge, and sets the check `approval`. After a yes come the permit, the check and the letter to Pave, in this order.
-import { cameThrough, type Around, type World } from './world.ts'
+import type { Around, World } from './world.ts'
 import type { GitHub, Rights } from './github.ts'
 import { type Verdict, isRehearsal, judge, mayNot } from './judge.ts'
 import type { Answer, Keep } from './keep.ts'
 import { askRequest } from './asks.ts'
-import { type Request, type Pull, isPractice, readRequest, PAVE } from './requests.ts'
+import { type Request, type Pull, isPractice, readCommit, readRequest, PAVE } from './requests.ts'
 import { plain } from './sheet.ts'
 import { checkOf } from './table.ts'
 import { shortName, speaksFor } from './company.ts'
@@ -114,6 +114,12 @@ export class Desk {
     if (status === 404 || json.state !== 'open' || json.base.ref !== 'main') return undefined
     return this.see(repository, json)
   }
+  /** A change that is on main and never had its yes. */
+  async afterwards(repository: string, commit: string): Promise<Seen | undefined> {
+    if (!(await this.repositories()).includes(repository)) return undefined
+    const { github, organisation } = this.#o, world = await this.#o.around.now(), request = await readCommit({ github, organisation, company: world.company, lists: world.lists }, repository, commit)
+    return request && this.judged(request, world, [])
+  }
   /** The open pull request of a run record. */
   record(record: string): Seen | undefined { return [...this.open.values()].find(s => s.request.record === record) }
 
@@ -128,6 +134,11 @@ export class Desk {
 
   async settle(seen: Seen): Promise<void> {
     const { request, verdict } = seen, { keep, production } = this.#o
+    if (request.afterwards) {
+      this.open.delete(request.id)
+      if (seen.state === 'passes') { keep.setFact(`agreed ${request.repository} ${request.head}`, seen.title); this.#o.around.forget() }
+      return
+    }
     if (request.ask) {
       if (seen.state === 'waits' || keep.fact(`answered ${request.id}`)) return
       const more = seen.state === 'passes' && production ? await production.answer(seen) : {}
@@ -160,7 +171,7 @@ export class Desk {
 
   async #check(request: Request, conclusion: string | undefined, title: string, summary: string): Promise<void> {
     const { github, keep, address } = this.#o, { repository, head } = request
-    const body = { name: 'approval', head_sha: head, details_url: `${address}/requests/${request.id}`, ...(conclusion ? { status: 'completed', conclusion } : { status: 'in_progress' }), output: { title: quiet(title).slice(0, 250), summary } }
+    const body = { name: 'approval', head_sha: head, details_url: `${address}/requests/${request.id}`, ...(conclusion ? { status: 'completed', conclusion } : { status: 'in_progress' }), output: { title: flat(title).slice(0, 250), summary } }
     const said = JSON.stringify(body), had = keep.check(repository, head)
     if (had?.said === said) return
     // A check that has ended is not opened again: a new one takes its place.
@@ -170,9 +181,10 @@ export class Desk {
     ;(this.#o.log ?? console.log)(`${request.id} ${head.slice(0, 7)}: ${conclusion ?? 'waits'}. ${title}`)
   }
 
-  letInHere = (repository: string, commit: string): Promise<string | undefined> => cameThrough(this.#o.github, this.#o.app, repository, commit)
   rehearsal = (seen: Seen): boolean => isRehearsal(seen.request.change, seen.world.company)
 }
 
+/** A title on GitHub is plain text. No name rings a bell there. */
+export const flat = (text: string): string => plain(text, 2000).replace(/@/g, '(at)')
 /** Text on a page of GitHub: no name rings a bell there, and nothing becomes a link or a heading. */
-export const quiet = (text: string): string => plain(text, 2000).replace(/@/g, '(at)').replace(/([\\`*_{}[\]<>#|~])/g, '\\$1')
+export const quiet = (text: string): string => flat(text).replace(/([\\`*_{}[\]<>#|~])/g, '\\$1')

@@ -3,6 +3,7 @@ import { createHash, verify } from 'node:crypto'
 import { parse } from 'yaml'
 import type { Production, Proof, Seen } from './desk.ts'
 import { type GitHub, Said } from './github.ts'
+import type { Keep } from './keep.ts'
 import { clock } from './page.ts'
 import { type Key, permitImage, permitLook, permitSecret } from './permit.ts'
 import { BUILD_RECORD, CannotLook, type Checker, NoProof, PARTS_LIST, READY, type Statement, besideImage, workflow } from './proofs.ts'
@@ -13,9 +14,9 @@ import { PERMIT, pae } from './statement.ts'
 import { cameThrough, type World } from './world.ts'
 
 export const MINUTES = 30, PORTHOS = 'pavedroads-porthos[bot]', RESULTS = 'porthos-results'
-type Options = { github: GitHub, store: Registry, key: Key, check: Checker, organisation: string, app: number, lookTool?: string, now?: () => Date }
+type Options = { github: GitHub, keep: Pick<Keep, 'fact'>, address: string, store: Registry, key: Key, check: Checker, organisation: string, app: number, lookTool?: string, now?: () => Date }
 
-export function production({ github, store, key, check, organisation, app, lookTool, now = () => new Date() }: Options): Production {
+export function production({ github, keep, address, store, key, check, organisation, app, lookTool, now = () => new Date() }: Options): Production {
   const repo = (name: string): string => `${organisation}/${name}`
   const fine = (what: string, says: string): Proof => ({ what, says, holds: false }), holds = (what: string, says: string): Proof => ({ what, says, holds: true })
 
@@ -42,9 +43,15 @@ export function production({ github, store, key, check, organisation, app, lookT
     return line.slice(-3, -1).reverse()
   }
 
+  const good = new Map<string, Statement>()             // a statement that was right stays right, for as long as its version of the build counts
   async function record(name: string, image: string, world: World, type: string): Promise<Statement> {
+    const versions = world.lists.versions.app ?? [], known = `${name} ${image} ${type} ${versions}`, had = good.get(known)
+    if (had) return had
     const beside = await besideImage(store, repo(name), image)
-    return check(beside.image, beside.bundles, { type, signers: (world.lists.versions.app ?? []).map(v => workflow('workflows', 'app.yml', v)), repository: name, branch: 'main' })
+    const said = await check(beside.image, beside.bundles, { type, signers: versions.map(v => workflow('workflows', 'app.yml', v)), repository: name, branch: 'main' })
+    if (good.size > 500) good.clear()
+    good.set(known, said)
+    return said
   }
 
   /** Has everything between the two versions had its yes? */
@@ -66,8 +73,8 @@ export function production({ github, store, key, check, organisation, app, lookT
       if (second && byPave(second)) all.pop()
     }
     const open: string[] = []
-    for (const c of all) if (!await cameThrough(github, app, name, c.sha)) open.push(`${c.sha.slice(0, 7)} (${plain(String(c.commit?.message ?? '').split('\n')[0], 60)})`)
-    if (open.length) return holds(what, `Nobody else has read ${open.slice(0, 3).join(', ')}${open.length > 3 ? ` and ${open.length - 3} more` : ''}`)
+    for (const c of all) if (!await cameThrough(github, keep, app, name, c.sha)) open.push(String(c.sha))
+    if (open.length) return holds(what, `Nobody else has read ${open.length === 1 ? 'the change' : `${open.length} changes, the first one is`} ${open[0]!.slice(0, 7)}. It can still be read at ${address}/requests/${name}/${open[0]}`)
     return fine(what, all.length ? `${all.length === 1 ? 'one change' : `${all.length} changes`}, each let in here` : 'only the first files, which Pave made')
   }
 

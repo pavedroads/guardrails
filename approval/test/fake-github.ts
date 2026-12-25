@@ -94,7 +94,12 @@ export class FakeGitHub {
     if (rest === 'commits') return send(200, page(line(query.get('sha') ?? 'main').filter((c, i, all) => !query.get('path') || c.tree[query.get('path')!] !== all[i + 1]?.tree[query.get('path')!]).map(show)))
     if ((m = /^commits\/([^/]+)\/pulls$/.exec(rest))) return send(200, repo.pulls.filter(p => p.merge_commit_sha === m![1]))
     if ((m = /^commits\/([^/]+)\/check-runs$/.exec(rest))) return send(200, { check_runs: repo.checks.filter(c => c.head_sha === find(m![1]!)?.sha && c.name === query.get('check_name')).slice(-1) })
-    if ((m = /^commits\/([^/]+)$/.exec(rest))) { const c = find(m[1]!); return c ? send(200, show(c)) : send(404, {}) }
+    if ((m = /^commits\/([^/]+)$/.exec(rest))) {
+      const c = find(m[1]!), before = c?.parent ? repo.commits.get(c.parent)!.tree : {}
+      if (!c) return send(404, {})
+      const paths = [...new Set([...Object.keys(before), ...Object.keys(c.tree)])].filter(k => before[k] !== c.tree[k])
+      return send(200, { ...show(c), parents: c.parent ? [{ sha: c.parent }] : [], files: paths.map(filename => ({ filename, status: before[filename] === undefined ? 'added' : c.tree[filename] === undefined ? 'removed' : 'modified', additions: 1, deletions: 0 })) })
+    }
     if (rest === 'check-runs' && q.method === 'POST') { const check = { id: repo.checks.length + 1, app: { id: 6385411 }, ...body }; repo.checks.push(check); return send(201, check) }
     if ((m = /^check-runs\/(\d+)$/.exec(rest)) && q.method === 'PATCH') return send(200, Object.assign(repo.checks[Number(m[1]) - 1], body))
     if (rest === 'issues' && q.method === 'POST') { const issue = { number: repo.issues.length + 1, state: 'open', user: { login: 'pavedroads-pave-approval[bot]', type: 'Bot' }, performed_via_github_app: { id: 6385411 }, assignees: [], ...body, labels: (body.labels ?? []).map((name: string) => ({ name })) }; repo.issues.push(issue); return send(201, issue) }

@@ -55,10 +55,10 @@ ${mine.refusal ? `<p class="refusal">${safe(mine.refusal)}</p>` : `<p>You are as
 ${mine.mayNo && seen.state !== 'passes' ? `<details><summary>Say no</summary><label for="reason">Why? They read this.</label><textarea id="reason" maxlength="300" rows="3"></textarea><button type="button" id="no" class="quiet">Say no</button></details>` : ''}
 <p id="say" role="status" aria-live="polite"></p>
 </section>
-${request.ask ? '' : `<details class="theirs"><summary>What the pull request says about itself</summary>
+${request.ask ? '' : `<details class="theirs"><summary>What ${request.afterwards ? 'the commit' : 'the pull request'} says about itself</summary>
 <p>Anybody can write anything here. We did not check it.</p>
 <blockquote><p>${safe(request.theirs.title)}</p><p>${safe(request.theirs.text)}</p></blockquote></details>
-<p><a href="${safe(request.url)}/files">Read every line on GitHub</a></p>`}`, mine.me)
+<p><a href="${safe(request.url)}${request.afterwards ? '' : '/files'}">Read every line on GitHub</a></p>`}`, mine.me)
 }
 
 export function homePage(me: string, mine: Seen[], others: Seen[], news: string[]): string {

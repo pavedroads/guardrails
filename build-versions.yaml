@@ -3,4 +3,4 @@
 # Nobody takes one away while something that it signed still runs: a program that stops would not come back.
 app: [v1.0.0, v1.0.1]
 tool: [v1.0.0, v1.0.1]
-repository: [v1.0.0, v1.0.1]
+repository: [v1.0.0, v1.0.1, v1.1.0]

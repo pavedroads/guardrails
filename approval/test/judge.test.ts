@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { readCompany } from '../company.ts'
 import { type Facts, type Yes, judge, mayNot } from '../judge.ts'
-import type { Change } from '../table.ts'
+import { type Change, forPackage } from '../table.ts'
 import { atWork, code, company, everybody, files, teamText } from './people.ts'
 
 const yes = (...names: string[]): Yes[] => names.map(account => ({ account, standIn: false }))
@@ -255,4 +255,22 @@ test('a team file that can\'t be read gives nobody a right', () => {
   const c = readCompany(files({ 'teams/security.yaml': 'name: [', 'teams/evil.yaml': 'name: security\nmembers: {evil: security}\n' }))
   assert.equal(c.teams.has('security'), false)
   assert.equal(c.teams.has('evil'), false)
+})
+
+describe('A package needs a permit too', () => {
+  const parts = (what: Parameters<typeof forPackage>[0], writers: string[] = []): Change => ({ repository: 'clusters', writers, files: [], byPave: what.record !== null, asks: forPackage(what) })
+  const lets = (change: Change, ...names: string[]): string => judge(change, atWork(), work(yes(...names))).state
+  test('Pave is down', () => {
+    const mends = parts({ record: null }), blocks = parts({ record: null, only: 'stops' }, ['daniel-cho'])
+    assert.equal(lets(mends, 'elin-berg', 'daniel-cho'), 'passes')
+    assert.equal(lets(mends, 'daniel-cho'), 'waits')
+    assert.equal(lets(mends, 'elin-berg', 'tom-okafor'), 'waits', 'two from Platform are not enough')
+    assert.equal(lets(blocks, 'daniel-cho'), 'passes', 'Daniel alone is enough for a package that only blocks an image')
+    assert.equal(lets(blocks, 'elin-berg'), 'waits', 'and nobody else is')
+  })
+  test('with Pave, an approver of Platform or Security agrees, and a new partner waits for nobody', () => {
+    for (const [name, state] of [['elin-berg', 'passes'], ['amara-mensah', 'passes'], ['sofia-marques', 'waits'], ['priya-nair', 'waits']]) assert.equal(lets(parts({ record: 'R-1090' }), name!), state, name)
+    assert.equal(lets(parts({ record: 'R-1090', only: 'opens a partner' })), 'passes')
+    assert.equal(lets(parts({ record: 'R-1090', only: 'stops' }), 'amara-mensah'), 'passes')
+  })
 })

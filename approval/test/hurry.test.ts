@@ -387,7 +387,7 @@ describe('The page says how far the sign-in is, and never more than is true', ()
     s.it.went = () => ({ state: 'done', at: '2026-12-25T05:41:07.000Z' })
     await s.later()
     const said = plain(await amara.page(to!)), heard = s.heard.length
-    assert.match(said, /^ ?Owen Price is out 0?\d.*Done Sign-in: closed since 05:41 UTC\. A pass that they still hold ends by itself within ten minutes/)
+    assert.match(said, /^ ?Owen Price is out 0?\d.*Done Sign-in: closed since 05:41 UTC\. A pass that they still hold ends by itself within five minutes/)
     assert.doesNotMatch(said, /Waits|Do this now/)
     await s.later(); await s.later()
     assert.equal(s.heard.length, heard, 'what is done is not asked again')

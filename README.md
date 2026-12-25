@@ -67,14 +67,14 @@ With the practice image, which no app uses. It takes ten minutes, and it is best
 1. Open <http://approve.pavedroads.localhost:7080/hurry/block>. Below "Another one", put in this line and press "Look at it":
    `sha256:908e2a377fdd1503c794961f165a3327c3b59116766dd42c7727846284754df1`
 2. Say why, for example "A try". Press the button and touch your key. The next page shows line by line what is done. Pave brings the line into `blocked.yaml`, and nobody is asked a second time.
-3. Ask each cluster whether it would start this image. It only asks, and starts nothing:
+3. Ask each cluster whether it would start this image. The command only asks, and starts nothing:
    ```sh
    cd ~/pavedroads/machine
-   ./machine ssh clusters 'PATH=/srv/tools:$PATH; for c in platform nonprod production; do kubectl --context k3d-$c -n flux-system run would-it-start --dry-run=server --image=ghcr.io/pavedroads/practice-blocked@sha256:908e2a377fdd1503c794961f165a3327c3b59116766dd42c7727846284754df1 2>&1 | tail -1; done'
+   ./machine ssh clusters /srv/clusters/blocked/ask sha256:908e2a377fdd1503c794961f165a3327c3b59116766dd42c7727846284754df1
    ```
-   Before the block each one says `created (server dry run)`. Five minutes after it at the latest, each one says `SEC-01: Security blocked this image`.
+   Before the block each cluster says `it is not blocked here`. Five minutes after it at the latest, each one says `refuses it. Ask why with: pave why`, and the number of your block.
 4. On the page of the block, press "Take the block from the image 908e2a377fdd". Two people do that. While there is only one real person, one is enough.
-5. When that page says "the line is off the list", take it back in the clusters too, and ask them again as in 3:
+5. When that page says "the line is off the list", take it back in the clusters too, and ask them again as in 3. Now each one says `it is not blocked here`:
    ```sh
    ./machine ssh clusters /srv/clusters/blocked/lift sha256:908e2a377fdd1503c794961f165a3327c3b59116766dd42c7727846284754df1
    ```

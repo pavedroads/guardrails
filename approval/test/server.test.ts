@@ -40,8 +40,8 @@ describe('Every yes is given on our own page with the second factor', () => {
   test("Somebody else's key", async t => {
     const s = await begin(t, played()), { number, head } = s.change('an-owner')
     await s.approval.round()
-    await assert.rejects((await s.visitor('sofia-marques')).yes(`refunds/${number}`, s.key('sofia-marques', 'another seed')), /passkey is not yours/)
-    await assert.rejects((await s.visitor('owen-price')).yes(`refunds/${number}`, s.key('sofia-marques')), /passkey is not yours/)
+    await assert.rejects((await s.visitor('sofia-marques')).yes(`refunds/${number}`, s.key('sofia-marques', 'another seed')), /does not count here/)
+    await assert.rejects((await s.visitor('owen-price')).yes(`refunds/${number}`, s.key('sofia-marques')), /does not count here/)
     assert.equal(s.github.check('refunds', head).status, 'in_progress')
   })
   test('somebody who wrote it hears why not', async t => {
@@ -501,6 +501,25 @@ describe('A new passkey', () => {
     s.approval.passkeys.confirm(one.id, { account: 'the console', what: s.approval.passkeys.confirmText(one.id) })
     await s.approval.round(); await s.approval.round()
     assert.deepEqual([issues(s)[0].state, issues(s)[0].said], ['closed', ['Somebody confirmed it at the console of the approval machine. The passkey counts now.']])
+  })
+  test('whoever is asked and has no passkey that counts reads what to do next', async t => {
+    const s = await begin(t), { number } = s.change('sofia-marques'), v = await s.visitor('an-owner')
+    await s.approval.round()
+    const page = async (path: string): Promise<string> => (await v.ask('GET', path)).text
+    assert.match(await page(`/requests/refunds/${number}`), /You are asked, and you have no passkey here yet\. <a href="\/keys">Make one first<\/a>/)
+    assert.doesNotMatch(await page(`/requests/refunds/${number}`), /id="yes"/)
+    const { id } = await make(s, 'an-owner')
+    assert.match(await page(`/requests/refunds/${number}`), /You are asked, and your passkey waits until somebody has confirmed it/)
+    assert.match(await page('/keys'), /Nobody else has a passkey that counts, so nobody can confirm yours on this page\. .*the two commands/)
+    s.approval.passkeys.confirm(id, { account: 'the console', what: s.approval.passkeys.confirmText(id) })
+    assert.match(await page(`/requests/refunds/${number}`), /id="yes"/)
+    assert.doesNotMatch(await page('/keys'), /class="state waits"/)
+  })
+  test('a played one whose passkey waits reads whom to call', async t => {
+    const s = await begin(t, played()), v = await s.visitor('sofia-marques')
+    await s.approval.round()
+    s.approval.passkeys.suspend('sofia-marques')
+    assert.match((await v.ask('GET', '/keys')).text, /Yours counts for nothing until somebody from Security has confirmed it\. Call them: [A-Z][a-z]+/)
   })
   test('GitHub is silent for a while: its owner is told as soon as it answers', async t => {
     const s = await begin(t)

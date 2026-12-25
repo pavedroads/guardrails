@@ -85,7 +85,7 @@ describe('Going back and stopping wait for nobody', () => {
     assert.doesNotMatch(alarm.body, /@/, 'a rehearsal calls no real person')
     assert.doesNotMatch(alarm.title + alarm.body, /sofia|refunds|R-1077/i)
     // Sofia's key counts again only when one person from Security has confirmed it, and not by themselves.
-    await assert.rejects(sofia.yes(`refunds/${waits.number}`), /You have no confirmed passkey|You are not one of those we ask/)
+    await assert.rejects(sofia.yes(`refunds/${waits.number}`), /Your passkey waits until|You are not one of those we ask/)
     const [key] = s.approval.passkeys.waiting(), confirm = async (name: string): Promise<number> => { const v = await s.visitor(name), asked = await v.ask('POST', `/keys/${key!.id}/ask`, {}); return asked.status !== 200 ? asked.status : (await v.ask('POST', `/keys/${key!.id}/confirm`, s.key(name).answer(JSON.parse(asked.text)))).status }
     assert.deepEqual([await confirm('sofia-marques'), await confirm('yuki-tanaka'), await confirm('amara-mensah')], [403, 403, 200])
     await sofia.yes(`refunds/${waits.number}`)

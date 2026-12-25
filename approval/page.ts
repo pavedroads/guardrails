@@ -37,7 +37,10 @@ export const wordPage = (title: string, text: string, me?: string, link?: { to: 
 const EXACT = ['Image', 'File', 'Run record', 'Pull request', 'Commit', 'Sealed value']
 const word = (seen: Seen): string => seen.state === 'waits' ? 'Waits' : seen.state === 'no' ? 'No' : 'Goes on'
 
-export type ForMe = { me: string, refusal?: string, mayNo: boolean, before?: Earlier, waitsForPave: boolean }
+/** `noKey`: they are asked, and no passkey of theirs counts. */
+export type ForMe = { me: string, refusal?: string, noKey?: 'none' | 'waits', mayNo: boolean, before?: Earlier, waitsForPave: boolean }
+
+const NO_KEY = { none: 'You are asked, and you have no passkey here yet. <a href="/keys">Make one first</a>.', waits: 'You are asked, and your passkey waits until somebody has confirmed it. <a href="/keys">See who can do that</a>.' }
 
 export function requestPage(seen: Seen, mine: ForMe): string {
   const { request, proofs, world, answers } = seen, { sheet } = request
@@ -53,7 +56,7 @@ ${proofs.length ? `<h2>What we looked at ourselves</h2>\n<ul class="proofs">${pr
 ${said.length ? `<h2>Who said what</h2>\n<ul>${said.join('')}</ul>` : ''}
 ${mine.before ? since(seen, mine.before) : ''}
 <section class="answer" data-request="${safe(request.id)}" data-digest="${safe(sheet.digest)}">
-${mine.refusal ? `<p class="refusal">${safe(mine.refusal)}</p>` : `<p>You are asked. Your passkey signs the lines above, and nothing else.</p>\n<button type="button" id="yes">Say yes</button>`}
+${mine.refusal ? `<p class="refusal">${safe(mine.refusal)}</p>` : mine.noKey ? `<p class="refusal">${NO_KEY[mine.noKey]}</p>` : `<p>You are asked. Your passkey signs the lines above, and nothing else.</p>\n<button type="button" id="yes">Say yes</button>`}
 ${mine.mayNo && seen.state !== 'passes' ? `<details><summary>Say no</summary><label for="reason">Why? They read this.</label><textarea id="reason" maxlength="300" rows="3"></textarea><button type="button" id="no" class="quiet">Say no</button></details>` : ''}
 <p id="say" role="status" aria-live="polite"></p>
 </section>
@@ -83,15 +86,18 @@ ${others.length ? `<h2>Open, and not yours to answer</h2>\n<ul class="list">${ot
 }
 
 export type KeyRow = { id: string, account: string, made: string, confirmed: boolean, standIn: boolean }
-export function keysPage(me: string, own: KeyRow[], waiting: KeyRow[], mayAdd: boolean): string {
+/** `alone`: there is no second real person yet, so nobody can confirm the passkey of a real one here. `security`: who can. */
+export function keysPage(me: string, own: KeyRow[], waiting: KeyRow[], mayAdd: boolean, { alone, security }: { alone: boolean, security: string }): string {
   const counts = own.filter(k => k.confirmed).length
+  const next = !own.length || counts ? '' : alone && mayAdd ? '<p class="state waits">Nobody else has a passkey that counts, so nobody can confirm yours on this page. It is done at the console of the approval machine, once: <a href="https://github.com/pavedroads/guardrails#who-says-yes">the two commands</a>.</p>' : `<p class="state waits">Yours counts for nothing until somebody from Security has confirmed it. Call them: ${safe(security)}.</p>`
   // Your last passkey that counts stays. One that nobody has confirmed goes without a touch.
   const off = (k: KeyRow): string => k.account === me && !k.standIn && (!k.confirmed || counts > 1) ? `<button type="button" class="quiet away"${k.confirmed ? ' data-touch="yes"' : ''}>Take it off</button>` : ''
   const row = (k: KeyRow, button: boolean): string => `<li data-key="${safe(k.id)}"><span>${safe(full(k.account))}, made ${clock(k.made)}, number ${safe(k.id.slice(0, 12))}</span>${k.confirmed ? '<b>Counts</b>' : button ? '<button type="button" class="confirm">Confirm with my key</button>' : '<b>Waits for its yes</b>'}${off(k)}</li>`
   return shell('My passkeys', `
 <h1>My passkeys</h1>
 <ul class="list keys">${own.map(k => row(k, counts > 0)).join('') || '<li><span>You have none here yet.</span></li>'}</ul>
-${mayAdd ? '<p>A new passkey counts only after your old one, or somebody from Security, has confirmed it. The very first one of all is confirmed at the console of the approval machine.</p>\n<button type="button" id="new-key">Make a passkey on this device</button>' : '<p>You are played in a rehearsal, so your passkey is one of code. It counts for apps of invented teams only.</p>'}
+${next}
+${mayAdd ? '<p>A new passkey counts only after your old one, or somebody from Security, has confirmed it.</p>\n<button type="button" id="new-key">Make a passkey on this device</button>' : '<p>You are played in a rehearsal, so your passkey is one of code. It counts for apps of invented teams only.</p>'}
 ${waiting.length ? `<h2>Passkeys of others that wait for Security</h2>\n<p>Ask them in person, or in a call, before you confirm one.</p>\n<ul class="list keys">${waiting.map(k => row(k, true)).join('')}</ul>` : ''}
 <p id="say" role="status" aria-live="polite"></p>`, me)
 }

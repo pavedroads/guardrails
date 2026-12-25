@@ -27,7 +27,7 @@ test('One person is enough', () => has(changed('rules/sec-03.yaml', 'people: 2',
 test('Sometimes', () => has(changed('rules/sec-04.yaml', 'staging, release, every-day', 'sometimes'), /sometimes does not exist/))
 test('A rule in a hurry', () => has(changed('rules/sec-09.yaml', /test:.*\n/, ''), /test is missing/))
 test('a rule whose test refuses nothing', () => has(changed('tests/sec-05.yaml', /answer: refused/g, 'answer: passes'), /is refused/))
-test('A version nobody has added: a branch is no version', () => has(changed('build-versions.yaml', 'app: [v1.0.0]', 'app: [main]'), /main is no version/))
+test('A version nobody has added: a branch is no version', () => has(changed('build-versions.yaml', /^app: .*$/m, 'app: [main]'), /main is no version/))
 for (const [what, line] of [['no digest', '- refunds:v1.0.0 # R-1'], ['the number of its flaw', `- sha256:${'a'.repeat(64)} # CVE-2026-1234`], ['no run record', `- sha256:${'a'.repeat(64)}`]])
   test(`a blocked image with ${what} is refused`, () => { const files = ours(); files.set('blocked.yaml', `${files.get('blocked.yaml')}${line}\n`); has(files, /blocked.yaml:\d+: write/) })
 test('a blocked image as it should be', () => { const files = ours(); files.set('blocked.yaml', `${files.get('blocked.yaml')}- sha256:${'a'.repeat(64)} # R-1093\n`); assert.deepEqual(problems(files, now), []) })

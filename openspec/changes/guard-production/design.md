@@ -26,6 +26,7 @@ Security owns this repository, and the code of `pave-approval` in it. That runs 
 |---|---|
 | production secret, extra run, look inside | another one who works on the code |
 | end of an app, a database or files | two, one of them an approver |
+| a release that goes on with too few calls to judge it | two, one of them an approver |
 | rest of a team file, with the number of whoever leaves us | an approver of the team or its buddy |
 | end of a team | the buddy team |
 | partner, exception, rule, accepted build version, more trust for an agent, who plays whom, a new name on the rota, rest of `org` | one from Security who did not ask |

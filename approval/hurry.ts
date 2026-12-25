@@ -287,7 +287,8 @@ export class Hurry {
       for (const { person } of said.notMe ?? []) {
         const fact = `not me ${said.record} ${person}`
         if (!NAME.test(String(person)) || this.#o.keep.fact(fact)) continue
-        const a = this.#db.prepare("SELECT rowid AS id FROM answers WHERE account = ? AND answer = 'yes' AND text LIKE ? ORDER BY rowid DESC LIMIT 1").get(person, `%Run record: ${said.record}%`) as { id: number } | undefined
+        const yeses = this.#db.prepare("SELECT rowid AS id, text FROM answers WHERE account = ? AND answer = 'yes' AND text LIKE ? ORDER BY rowid DESC").all(person, `%Run record: ${said.record}%`) as { id: number, text: string }[]
+        const a = yeses.find(one => one.text.split('\n').includes(`Run record: ${said.record}`))       // R-1077 begins like R-107
         // It counts as heard when it is done, and never before. What fails here comes again in the next round, and holds up nothing else.
         try { await this.notMe(String(person), a?.id, 'Pave', said.record); this.#o.keep.setFact(fact, new Date().toISOString()) }
         catch (error) { (this.#o.log ?? console.log)(`${said.record}: ${person} says it was not them, and our half is not done yet: ${(error as Error).message}`) }

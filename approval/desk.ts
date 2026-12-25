@@ -27,6 +27,12 @@ type Options = {
 }
 const WRITE: Rights = { checks: 'write', contents: 'read' }
 
+/** GitHub needs a quarter of a second for an answer, and a round has hundreds of questions. So four things are looked at side by side. More would soon be too many for GitHub, which counts them by the minute. */
+async function each<T>(all: T[], look: (one: T) => Promise<void>): Promise<void> {
+  const rest = all.values()
+  await Promise.all(Array.from({ length: 4 }, async () => { for (const one of rest) await look(one) }))
+}
+
 export class Desk {
   readonly #o: Options
   readonly open = new Map<string, Seen>()
@@ -34,13 +40,19 @@ export class Desk {
   #listed = 0
   constructor(options: Options) { this.#o = options }
 
-  /** One round. `quick`: only where Pave may wait for us: a release, a line in org for a new app, and whatever else it has open. */
+  /** One round. `quick`: only where Pave may wait for us (a release, a line in org for a new app, whatever else it has open), and where a yes stands on GitHub that a new commit or another size would take back. */
   async round(quick = false): Promise<void> {
-    const { log = console.log } = this.#o
+    const { log = console.log } = this.#o, all: { repository: string, pull: Pull }[] = []
     if (!quick || !this.#repositories.length) await this.repositories()
-    const waits = new Set(['deployments', 'org', ...[...this.open.values()].filter(s => s.request.change.byPave).map(s => s.request.repository)])
-    for (const repository of quick ? this.#repositories.filter(r => waits.has(r)) : this.#repositories)
-      try { await this.look(repository) } catch (error) { log(`${repository}: ${(error as Error).message}`) }
+    const waits = new Set(['deployments', 'org', ...[...this.open.values()].filter(s => s.request.change.byPave || s.state === 'passes').map(s => s.request.repository)])
+    await each(quick ? this.#repositories.filter(r => waits.has(r)) : this.#repositories, async repository => {
+      try { all.push(...(await this.#list(repository)).map(pull => ({ repository, pull }))) } catch (error) { log(`${repository}: ${(error as Error).message}`) }
+    })
+    // First what has its yes already: whoever merges in the next seconds relies on it.
+    const passed = ({ repository, pull }: typeof all[number]): boolean => this.open.get(`${repository}/${pull.number}`)?.state === 'passes'
+    await each([...all.filter(passed), ...all.filter(one => !passed(one))], async ({ repository, pull }) => {
+      try { await this.settle(await this.see(repository, pull)) } catch (error) { log(`${repository}/${pull.number}: ${(error as Error).message}`) }
+    })
   }
 
   async repositories(): Promise<string[]> {
@@ -51,14 +63,12 @@ export class Desk {
     return this.#repositories
   }
 
-  async look(repository: string): Promise<void> {
-    const pulls = await this.#o.github.all(repository, 'pulls?state=open&base=main&sort=created&direction=asc') as Pull[], heads = new Set<string>()
+  /** The open ones of one repository that get our check. The same commit twice: the first pull request counts. */
+  async #list(repository: string): Promise<Pull[]> {
+    const pulls = await this.#o.github.all(repository, 'pulls?state=open&base=main&sort=created&direction=asc') as Pull[]
     for (const id of this.open.keys()) if (id.startsWith(`${repository}/`) && !pulls.some(p => `${repository}/${p.number}` === id)) this.open.delete(id)
-    for (const pull of pulls) {
-      if (!this.#ours(repository, pull) || heads.has(pull.head.sha)) continue          // the same commit twice: the first pull request counts
-      heads.add(pull.head.sha)
-      try { await this.settle(await this.see(repository, pull)) } catch (error) { (this.#o.log ?? console.log)(`${repository}/${pull.number}: ${(error as Error).message}`) }
-    }
+    const ours = pulls.filter(p => this.#ours(repository, p))
+    return ours.filter((p, i) => ours.findIndex(o => o.head.sha === p.head.sha) === i)
   }
   // From the first real passkey on, only what came through here counts in these two. So each change there gets its check, whoever opened it.
   #ours = (repository: string, pull: Pull): boolean => this.#o.everywhere === true || repository === 'deployments' || checkOf(repository) === 'app' || pull.user.login === PAVE || (['org', 'guardrails'].includes(repository) && this.#o.keep.fact('first key') !== undefined)

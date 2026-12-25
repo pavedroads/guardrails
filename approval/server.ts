@@ -292,7 +292,7 @@ if (import.meta.main) {
   await approval.listen()
   console.log(`pave-approval listens on ${settings.listen}`)
   for (let n = 0; ; n++) {
-    await approval.round(n % 4 !== 0).catch(error => console.error(`a round did not end: ${error.message}`))
+    await approval.round(n % 2 !== 0).catch(error => console.error(`a round did not end: ${error.message}`))
     await new Promise(done => setTimeout(done, 15_000))
   }
 }

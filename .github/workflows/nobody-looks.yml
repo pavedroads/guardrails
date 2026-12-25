@@ -1,8 +1,10 @@
 # Who notices when the approval machine stands still? All other alarms come from there. So GitHub reads the last sign of the look from outside, on a machine of its own.
-# GitHub's own timer is often some minutes late, and at busy times it leaves one out. That is why it asks four times an hour.
+# Two clocks start it: Pave once an hour, and GitHub's own timer. GitHub's is often some minutes late, and at busy times it leaves one out. That is why it asks four times an hour.
+# When Pave and the approval machine are both silent, for example because the computer is off, only GitHub's timer is left.
 name: nobody looks
 on:
   schedule: [{cron: '4,19,34,49 * * * *'}]
+  repository_dispatch: {types: [nobody-looks]}      # from Pave
   workflow_dispatch:
 permissions: {}
 concurrency: {group: nobody-looks, cancel-in-progress: false}

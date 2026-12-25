@@ -184,6 +184,13 @@ describe('Going back and stopping wait for nobody', () => {
     assert.deepEqual([s.papers('pave'), s.papers('people'), s.issues('guardrails').length], [[], ['out', 'in'], 0])
     assert.equal(s.approval.hurry.open('not-me').length, 1, 'once, however often Pave says it')
   })
+  test('that was not me, said to Pave about R-107, and their yes to R-1077 is newer: the one they mean is stopped', async t => {
+    const s = await hour(t), sofia = await s.person('sofia-marques'), meant = s.release('R-107'), newer = s.release('R-1077')
+    await s.approval.round(); await sofia.yes(meant.id); await sofia.yes(newer.id)
+    s.it.records = [{ record: 'R-107', ask: 'release', asked: { person: 'leila-haddad', at: '2026-12-25T10:00:00Z' }, notMe: [{ person: 'sofia-marques', at: '2026-12-25T10:05:00Z' }] }]
+    await s.approval.round()
+    assert.deepEqual(s.approval.hurry.open('not-me').map(e => [e.more.record, e.more.request]), [['R-107', meant.id]])
+  })
   test('a played person of Security confirms played keys, and never the key of a real account', async t => {
     const s = await hour(t, TWO), v = await s.visitor('an-owner'), k = s.key('an-owner')
     await v.ask('POST', '/keys/add', k.register(JSON.parse((await v.ask('POST', '/keys/ask', {})).text)))

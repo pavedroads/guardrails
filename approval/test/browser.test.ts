@@ -2,7 +2,7 @@
 // It runs on GitHub, and by hand in a container where CHROME names a browser. It never takes the browser of whoever sits here.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -11,17 +11,17 @@ import { ADDRESS, begin, played } from './begin.ts'
 
 const CHROME = process.env.CHROME ?? (process.env.GITHUB_ACTIONS ? 'google-chrome' : undefined)
 
-const again = async <T>(what: string, ask: () => Promise<T | undefined | false | ''>): Promise<T> => {
-  for (let n = 0; n < 60; n++) { const found = await ask().catch(() => undefined); if (found) return found; await wait(150) }
+const again = async <T>(what: string, ask: () => Promise<T | undefined | false | ''>, seconds = 10): Promise<T> => {
+  for (let n = 0; n < seconds * 7; n++) { const found = await ask().catch(() => undefined); if (found) return found; await wait(150) }
   throw new Error(`this never came: ${what}`)
 }
 
 /** Chromium, driven through its own port for programs. It has a passkey like the one in a laptop, and takes our address for the test's own server. */
 async function browser(t: any, at: string) {
-  const home = mkdtempSync(join(tmpdir(), 'browser-')), port = 20_000 + Math.floor(Math.random() * 20_000)
-  const chrome = spawn(CHROME!, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', `--remote-debugging-port=${port}`, `--user-data-dir=${home}`, `--host-resolver-rules=MAP ${new URL(ADDRESS).host} ${new URL(at).host}`, 'about:blank'], { stdio: 'ignore' })
+  const home = mkdtempSync(join(tmpdir(), 'browser-'))
+  const chrome = spawn(CHROME!, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${home}`, `--host-resolver-rules=MAP ${new URL(ADDRESS).host} ${new URL(at).host}`, 'about:blank'], { stdio: 'ignore' })
   t.after(async () => { chrome.kill(); await wait(300); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
-  const { webSocketDebuggerUrl } = await again('the browser', async () => (await fetch(`http://127.0.0.1:${port}/json/version`)).json() as Promise<any>)
+  const { webSocketDebuggerUrl } = await again('the browser', async () => (await fetch(`http://127.0.0.1:${readFileSync(join(home, 'DevToolsActivePort'), 'utf8').split('\n')[0]}/json/version`)).json() as Promise<any>, 45)      // a cold machine takes its time
   const line = new WebSocket(webSocketDebuggerUrl), waiting = new Map<number, (said: any) => void>(), trouble: string[] = []
   await new Promise(done => line.addEventListener('open', done, { once: true }))
   line.addEventListener('message', ({ data }) => {

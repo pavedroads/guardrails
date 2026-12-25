@@ -32,11 +32,12 @@ export class Desk {
   #listed = 0
   constructor(options: Options) { this.#o = options }
 
-  /** One round. `quick`: only where a release waits. */
+  /** One round. `quick`: only where Pave may wait for us: a release, a line in org for a new app, and whatever else it has open. */
   async round(quick = false): Promise<void> {
     const { log = console.log } = this.#o
     if (!quick || !this.#repositories.length) await this.repositories()
-    for (const repository of quick ? this.#repositories.filter(r => r === 'deployments') : this.#repositories)
+    const waits = new Set(['deployments', 'org', ...[...this.open.values()].filter(s => s.request.change.byPave).map(s => s.request.repository)])
+    for (const repository of quick ? this.#repositories.filter(r => waits.has(r)) : this.#repositories)
       try { await this.look(repository) } catch (error) { log(`${repository}: ${(error as Error).message}`) }
   }
 

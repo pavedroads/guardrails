@@ -1,16 +1,16 @@
 // What pave-approval knows about people and rules: the files on main of `org` and `guardrails`, up to the last commit that came through here.
 import { parse } from 'yaml'
-import { type Company, readCompany, realPeople } from './company.ts'
+import { type Company, readable, readCompany, realPeople } from './company.ts'
 import type { GitHub } from './github.ts'
 import type { Keep } from './keep.ts'
 import type { Lists } from './requests.ts'
 
-export type World = { company: Company, lists: Lists, real: string[], alone: boolean, strangers: { repository: string, commit: string }[], at: number }
+export type World = { company: Company, lists: Lists, real: string[], alone: boolean, strangers: { repository: string, commit: string }[], unreadable: { repository: string, path: string }[], at: number }
 type Options = { github: GitHub, keep: Keep, hasKey: (account: string) => boolean, app: number, tries?: Record<string, string>, now?: () => Date, decide?: (company: Company, lists: Lists) => void }
 
 export class Around {
   readonly #o: Options
-  #files = new Map<string, Map<string, string>>()
+  #files = new Map<string, { files: Map<string, string>, broken: string[] }>()
   #had?: World
   #org = new Map<string, string>()
   constructor(options: Options) { this.#o = options }
@@ -35,8 +35,8 @@ export class Around {
   async #look(): Promise<World> {
     const { github, keep, hasKey, tries = {}, now = () => new Date() } = this.#o, strangers: World['strangers'] = []
     const org = await this.#believed('org', strangers), guard = await this.#believed('guardrails', strangers)
-    const files = await this.#read('org', org, path => /^([a-z-]+|teams\/[a-z0-9-]+)\.yaml$/.test(path))
-    const lists = await this.#read('guardrails', guard, path => /^(build-versions|blocked|rules\/sec-03)\.yaml$/.test(path))
+    const { files, broken } = await this.#read('org', org, path => /^([a-z-]+|teams\/[a-z0-9-]+)\.yaml$/.test(path))
+    const { files: lists, broken: more } = await this.#read('guardrails', guard, path => /^(build-versions|blocked|rules\/sec-03)\.yaml$/.test(path))
     const company = readCompany(files, now())
     this.#org = files
     for (const [name, team] of Object.entries(tries)) if (!company.repositories.has(name)) company.repositories.set(name, team)
@@ -50,6 +50,7 @@ export class Around {
     this.#o.decide?.(company, decided)                            // whom Security has put out, and what it has blocked, a minute ago (hurry.ts)
     return {
       company, real, alone: !keep.fact('second person') && real.length < 2, strangers, at: Date.now(),
+      unreadable: [...broken.map(path => ({ repository: 'org', path })), ...more.map(path => ({ repository: 'guardrails', path }))],
       lists: decided,
     }
   }
@@ -71,15 +72,31 @@ export class Around {
     return last
   }
 
-  async #read(repository: string, commit: string, wanted: (path: string) => boolean): Promise<Map<string, string>> {
+  async #read(repository: string, commit: string, wanted: (path: string) => boolean): Promise<{ files: Map<string, string>, broken: string[] }> {
     const key = `${repository} ${commit}`, had = this.#files.get(key)
     if (had) return had
-    const { json } = await this.#o.github.get(repository, `git/trees/${commit}?recursive=1`), out = new Map<string, string>()
+    const { json } = await this.#o.github.get(repository, `git/trees/${commit}?recursive=1`), files = new Map<string, string>()
     if (json.truncated) throw new Error(`${repository} has too many files to look at`)
-    for (const { path, type } of json.tree) if (type === 'blob' && wanted(path)) out.set(path, (await this.#o.github.file(repository, path, commit))!)
+    for (const { path, type } of json.tree) if (type === 'blob' && wanted(path)) files.set(path, (await this.#o.github.file(repository, path, commit))!)
+    const out = { files, broken: await this.#mend(repository, commit, files) }
     for (const old of this.#files.keys()) if (old.startsWith(`${repository} `)) this.#files.delete(old)
     this.#files.set(key, out)
     return out
+  }
+
+  /** One list that can't be read stops only itself: the last one that could be counts, until somebody mends it. */
+  async #mend(repository: string, commit: string, files: Map<string, string>): Promise<string[]> {
+    const { github } = this.#o, broken = [...files].filter(([path, text]) => !readable(path, text)).map(([path]) => path)
+    for (const path of broken) {
+      files.delete(path)
+      for (const { sha } of (await github.get(repository, `commits?path=${path}&sha=${commit}&per_page=30`)).json) {
+        const text = await github.file(repository, path, sha)
+        if (text !== undefined && readable(path, text)) { files.set(path, text); break }
+      }
+      // Without its people a team has no rights. Without the list of blocked images everything would pass.
+      if (repository === 'guardrails' && !files.has(path)) throw new Error(`${path} in ${repository} can't be read, and never could`)
+    }
+    return broken
   }
 }
 

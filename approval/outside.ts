@@ -34,6 +34,9 @@ const RIGHTS: Rights = { issues: 'write' }, US = 'pavedroads-pave-approval[bot]'
 const PART = { portal: 'openriti-control-plane/backstage', signIn: 'sign-in/keycloak', pave: 'pave/pave-api' }
 const part = (cluster: string, name: string): string => `${cluster} ${name}`, component = (environment: string, name: string): string => `${environment} ${name}`
 
+type Page = [name: string, address: string, fine: (status: number, text: string) => boolean, repository: string, tier: 'critical' | 'standard', key: string, app?: string]
+const open = (status: number): boolean => status < 400
+
 export class Outside {
   readonly db: DatabaseSync
   readonly #o: { github: GitHub, look: Look, past?: () => Promise<{ repository: string, commit: string }[]>, now: () => Date, dry?: boolean, log: (line: string) => void }
@@ -57,14 +60,23 @@ export class Outside {
     const company = await this.#company(), all: Trouble[] = [], { log } = this.#o
     let whole = true
     this.#blind = new Set()
-    for (const part of [() => this.#pages(company), () => this.#alerts(company), () => this.#heartbeat(), () => this.#timed(), () => this.#past()])
-      try { all.push(...await part()) } catch (error) { whole = false; log(`one part of the look did not end: ${(error as Error).message}`) }
+    const parts: { what: string, word: string, look: () => Promise<Trouble[]> }[] = [
+      { what: 'our own pages', word: 'page-does-not-open', look: () => this.#own() }, { what: 'the pages of the apps', word: 'page-does-not-open', look: () => this.#apps(company) }, { what: 'the alarms that ring', word: 'no-figures', look: () => this.#alerts(company) },
+      { what: "Pave's heartbeat", word: 'pave-is-silent', look: () => this.#heartbeat() }, { what: 'the timed runs', word: 'timed-run-missing', look: () => this.#timed() }, { what: 'what came past us', word: 'commit-came-past-us', look: () => this.#past() },
+    ]
+    for (const { what, word, look } of parts) {
+      let bad = false
+      try { all.push(...await look()) } catch (error) { bad = true; whole = false; log(`one part of the look did not end, ${what}: ${(error as Error).message}`) }
+      // A look that sees nothing is a trouble of its own, or nobody would miss it.
+      const since = this.#since(`look ${what}`, bad)
+      if (since) all.push({ key: `look at ${what}`, word, says: `Nobody can see ${what} from outside. The journal of pave-outside on the approval machine says why.`, since, repository: 'guardrails', tier: 'standard' })
+    }
     for (const key of new Set(all.map(t => t.key))) try { await this.#open(all.filter(t => t.key === key), company) } catch (error) { log(`${key}: ${(error as Error).message}`) }
     // Whoever saw only half of it can't say that something is over.
     if (whole) try { await this.#over(all) } catch (error) { log(`${(error as Error).message}`) }
     return all
   }
-  /** Clusters whose figures are missing in this look. */
+  /** What this look could not see: clusters whose figures are missing, and apps whose file can't be read. */
   #blind = new Set<string>()
 
   async #company(): Promise<Company | undefined> {
@@ -83,19 +95,31 @@ export class Outside {
     } catch (error) { return (error as Error).name === 'TimeoutError' ? 'it does not answer within 10 seconds' : 'nobody answers there' }
   }
 
-  async #pages(company?: Company): Promise<Trouble[]> {
-    const { look, github } = this.#o, open = (s: number): boolean => s < 400, out: Trouble[] = []
-    const pages: [string, string, (s: number, t: string) => boolean, string, 'critical' | 'standard', string, string?][] = [
+  async #own(): Promise<Trouble[]> {
+    const { look } = this.#o
+    return this.#opens([
       ['the portal', look.at('portal'), open, 'clusters', 'standard', part('platform', PART.portal)], ['the sign-in', `${look.at('login')}/realms/pavedroads/.well-known/openid-configuration`, open, 'clusters', 'critical', part('platform', PART.signIn)],
       ['the page for a yes', `${look.mine}/health`, (s, t) => s === 200 && t.includes('"ok":true'), 'guardrails', 'critical', 'the page for a yes'],
       ['our store of images', `${look.store}/v2/`, s => s === 200 || s === 401, 'clusters', 'critical', 'our store of images'],
-    ]
-    const { json } = await github.get('deployments', 'git/trees/main?recursive=1', { missing: true })
-    for (const { path } of json?.tree ?? []) {
-      const app = /^apps\/([a-z0-9-]+)\/production\.yaml$/.exec(path)?.[1], cell = app && parse(await github.file('deployments', path, 'main') ?? '{}')
-      const door = app && !cell.paused && Object.entries<any>(cell.components ?? {}).find(([, c]) => /^(api|web)\b/.test(String(c.type)) && (Array.isArray(c.openTo) ? c.openTo : Object.keys(c.openTo ?? {})).includes('public'))?.[0]
+    ])
+  }
+  async #apps(company?: Company): Promise<Trouble[]> {
+    const { look, github } = this.#o, pages: Page[] = [], out: Trouble[] = [], { json } = await github.get('deployments', 'git/trees/main?recursive=1')
+    for (const { path } of json.tree) {
+      const app = /^apps\/([a-z0-9-]+)\/production\.yaml$/.exec(path)?.[1], text = app && await github.file('deployments', path, 'main')
+      if (!app) continue
+      let cell: any
+      // One file that can't be read hides one app, and no other.
+      try { cell = parse(text || '{}') ?? {} } catch { this.#blind.add(app) }
+      const since = this.#since(`file ${app}`, !cell)
+      if (since) out.push({ key: `the file of ${app}`, word: 'page-does-not-open', says: `The file of ${app} in production can't be read. So nobody sees from outside whether its page opens.`, since, repository: 'clusters', tier: 'standard' })
+      const door = cell && !cell.paused && Object.entries<any>(cell.components ?? {}).find(([, c]) => /^(api|web)\b/.test(String(c.type)) && (Array.isArray(c.openTo) ? c.openTo : Object.keys(c.openTo ?? {})).includes('public'))?.[0]
       if (door) pages.push([`${app} in production`, `${look.at(`${app}.production`)}/health`, open, company?.repositories.has(app) ? app : 'clusters', cell.tier === 'critical' ? 'critical' : 'standard', component('production', `${app}-${door}`), app])
     }
+    return [...out, ...await this.#opens(pages)]
+  }
+  async #opens(pages: Page[]): Promise<Trouble[]> {
+    const out: Trouble[] = []
     for (const [name, address, fine, repository, tier, key, app] of pages) {
       const why = await this.#answers(address, fine), since = this.#since(`page ${name}`, Boolean(why))
       if (since) out.push({ key, word: 'page-does-not-open', says: `Seen from outside, ${name} does not open: ${why}.`, since, repository, tier, ...(app ? { app } : {}) })
@@ -111,13 +135,13 @@ export class Outside {
       if (!answer.ok) throw new Error(`it answers ${answer.status}`)
       all = ((await answer.json()) as any).data.alerts.filter((a: any) => a.state === 'firing')
     } catch (error) {
-      this.#blind = new Set(look.clusters)
+      for (const cluster of look.clusters) this.#blind.add(cluster)
       const since = this.#since('alerts', true)
       return since ? [none('the monitoring', (error as Error).message === 'fetch failed' ? 'nobody answers there' : (error as Error).message, since)] : []
     }
     this.#since('alerts', false)
     const arrive = new Set(all.filter(a => a.labels.alertname === 'FiguresArrive').map(a => a.labels.cluster)), out: Trouble[] = []
-    this.#blind = new Set(look.clusters.filter(c => !arrive.has(c)))
+    for (const cluster of look.clusters) if (!arrive.has(cluster)) this.#blind.add(cluster)
     for (const cluster of look.clusters) {
       const since = this.#since(`figures ${cluster}`, !arrive.has(cluster))
       if (since) out.push(none(cluster, 'the sign that rings all the time is missing', since))
@@ -243,7 +267,7 @@ export class Outside {
     const { github, now, dry, log } = this.#o, at = now()
     for (const row of this.db.prepare('SELECT * FROM troubles WHERE ended IS NULL').all() as Row[]) {
       const wait = Math.min(OVER * 2 ** row.back, HOUR)
-      if (dry || all.some(t => t.key === row.key) || this.#blind.has(row.cluster ?? '') || at.getTime() - Date.parse(row.last) < wait) continue
+      if (dry || all.some(t => t.key === row.key) || this.#blind.has(row.cluster ?? '') || [...this.#blind].some(app => row.key.startsWith(component('production', `${app}-`))) || at.getTime() - Date.parse(row.last) < wait) continue
       const minutes = Math.max(1, Math.round((Date.parse(row.last) - Date.parse(row.since)) / MINUTE))
       await github.send('POST', row.repository, `issues/${row.number}/comments`, { body: `It is over since ${clock(row.last)}. It took ${minutes === 1 ? 'a minute' : minutes < 120 ? `${minutes} minutes` : `${Math.round(minutes / 60)} hours`}.` }, RIGHTS)
       await github.send('PATCH', row.repository, `issues/${row.number}`, { state: 'closed', state_reason: 'completed' }, RIGHTS)

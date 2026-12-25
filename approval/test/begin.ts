@@ -32,6 +32,6 @@ export async function begin(t: any, org: Record<string, string> = {}, parts: { p
     github.green(repository, head, 'app')
     return { number: github.pull(repository, branch, actor), head }
   }
-  return { github, approval, visitor, key, change, at, said }
+  return { github, approval, visitor, key, change, at, said, as: signIn.as }
 }
 export const played = (more: Record<string, string> = {}) => ({ 'teams/checkout.yaml': teamText('checkout', m => m.replace('leila-haddad: engineer', 'leila-haddad: {role: engineer, playedBy: an-owner}')), ...more })

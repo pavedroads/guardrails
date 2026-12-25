@@ -21,3 +21,4 @@ jobs:
       - run: npm run check
       - run: npm run types
       - run: npm test
+        env: {CHROME: google-chrome}      # a real browser makes a passkey and says yes with it

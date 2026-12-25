@@ -14,7 +14,7 @@ import { full, list } from './words.ts'
 
 export type Trouble = {
   key: string                                 // the same trouble always has the same key
-  word: string                                // its page: https://pavedroads.dev/alarms/<word>/
+  word: string                                // its page: <the handbook>/alarms/<word>/
   says: string
   repository: string
   tier: 'critical' | 'standard' | 'low'       // critical day and night, standard in working hours, low in the morning

@@ -19,7 +19,7 @@ import { cameThrough, type World } from './world.ts'
 export const MINUTES = 30, PORTHOS = 'pavedroads-porthos[bot]', RESULTS = 'porthos-results', ORG_ADMIN = 'pavedroads-org-admin[bot]'
 /** Did one of our Apps make this commit on GitHub, signed by GitHub? A name inside a commit alone says nothing: anybody can write any name there. */
 const made = (c: any, parents: number, ...apps: string[]): boolean => c?.commit?.verification?.verified === true && c.committer?.login === 'web-flow' && apps.includes(c.author?.login) && c.parents?.length === parents
-type Options = { github: GitHub, keep: Pick<Keep, 'fact' | 'wasLetIn'>, address: string, store: Registry, key: Key, check: Checker, organisation: string, app: number, lookTool?: string, now?: () => Date }
+type Options = { github: GitHub, keep: Pick<Keep, 'fact' | 'setFact' | 'wasLetIn'>, address: string, store: Registry, key: Key, check: Checker, organisation: string, app: number, lookTool?: string, now?: () => Date }
 
 export function production({ github, keep, address, store, key, check, organisation, app, lookTool, now = () => new Date() }: Options): Production {
   const repo = (name: string): string => `${organisation}/${name}`
@@ -179,7 +179,12 @@ export function production({ github, keep, address, store, key, check, organisat
     },
     async answer({ request, verdict }: Seen) {
       const ask = request.ask!, by = verdict.needs.flatMap(n => n.by)[0]
-      if (ask.kind === 'look') return answerLook({ store, key, tool: lookTool, repository: repo('look'), now: now() }, ask, by)
+      if (ask.kind === 'look') {
+        const at = now()
+        // Written down before the permit is signed, so there is none that nobody hears of: outside.ts tells whoever is on call.
+        if (ask.environment === 'production' && by) keep.setFact(`look ${ask.record}`, JSON.stringify({ app: ask.app, since: at.toISOString(), until: new Date(at.getTime() + Number(ask.minutes) * 60_000).toISOString() }))
+        return answerLook({ store, key, tool: lookTool, repository: repo('look'), now: at }, ask, by)
+      }
       if (!by) throw new Error('nobody said yes')
       if (ask.kind === 'version') return { commit: (ask as VersionAsk).commit }                     // Pave compares it with the one it will bring out
       if (ask.kind === 'secret') return { permit: await permitSecret(key, { app: ask.app, environment: ask.environment!, secret: ask.secret!, sealed: ask.sealed!, record: ask.record, approvedBy: by }, now()) }

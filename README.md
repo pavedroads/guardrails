@@ -37,10 +37,10 @@ This repository belongs to Security. It is one of several that make up [Paved Ro
 | `clock.ts` | no permit is signed while our clock and GitHub's stand two minutes apart |
 | `visitors.ts`, `passkeys.ts`, `first-key.ts`, `stand-in-key.ts`, `rehearse.ts` | sign-in, passkeys, and the played yes of an invented person |
 | `new-keys.ts` | tells the owner of an account at once when somebody made a new passkey for it |
-| `outside.ts` | once a minute: does everything open, which alarms ring, do figures and heartbeat arrive. What is not well is one issue. It closes by itself when it is over, with the time it took |
+| `outside.ts` | once a minute: does everything open, which alarms ring, do figures and heartbeat arrive. What is not well is one issue. It closes by itself when it is over, with the time it took. A look into production is one too, named `look`, for whoever is on call |
 | `from-outside.ts` | tells Security and Platform when somebody used the emergency key, or tried one that is none |
 | `nobody-looks.ts` | runs on GitHub, on a timer: an alarm when `outside.ts` itself has stopped |
-| `counter.ts` | where `outside.ts` asks for its token of GitHub. It runs as a user of its own without a password, and gets a token for the issues of one repository, and nothing else |
+| `counter.ts` | where `outside.ts` asks for its token of GitHub. It runs as a user of its own without a password, gets a token for the issues of one repository, and hears what came past us and which looks are open. Nothing else |
 | `key-service/` | OpenBao on that machine. It signs with three keys and gives none away |
 | `up`, `send` | bring it onto its machine |
 | `copies/`, `registry.ts`, `proofs.ts`, `trusted_root.json` | files that another repository of ours owns. `copies/COPIES` says which one, and a test compares them |

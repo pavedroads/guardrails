@@ -4,14 +4,15 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
-import { answer, ask } from '../counter.ts'
+import { answer, ask, openLooks } from '../counter.ts'
 import { GitHub } from '../github.ts'
 import { FakeGitHub } from './fake-github.ts'
 
 /** The counter as systemd plays it: one connection, one question, one answer. */
 async function counter(t: any) {
   const folder = await mkdtemp(join(tmpdir(), 'counter-')), address = join(folder, 'sock'), asked: unknown[] = []
-  const parts = { token: async (repository: string, rights: object) => { asked.push([repository, rights]); return { token: `for ${repository}`, expires_at: '2026-12-28T11:00:00Z', more: 'kept' } }, past: () => [{ repository: 'org', commit: 'abc' }] }
+  const parts = { token: async (repository: string, rights: object) => { asked.push([repository, rights]); return { token: `for ${repository}`, expires_at: '2026-12-28T11:00:00Z', more: 'kept' } }, past: () => [{ repository: 'org', commit: 'abc' }], looks: () => openLooks([
+    { name: 'look R-7', value: '{"app":"refunds","since":"2026-12-28T09:00:00Z","until":"2026-12-28T10:00:00Z"}' }, { name: 'look R-6', value: '{"app":"payouts","since":"2026-12-28T08:00:00Z","until":"2026-12-28T09:00:00Z"}' }], new Date('2026-12-28T09:30:00Z')) }
   const server = createServer({ allowHalfOpen: true }, line => { let text = ''; line.on('data', part => { text += part }); line.on('end', async () => line.end(text === 'silence' ? '' : JSON.stringify(await answer(text, parts)))) })
   await new Promise<void>(done => server.listen(address, done))
   t.after(async () => { server.close(); await rm(folder, { recursive: true }) })
@@ -24,6 +25,7 @@ describe('The counter for the check from outside', () => {
     assert.deepEqual(await c.ask('token refunds'), { token: 'for refunds', expires_at: '2026-12-28T11:00:00Z' })
     assert.deepEqual(c.asked, [['refunds', { contents: 'read', issues: 'write' }]])
     assert.deepEqual(await c.ask('past'), [{ repository: 'org', commit: 'abc' }])
+    assert.deepEqual(await c.ask('looks'), [{ record: 'R-7', app: 'refunds', since: '2026-12-28T09:00:00Z', until: '2026-12-28T10:00:00Z' }], 'only what is still open')
   })
   test('gives nothing for what Porthos found, for a list, or for any other question', async t => {
     const c = await counter(t)

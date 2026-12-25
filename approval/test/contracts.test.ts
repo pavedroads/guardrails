@@ -24,7 +24,7 @@ test('which shared check a repository needs is the same everywhere', () => {
   assert.equal(settings.app, githubApps['pave-approval'])
 })
 test('every alarm has a page', () => {
-  const words = [...readFileSync(new URL('../outside.ts', import.meta.url), 'utf8').matchAll(/word: '([a-z-]+)'/g)].map(m => m[1]!)
+  const words = [...readFileSync(new URL('../outside.ts', import.meta.url), 'utf8').matchAll(/word: '([a-z-]+)'/g)].map(m => m[1]!).filter(word => word !== 'look-inside')      // a look is no alarm: its issue names the page of a look
   assert.ok(words.length > 4)
   for (const word of words) { assert.ok((alarmWords as readonly string[]).includes(word), word); assert.equal(pageOf.alarm(word), `${settings.site}/alarms/${word}/`) }
 })

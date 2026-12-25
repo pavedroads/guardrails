@@ -2,13 +2,14 @@
 // systemd starts this as pave-approval for each question, with the connection as its input and output (pave-counter.socket). So it answers also while pave-approval stands still.
 //   token refunds     a token for this one repository and one hour. It reads files and writes issues, so nobody can set the check "approval" with it, or sign a permit
 //   past              what came past us in `org` and `guardrails`, for the alarm to Security
+//   looks             the permits for a look into production that hold now, for whoever is on call. They tell no name and no reason
 import { readFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { DatabaseSync } from 'node:sqlite'
 import { appJwt, GitHub, type Rights } from './github.ts'
 import { openKeys, signAsApp } from './keys.ts'
 
-export type Parts = { token: (repository: string, rights: Rights) => Promise<{ token: string, expires_at: string }>, past: () => object }
+export type Parts = { token: (repository: string, rights: Rights) => Promise<{ token: string, expires_at: string }>, past: () => object, looks: () => object }
 export const ALARMS: Rights = { contents: 'read', issues: 'write' }
 /** No alarm belongs there, and strangers must not read what Porthos found. */
 const CLOSED = ['porthos-results']
@@ -17,8 +18,13 @@ export async function answer(question: string, parts: Parts): Promise<object> {
   const repository = /^token ([a-z0-9._-]{1,100})$/i.exec(question.trim())?.[1]
   if (repository && !CLOSED.includes(repository.toLowerCase())) { const { token, expires_at } = await parts.token(repository, ALARMS); return { token, expires_at } }
   if (question.trim() === 'past') return parts.past()
-  return { no: 'This counter gives a token for the issues of one repository, and says what came past us. Nothing else.' }
+  if (question.trim() === 'looks') return parts.looks()
+  return { no: 'This counter gives a token for the issues of one repository, says what came past us, and who may look inside now. Nothing else.' }
 }
+
+export type OpenLook = { record: string, app: string, since: string, until: string }
+/** What production.ts wrote down with each permit for a look, as long as it holds. */
+export const openLooks = (facts: { name: string, value: string }[], now = new Date()): OpenLook[] => facts.map(({ name, value }) => ({ record: name.slice(5), ...JSON.parse(value) })).filter(look => Date.parse(look.until) > now.getTime())
 
 /** The other side of the counter. */
 export async function ask(address: string, question: string): Promise<any> {
@@ -35,14 +41,13 @@ export async function ask(address: string, question: string): Promise<any> {
 
 if (import.meta.main) {
   const settings = JSON.parse(readFileSync('/etc/pave-approval/settings.json', 'utf8'))
+  const read = <T>(ask: (db: DatabaseSync) => T): T => { const db = new DatabaseSync(`${settings.data}/approval.db`, { readOnly: true }); try { return ask(db) } finally { db.close() } }
   let question = ''
   for await (const part of process.stdin) question += part
   const said = await answer(question, {
     token: (repository, rights) => new GitHub({ organisation: settings.organisation, jwt: appJwt(settings.app, signAsApp(openKeys(settings.keyService, `${settings.secrets}/pave-approval.password`))) }).make(repository, rights),
-    past: () => {
-      const db = new DatabaseSync(`${settings.data}/approval.db`, { readOnly: true })
-      try { return JSON.parse((db.prepare("SELECT value FROM facts WHERE name = 'came past us'").get() as any)?.value ?? '[]') } finally { db.close() }
-    },
+    past: () => read(db => JSON.parse((db.prepare("SELECT value FROM facts WHERE name = 'came past us'").get() as any)?.value ?? '[]')),
+    looks: () => read(db => openLooks(db.prepare("SELECT name, value FROM facts WHERE name LIKE 'look R-%'").all() as any)),
   }).catch((error: Error) => { console.error(error.message); return { no: error.message } })
   process.stdout.write(JSON.stringify(said))
 }

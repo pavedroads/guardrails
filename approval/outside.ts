@@ -1,5 +1,5 @@
 // The check from outside, once a minute. It is no part of Pave and no part of the clusters: when they are silent, that is an alarm too.
-// It opens our pages, reads which alarms ring, asks whether figures and Pave's heartbeat still arrive, and how each timed run ended.
+// It opens our pages, reads which alarms ring, asks whether figures and Pave's heartbeat still arrive, and how each timed run ended. It also says who is on call when somebody looks into production.
 // Each thing that is not well is one issue. It closes by itself when it is over, and opens again when the trouble comes back.
 //   node outside.ts          looks, and opens or ends alarms
 //   node outside.ts dry      looks, and only prints what it would do
@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { parse } from 'yaml'
 import { type Company, readCompany } from './company.ts'
-import { ask } from './counter.ts'
+import { ask, type OpenLook } from './counter.ts'
 import { flat, quiet } from './desk.ts'
 import { byHand } from './from-outside.ts'
 import { GitHub, type Rights } from './github.ts'
@@ -26,6 +26,7 @@ export type Trouble = {
   repository: string
   tier: 'critical' | 'standard' | 'low'       // critical day and night, standard in working hours, low in the morning
   security?: true                             // then the public text says only where to look
+  record?: string                             // a look into production: nothing is broken, and whoever is on call hears of it. Pave makes an incident of each `alarm`, so this one is called `look`
 }
 export type Timed = { repository: string, file: string, hours: number }
 export type Look = { site: string, approve: string, mine: string, store: string, clusters: string[], timed: Timed[], at: (name: string) => string }
@@ -43,10 +44,11 @@ const forAYes = (status: number, text: string): boolean | string => {
   try { const { ok, why } = JSON.parse(text); return (status === 200 && ok === true) || (typeof why === 'string' && why) } catch { return false }
 }
 
+type Options = { github: GitHub, look: Look, past?: () => Promise<{ repository: string, commit: string }[]>, looks?: () => Promise<OpenLook[]>, now?: () => Date, dry?: boolean, log?: (line: string) => void }
 export class Outside {
   readonly db: DatabaseSync
-  readonly #o: { github: GitHub, look: Look, past?: () => Promise<{ repository: string, commit: string }[]>, now: () => Date, dry?: boolean, log: (line: string) => void }
-  constructor(file: string, options: { github: GitHub, look: Look, past?: () => Promise<{ repository: string, commit: string }[]>, now?: () => Date, dry?: boolean, log?: (line: string) => void }) {
+  readonly #o: Options & { now: () => Date, log: (line: string) => void }
+  constructor(file: string, options: Options) {
     this.db = new DatabaseSync(file)
     this.db.exec(`CREATE TABLE IF NOT EXISTS troubles (key TEXT PRIMARY KEY, repository TEXT NOT NULL, number INTEGER NOT NULL, words TEXT NOT NULL, cluster TEXT, since TEXT NOT NULL, last TEXT NOT NULL, ended TEXT, back INTEGER NOT NULL DEFAULT 0) STRICT;
       CREATE TABLE IF NOT EXISTS notes (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;`)
@@ -69,6 +71,7 @@ export class Outside {
     const parts: { what: string, word: string, look: () => Promise<Trouble[]> }[] = [
       { what: 'our own pages', word: 'page-does-not-open', look: () => this.#own() }, { what: 'the pages of the apps', word: 'page-does-not-open', look: () => this.#apps(company) }, { what: 'the alarms that ring', word: 'no-figures', look: () => this.#alerts(company) },
       { what: "Pave's heartbeat", word: 'pave-is-silent', look: () => this.#heartbeat() }, { what: 'the timed runs', word: 'timed-run-missing', look: () => this.#timed() }, { what: 'what came past us', word: 'commit-came-past-us', look: () => this.#past() },
+      { what: 'the looks into production', word: 'look-inside', look: () => this.#looks(company) },
       { what: 'the emergency key', word: 'strong-account-used', look: () => byHand(this.#o.look.at('by-hand.production'), this.#o.now()) },
     ]
     for (const { what, word, look } of parts) {
@@ -232,6 +235,13 @@ export class Outside {
     return (await this.#o.past?.() ?? []).map(({ repository, commit }) => ({ key: `commit-came-past-us ${repository} ${commit}`, word: 'commit-came-past-us', says: '', since: this.#o.now().toISOString(), repository, tier: 'critical' as const, security: true as const }))
   }
 
+  /** Whoever may look into an app in production now. This machine signed the permit, so Pave can hide none. */
+  async #looks(company?: Company): Promise<Trouble[]> {
+    return (await this.#o.looks?.() ?? []).filter(({ record, app }) => /^R-\d+$/.test(record) && /^[a-z0-9-]{1,63}$/.test(app)).map(({ record, app, since, until }) => ({
+      key: `look ${record}`, word: 'look-inside', says: `Somebody may look into ${app} in production until ${clock(until)}.`, since, repository: company?.repositories.has(app) ? app : 'clusters', tier: 'critical' as const, record,
+    }))
+  }
+
   /** Critical at once. The rest when somebody works: from Monday to Friday, 8 to 18 hours UTC. */
   #now(tier: Trouble['tier']): boolean {
     const d = this.#o.now(), day = d.getUTCDay(), hour = d.getUTCHours()
@@ -260,7 +270,7 @@ export class Outside {
       return log(`back: ${trouble.key}: ${had.repository}/${had.number}`)
     }
     const { title, body, assignees } = this.text(trouble, company, await this.#released(trouble.app))
-    const number = await this.#find(trouble) ?? (await github.send('POST', trouble.repository, 'issues', { title, body, labels: ['alarm'], ...(assignees.length ? { assignees } : {}) }, RIGHTS)).number
+    const number = await this.#find(trouble) ?? (await github.send('POST', trouble.repository, 'issues', { title, body, labels: [labelOf(trouble)], ...(assignees.length ? { assignees } : {}) }, RIGHTS)).number
     this.db.prepare('INSERT OR REPLACE INTO troubles VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0)').run(trouble.key, trouble.repository, number, words.join(' '), trouble.cluster ?? null, trouble.since, at)
     log(`alarm ${trouble.key}: ${trouble.repository}/${number}`)
   }
@@ -277,11 +287,11 @@ export class Outside {
 
   /** An open alarm of our own that this machine has forgotten. An issue of anybody else is none, whatever it says. */
   async #find(trouble: Trouble): Promise<number | undefined> {
-    const all = await this.#o.github.all(trouble.repository, 'issues?state=open&labels=alarm', { rights: RIGHTS })
+    const all = await this.#o.github.all(trouble.repository, `issues?state=open&labels=${labelOf(trouble)}`, { rights: RIGHTS })
     return all.find(i => i.user?.login === US && String(i.body).includes(mark(trouble)))?.number
   }
 
-  #page(trouble: Trouble): string { return `${this.#o.look.site}/alarms/${trouble.word}/` }
+  #page(trouble: Trouble): string { return `${this.#o.look.site}/${trouble.word === 'look-inside' ? 'do/look-inside-production' : `alarms/${trouble.word}`}/` }
 
   text(trouble: Trouble, company?: Company, released = ''): { title: string, body: string, assignees: string[] } {
     const { look, now } = this.#o, today = now().toISOString().slice(0, 10), week = [...company?.rota ?? []].filter(([from]) => from <= today).sort(([a], [b]) => a < b ? 1 : -1)[0]?.[1]
@@ -290,6 +300,10 @@ export class Outside {
     const real = people.filter(p => company?.accounts.has(p)), named = people.map(p => real.includes(p) ? `@${p}` : quiet(full(p)))
     const who = !named.length ? `${week && !trouble.security ? 'Everybody who is on call this week is away.' : 'Nobody stands in the list of who is on call.'} Whoever reads this first, takes it.` : trouble.security ? `For Security: ${list(named, 'or')}.` : `On call: ${named.join(', then ')}.${named.length > 1 ? ' No answer within ten minutes? Call the second one yourself.' : ''}`
     const says = trouble.security ? `Something for Security to look at. It is told behind our sign-in only: ${look.approve}` : quiet(trouble.says)
+    if (trouble.record) return {
+      title: flat(trouble.says).replace(/\.$/, ''), assignees: real,
+      body: `${says} A second person agreed to it, and our tool changes nothing there.\n\nWho it is, and why: \`pave why ${trouble.record}\`\n${who.replace(/ No answer within.*$/, '')}\n\nYou know what it is for? Then there is nothing to do. Nobody can tell you? Then call that person. It was not them? Then put them out at once: ${look.approve}/hurry\n\nMore about looks: ${this.#page(trouble)}\n\nIt closes by itself some minutes after the look is over.\n\n${mark(trouble)}`,
+    }
     return {
       title: trouble.security ? 'Alarm: something for Security' : `Alarm: ${flat(trouble.says).replace(/\.$/, '')}`.slice(0, 200), assignees: real,
       body: `${says}\n\nSince ${clock(trouble.since)}.\n${released}What to do: ${this.#page(trouble)}\n${who}\n\nIt closes by itself when it is over, and says how long it took. When you know what it was, write two sentences here.\n\n${mark(trouble)}`,
@@ -311,6 +325,7 @@ export class Outside {
     }
   }
 }
+const labelOf = (trouble: Trouble): string => trouble.record ? 'look' : 'alarm'
 export const mark = (trouble: Trouble): string => `<!-- pave-outside ${trouble.security ? `security ${trouble.word} ${createHash('sha256').update(trouble.key).digest('hex').slice(0, 12)}` : trouble.key.replace(/[^\w ./-]/g, '')} -->`
 
 const SIGN = 'sign-of-life', signOf = (at: Date): string => `<!-- looked ${at.toISOString()} -->`
@@ -329,7 +344,7 @@ if (import.meta.main) {
   let read: ReturnType<typeof ask> | undefined
   const github = new GitHub({ organisation: settings.organisation, give: (repository, rights) => rights.issues ? ask(settings.counter, `token ${repository}`) : read ??= ask(settings.counter, 'token org') })
   const outside = new Outside(`${process.env.STATE_DIRECTORY}/outside.db`, {
-    github, dry, past: () => ask(settings.counter, 'past'),
+    github, dry, past: () => ask(settings.counter, 'past'), looks: () => ask(settings.counter, 'looks'),
     look: { site: settings.site, approve: settings.address, mine: `http://127.0.0.1:${settings.listen.split(':')[1]}`, store: settings.store, clusters: ['platform', 'nonprod', 'production'], timed: TIMED, at: name => `http://${name}.${domain}` },
   })
   const all = await outside.run()

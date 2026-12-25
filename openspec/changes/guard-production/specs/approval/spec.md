@@ -186,6 +186,14 @@ A package of rules and cluster parts SHALL need a permit too, after the yes of a
 - **THEN** the permit names its digest and both people, says that there is no run record yet, and the clusters can take it
 - **AND** Daniel alone is enough for a package that only blocks an image
 
+### Requirement: Whoever is on call hears of a look inside
+For each permit for a look into production there SHALL be one issue in the app's repository within two minutes: the app, until when, the number of the run record, and who is on call. This machine signed the permit, so it SHALL come from here, and never from Pave. The issue names neither the person nor the reason, because strangers read it too, and it closes by itself when the look is over.
+
+#### Scenario: A look inside at night
+- **GIVEN** Yuki may look into `refunds` for an hour, and Sofia said yes at 02:14
+- **WHEN** somebody has broken into Pave, and it tells nobody
+- **THEN** Chloe, who is on call, has an issue at 02:16 at the latest. It says until when, how to find out who it is, and how to put them out
+
 ### Requirement: Going back and stopping wait for nobody
 One engineer or approver of the team, or whoever is on call, SHALL be able to stop an app or go back to one of its last two healthy versions: alone, at once, with the second factor. A release that goes back by itself needs nobody. `pave-approval` SHALL see this from the files, not from Pave. One person from Security can pause any app, put anybody out, and block an image or one day of a base. What is blocked gets no permit, and nobody goes back to it. Lifting a block takes two, one from Security.
 

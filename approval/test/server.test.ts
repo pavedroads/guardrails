@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { Visit } from '../rehearse.ts'
 import { ADDRESS, IMAGE, PAVE, begin, cell, played } from './begin.ts'
-import type { FakeGitHub } from './fake-github.ts'
+import { ci, type FakeGitHub } from './fake-github.ts'
 import { files, teamText } from './people.ts'
 
 describe('Every yes is given on our own page with the second factor', () => {
@@ -103,16 +103,22 @@ describe('Somebody else reads the last version of every change', () => {
 })
 
 describe('Our own check comes first', () => {
-  const TRIES: [string, (g: FakeGitHub, head: string) => void, RegExp][] = [
+  const branch = { base: { ref: 'a-branch' } }, skipped = (beside: string) => (g: FakeGitHub): string => { const head = g.push('refunds', 'x', 'an-owner', { '.github/workflows/ci.yml': `${ci('app', beside)}  mine: {runs-on: ubuntu-26.04, steps: [{run: "true"}]}\n` }); g.green('refunds', head, 'app'); return head }
+  const TRIES: [string, (g: FakeGitHub, head: string) => string | void, RegExp][] = [
     ['missing', () => {}, /has not run on this commit/], ['red', (g, h) => g.green('refunds', h, 'app', 'v1.0.0', { conclusion: 'failure' }), /is red: it failed/],
     ['still running', (g, h) => g.green('refunds', h, 'app', 'v1.0.0', { status: 'in_progress', conclusion: null }), /still running/], ['skipped', (g, h) => g.green('refunds', h, 'app', 'v1.0.0', { conclusion: 'skipped' }), /is red: skipped/],
     ['an old version', (g, h) => g.green('refunds', h, 'app', 'v0.9.0'), /in a version that counts: v1\.0\.0/], ['another check of ours', (g, h) => g.green('refunds', h, 'repository'), /does not call app\.yml/],
     ['a branch', (g, h) => g.green('refunds', h, 'app', 'v1.0.0', { referenced_workflows: [{ path: 'pavedroads/workflows/.github/workflows/app.yml@main', ref: 'refs/heads/main' }] }), /does not call app\.yml/],
     ['another workflow', (g, h) => g.green('refunds', h, 'app', 'v1.0.0', { path: '.github/workflows/other.yml' }), /has not run/],
+    ['a call that never runs, beside a green job', skipped(', if: false'), /Something can skip our own check/], ['a call that waits for another job', skipped(', needs: mine'), /Something can skip our own check/],
+    ['red once and green once', (g, h) => { g.green('refunds', h, 'app', 'v1.0.0', { conclusion: 'failure' }); g.green('refunds', h, 'app') }, /is red: it failed/],
+    ['green for the same commit on another branch', (g, h) => g.green('refunds', h, 'app', 'v1.0.0', { head_branch: 'y' }), /has not run on this commit/],
+    ['green for another target of the same branch', (g, h) => { g.green('refunds', h, 'app'); g.pull('refunds', 'x', 'an-owner', { ...branch, state: 'closed' }) }, /also went to a-branch, in number 2/],
+    ['green before its target changed', (g, h) => { g.green('refunds', h, 'app'); g.repos.get('refunds')!.events[1] = [{ event: 'base_ref_changed', created_at: new Date(Date.now() + 1000).toISOString() }] }, /Its target changed after our own check ran/],
   ]
   for (const [what, make, says] of TRIES) test(what, async t => {
-    const s = await begin(t, played()), head = s.github.push('refunds', 'x', 'an-owner', { 'src/server.ts': 'two\n' }), number = s.github.pull('refunds', 'x', 'an-owner')
-    make(s.github, head)
+    const s = await begin(t, played()), first = s.github.push('refunds', 'x', 'an-owner', { 'src/server.ts': 'two\n' }), number = s.github.pull('refunds', 'x', 'an-owner')
+    const head = make(s.github, first) ?? first
     await s.approval.round()
     const sofia = await s.visitor('sofia-marques')
     await sofia.yes(`refunds/${number}`, s.key('sofia-marques'))
@@ -124,7 +130,7 @@ describe('Our own check comes first', () => {
 describe('The writer is the person behind the commits', () => {
   test('a branch from outside, a sender we do not know, and a name used before', async t => {
     const s = await begin(t, played())
-    const fork = s.change('an-owner', 'fork'); s.github.repos.get('refunds')!.pulls[fork.number - 1].head.repo.full_name = 'somebody/refunds'
+    const fork = s.change('an-owner', 'fork'); for (const one of [s.github.repos.get('refunds')!.pulls[fork.number - 1].head.repo, s.github.repos.get('refunds')!.runs.at(-1).head_repository]) one.full_name = 'somebody/refunds'
     const strange = s.change('somebody', 'strange', { 'src/server.ts': 'x\n' })
     await s.approval.round()
     for (const { head } of [fork, strange]) assert.match(s.github.check('refunds', head).output.title, /^Somebody from outside wrote it/)

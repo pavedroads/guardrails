@@ -1,10 +1,13 @@
 // A small GitHub for tests: repositories, branches, commits as whole trees, pull requests, runs, checks and issues. It answers what pave-approval asks, and nothing else.
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
+import { checkOf } from '../table.ts'
 
 type Tree = Record<string, string>
 type Commit = { sha: string, tree: Tree, parent?: string, date: string }
-export type Repo = { commits: Map<string, Commit>, branches: Record<string, string>, activity: any[], pulls: any[], runs: any[], checks: any[], issues: any[], proofs: Record<string, any[]>, private?: boolean }
+export type Repo = { commits: Map<string, Commit>, branches: Record<string, string>, activity: any[], pulls: any[], runs: any[], checks: any[], issues: any[], proofs: Record<string, any[]>, events: Record<number, any[]>, private?: boolean }
+/** The file with our own check, as every repository has it. */
+export const ci = (file: string, beside = ''): string => `on: {pull_request: {}}\njobs:\n  ours: {uses: pavedroads/workflows/.github/workflows/${file}.yml@v1.0.0${beside}}\n`
 const sha = (text: string): string => createHash('sha1').update(text).digest('hex')
 
 export class FakeGitHub {
@@ -24,9 +27,9 @@ export class FakeGitHub {
   repo(name: string, tree: Tree = {}): Repo {
     const had = this.repos.get(name)
     if (had) return had
-    const repo: Repo = { commits: new Map(), branches: {}, activity: [], pulls: [], runs: [], checks: [], issues: [], proofs: {} }
+    const repo: Repo = { commits: new Map(), branches: {}, activity: [], pulls: [], runs: [], checks: [], issues: [], proofs: {}, events: {} }
     this.repos.set(name, repo)
-    this.push(name, 'main', 'the-beginning', tree)
+    this.push(name, 'main', 'the-beginning', { '.github/workflows/ci.yml': ci(checkOf(name)), ...tree })
     return repo
   }
   /** A commit on a branch, sent by this account. A file that is undefined goes. */
@@ -47,7 +50,8 @@ export class FakeGitHub {
     return number
   }
   green(name: string, head: string, file: 'app' | 'tool' | 'repository', version = 'v1.0.0', more: any = {}) {
-    this.repos.get(name)!.runs.push({ id: ++this.#n, head_sha: head, event: 'pull_request', path: '.github/workflows/ci.yml', status: 'completed', conclusion: 'success', referenced_workflows: [{ path: `pavedroads/workflows/.github/workflows/${file}.yml@${version}`, ref: `refs/tags/${version}` }], ...more })
+    const repo = this.repos.get(name)!, [branch] = Object.entries(repo.branches).find(([, id]) => id === head) ?? []
+    repo.runs.push({ id: ++this.#n, head_sha: head, head_branch: branch, head_repository: { full_name: `pavedroads/${name}` }, created_at: new Date().toISOString(), event: 'pull_request', path: '.github/workflows/ci.yml', status: 'completed', conclusion: 'success', referenced_workflows: [{ path: `pavedroads/workflows/.github/workflows/${file}.yml@${version}`, ref: `refs/tags/${version}` }], ...more })
   }
   /** Squash and merge, as we do. Gives back the commit on main. */
   merge(name: string, number: number, actor = 'pavedroads-pave[bot]'): string {
@@ -74,7 +78,7 @@ export class FakeGitHub {
     const line = (ref: string): Commit[] => { const out: Commit[] = []; for (let c = find(ref); c; c = c.parent ? repo.commits.get(c.parent) : undefined) out.push(c); return out }
     const show = (c: Commit): any => ({ sha: c.sha, commit: { message: `Change ${c.sha.slice(0, 4)}`, committer: { date: c.date }, verification: { verified: true } }, author: { login: repo.activity.find(x => x.after === c.sha)?.actor.login } })
     let m: RegExpExecArray | null
-    if (rest === 'pulls') return send(200, page(repo.pulls.filter(p => p.state === (query.get('state') ?? 'open'))))
+    if (rest === 'pulls') return send(200, page(repo.pulls.filter(p => (query.get('state') === 'all' || p.state === (query.get('state') ?? 'open')) && (!query.get('head') || query.get('head') === `${p.head.repo?.full_name.split('/')[0]}:${p.head.ref}`))))
     if ((m = /^pulls\/(\d+)$/.exec(rest))) return repo.pulls[Number(m[1]) - 1] ? send(200, repo.pulls[Number(m[1]) - 1]) : send(404, {})
     if ((m = /^pulls\/(\d+)\/files$/.exec(rest))) {
       const p = repo.pulls[Number(m[1]) - 1], after = find(p.head.sha)!.tree, mine = line(p.head.sha), before = line('main').find(c => mine.some(x => x.sha === c.sha))!.tree
@@ -104,6 +108,7 @@ export class FakeGitHub {
     if ((m = /^check-runs\/(\d+)$/.exec(rest)) && q.method === 'PATCH') return send(200, Object.assign(repo.checks[Number(m[1]) - 1], body))
     if (rest === 'issues' && q.method === 'POST') { const issue = { number: repo.issues.length + 1, state: 'open', user: { login: 'pavedroads-pave-approval[bot]', type: 'Bot' }, performed_via_github_app: { id: 6385411 }, assignees: [], ...body, labels: (body.labels ?? []).map((name: string) => ({ name })) }; repo.issues.push(issue); return send(201, issue) }
     if (rest === 'issues') return send(200, page(repo.issues.filter(i => (query.get('state') === 'all' || i.state === (query.get('state') ?? 'open')) && (query.get('labels') ?? '').split(',').filter(Boolean).every(l => i.labels.some((x: any) => x.name === l)))))
+    if ((m = /^issues\/(\d+)\/events$/.exec(rest))) return send(200, page(repo.events[Number(m[1])] ?? []))
     if ((m = /^issues\/(\d+)$/.exec(rest)) && q.method === 'GET') return repo.issues[Number(m[1]) - 1] ? send(200, repo.issues[Number(m[1]) - 1]) : send(404, {})
     if ((m = /^actions\/workflows\/([\w.-]+)\/runs$/.exec(rest))) { const all = repo.runs.filter(r => r.path === `.github/workflows/${m![1]}`); return all.length ? send(200, { workflow_runs: page(all) }) : send(404, {}) }
     if ((m = /^issues\/(\d+)$/.exec(rest)) && q.method === 'PATCH') return send(200, Object.assign(repo.issues[Number(m[1]) - 1], body))

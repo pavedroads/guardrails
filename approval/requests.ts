@@ -60,7 +60,7 @@ export async function readRequest(around: Around, repository: string, pull: Pull
     ...(robot ? { robot } : {}),
     ...(!byPave && !robot && (people.length < sent.length || !sent.length) ? { strangers: true } : {}),
   }
-  if (!around.try) problems.push(...await ownCheck(around, repository, head))
+  if (!around.try) problems.push(...await ownCheck(around, repository, pull, listed.some(f => f.filename === CI || f.previous_filename === CI)))
   const cell = byPave && repository === 'deployments' ? cellOf(change) : undefined
   if (cell) problems.push(...looksRight(cell, change, company, around.lists))
   // A practice app needs nobody, but it opens no door to outsiders and calls no real partner without Security. Its production is looked at elsewhere.
@@ -129,16 +129,30 @@ export function onlyVersions(file: { filename: string, patch?: string, status: s
 }
 
 /** The whole run that calls our shared check has to be green on this commit, whatever else runs beside it (decisions 160 and 219). */
-export async function ownCheck(around: Pick<Around, 'github' | 'organisation' | 'lists'>, repository: string, head: string): Promise<string[]> {
-  const kind = checkOf(repository), counts = around.lists.versions[kind] ?? []
-  const runs = await around.github.all(repository, `actions/runs?head_sha=${head}&event=pull_request`, { in: 'workflow_runs' })
-  const ours = runs.filter(r => r.path === '.github/workflows/ci.yml').sort((a, b) => b.id - a.id)[0]
-  if (!ours) return counts.length ? [`Our own check, ${kind}.yml, has not run on this commit`] : []
-  if (ours.status !== 'completed') return ['Our own check is still running']
-  if (ours.conclusion !== 'success') return [`Our own check is red: ${ours.conclusion === 'failure' ? 'it failed' : plain(ours.conclusion, 30)}`]
+export async function ownCheck(around: Pick<Around, 'github' | 'organisation' | 'lists'>, repository: string, pull: Pick<Pull, 'number' | 'head'>, touched: boolean): Promise<string[]> {
+  const { github, organisation } = around, kind = checkOf(repository), counts = around.lists.versions[kind] ?? [], { ref, sha, repo } = pull.head
+  const runs = (await github.all(repository, `actions/runs?head_sha=${sha}&event=pull_request`, { in: 'workflow_runs' }))
+    .filter(r => r.path === CI && r.head_branch === ref && r.head_repository?.full_name === repo?.full_name && r.conclusion !== 'cancelled')
+  if (!runs.length) return counts.length ? [`Our own check, ${kind}.yml, has not run on this commit`] : []
+  if (runs.some(r => r.status !== 'completed')) return ['Our own check is still running']
+  const red = runs.find(r => r.conclusion !== 'success')
+  if (red) return [`Our own check is red: ${red.conclusion === 'failure' ? 'it failed' : plain(red.conclusion, 30)}`]
   if (!counts.length) return []
-  const called = (ours.referenced_workflows ?? []).some((w: any) => counts.some(v => String(w.path).startsWith(`${around.organisation}/workflows/.github/workflows/${kind}.yml@`) && w.ref === `refs/tags/${v}`))
-  return called ? [] : [`Our own check does not call ${kind}.yml in a version that counts: ${counts.join(', ')}`]
+  // GitHub says which files a run names, also when the job that calls them was skipped. So the call itself may have nothing beside it that skips it.
+  const calls = counts.map(v => `${organisation}/workflows/.github/workflows/${kind}.yml@${v}`), called = runs.every(r => (r.referenced_workflows ?? []).some((w: any) => calls.includes(w.path) && counts.some(v => w.ref === `refs/tags/${v}`)))
+  if (!called) return [`Our own check does not call ${kind}.yml in a version that counts: ${counts.join(', ')}`]
+  if (!surely(await github.file(repository, CI, touched ? sha : 'main'), calls)) return [`Something can skip our own check. In ${CI}, the job that calls ${kind}.yml may hold only "uses", "permissions" and "name"`]
+  // The same commit may have run for another target, with another file. Such a run says nothing about main.
+  const moved = (await github.all(repository, `issues/${pull.number}/events`)).filter(e => /^(base_ref_changed|automatic_base_change_succeeded)$/.test(e.event)).map(e => Date.parse(e.created_at))
+  if (runs.some(r => moved.some(at => Date.parse(r.created_at) <= at))) return ['Its target changed after our own check ran. Push once more']
+  const other = (await github.all(repository, `pulls?state=all&head=${encodeURIComponent(`${repo?.full_name.split('/')[0]}:${ref}`)}`)).find(p => p.base.ref !== 'main')
+  return other ? [`The same branch also went to ${plain(other.base.ref, 60)}, in number ${other.number}. Give this change a branch of its own`] : []
+}
+
+const CI = '.github/workflows/ci.yml'
+/** A call that nothing can skip: beside it stand only its name and its rights. */
+function surely(text: string | undefined, calls: string[]): boolean {
+  try { return Object.values<any>(parse(text ?? '')?.jobs ?? {}).some(job => calls.includes(job?.uses) && Object.keys(job).every(key => ['name', 'uses', 'permissions'].includes(key))) } catch { return false }
 }
 
 function cellOf(change: Change): Cell | undefined {

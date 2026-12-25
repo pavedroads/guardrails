@@ -1,5 +1,6 @@
 // The pages for a bad hour. Few words, one thing after the other. First somebody chooses, and only the next page does it, with the whole name on it and on its button.
 import { type Choice, ENDS, type Event, type Hurry, type Step, type What } from './hurry.ts'
+import { byHand, signIn } from './hurry-words.ts'
 import { shortName } from './company.ts'
 import { clock, safe, shell, teamName } from './page.ts'
 import { type Passkeys, Refused } from './passkeys.ts'
@@ -18,6 +19,14 @@ const IS: Record<What, (e: Event) => string> = {
   out: e => `${who(e)} is out`, block: e => `${e.more.app ? `${e.more.app} ${e.more.version}` : `The image ${e.about.slice(7, 19)}`} is blocked`, agent: e => e.about === 'all' ? 'All agents are paused' : `${e.about} is paused`, 'not-me': e => `${who(e)} says: that was not me`,
 }
 const OVER: Record<What, (e: Event) => string> = { ...IS, out: e => `${who(e)} is in again`, block: e => `The block of ${e.more.app ?? 'the image'} is gone`, agent: e => e.about === 'all' ? 'This pause of all agents is over' : `This pause of ${e.about} is over`, 'not-me': e => `The key of ${who(e)} counts again` }
+/** "Out" is true when their sign-in is closed too, and "in again" when nothing keeps them out any more. Until then the heading says how far it is. */
+function heading(hurry: Hurry, e: Event, world?: World): string {
+  if (e.what !== 'out') return (e.ended ? OVER : IS)[e.what](e)
+  const waits = (step: string): boolean => hurry.steps(e.n).some(s => s.step === step && !s.done)
+  if (!e.ended) return waits('sign-in') ? `${who(e)} is out here, and their sign-in is still open` : IS.out(e)
+  if (hurry.isOut(e.about)) return `${who(e)} is out once more`
+  return waits('sign-in again') || (world && !hurry.listed(e, world)) ? `${who(e)} may come in again, and is not in yet` : OVER.out(e)
+}
 const STEP: Record<string, string> = { issue: 'Told', pave: 'Pave', 'sign-in': 'Sign-in', 'issue again': 'Told again', 'pave again': 'Pave again', 'sign-in again': 'Sign-in again' }
 
 /** Undefined: this address is no page of ours. */
@@ -44,7 +53,7 @@ ${row('/hurry/out', 'Put somebody out', 'They get in nowhere. Security does this
 ${row('/hurry/block', 'Block an image', 'It starts nowhere any more. Security does this.')}
 ${row('/hurry/agent', 'Pause an agent', 'Everybody of us may do this.')}
 </ul>
-${open.length ? `<h2>Stopped now</h2>\n<ul class="rows">${open.map(e => row(`/hurry/${e.n}`, IS[e.what](e), `Since ${clock(e.at)}`)).join('')}</ul>` : ''}
+${open.length ? `<h2>Stopped now</h2>\n<ul class="rows">${open.map(e => row(`/hurry/${e.n}`, heading(hurry, e), `Since ${clock(e.at)}`)).join('')}</ul>` : ''}
 ${silent ? '<p class="state no"><b>Pave is silent.</b> This page works without it. What only Pave can do goes out by itself when Pave is back.</p>' : ''}
 <details${silent ? ' open' : ''}><summary>What works while something is silent</summary>
 <dl class="silent">
@@ -130,13 +139,25 @@ function inClusters(e: Event, { listed }: World): { done: boolean, says: string 
   return { done: on, says: on ? 'the line stands on the list that they read every minute' : 'the line is on its way to the list that they follow' }
 }
 
+/** Letting a real person in takes their line in org too. It went when they were put out, and Pave asks for it again. */
+function theirLine(hurry: Hurry, e: Event, world: World): { done: boolean, says: string } | undefined {
+  if (e.what !== 'out' || !e.ended || e.standIn || hurry.isOut(e.about)) return undefined
+  const record = hurry.recordOf(e.n, 'pave again')
+  if (hurry.listed(e, world)) return { done: true, says: 'it stands in org' }
+  return { done: false, says: `it is not back in org yet, and without it they get in nowhere. ${record ? `Pave asks for it, and one from Security reads it: <a href="/requests/${record}">${record}</a>` : 'Pave asks for it as soon as it answers'}` }
+}
+
 function happened(hurry: Hurry, e: Event, me: string, standIn: boolean, world: World): string {
-  const { company } = world, steps = hurry.steps(e.n), ends = hurry.ends(e.n), refusal = hurry.mayEnd(e, me, standIn, world), there = inClusters(e, world), waits = steps.some(s => !s.done) || there?.done === false, key = e.what === 'not-me' && !e.ended
+  const { company } = world, steps = hurry.steps(e.n), orders = hurry.orders(e.n), ends = hurry.ends(e.n), refusal = hurry.mayEnd(e, me, standIn, world), there = inClusters(e, world), line = theirLine(hurry, e, world), key = e.what === 'not-me' && !e.ended
+  const waits = steps.some(s => !s.done) || there?.done === false || line?.done === false, item = (done: boolean, name: string, says: string): string => `<li class="${done ? 'fine' : 'missing'}"><b>${done ? 'Done' : 'Waits'}</b> ${name}: ${says}</li>`
   const say = (s: Step): string => /^https:\/\/github\.com\/pavedroads\/[\w.-]+\/issues\/\d+$/.test(s.says ?? '') ? `<a href="${safe(s.says)}">An issue calls ${e.what === 'not-me' ? 'Security' : 'whoever has to know'}</a>` : safe(s.says ?? 'On its way')
-  return page((e.ended ? OVER : IS)[e.what](e), `
-<h1>${safe((e.ended ? OVER : IS)[e.what](e))}</h1>
+  const items = steps.flatMap(s => { const said = s.step.startsWith('sign-in') ? signIn(e, s, orders) : []; return said.length ? said.map(one => item(one.done, STEP[s.step]!, safe(one.says))) : [item(Boolean(s.done), safe(STEP[s.step] ?? s.step), say(s))] })
+  return page(heading(hurry, e, world), `
+<h1>${safe(heading(hurry, e, world))}</h1>
 <p class="state ${e.ended ? 'passes' : 'no'}"><b>${clock(e.at)}.</b> ${safe(shortName(company, e.by))}: ${safe(e.reason)}${e.standIn ? ' (rehearsal)' : ''}</p>
-<ul class="proofs"${waits ? ' data-waits="yes"' : ''}><li class="fine"><b>Done</b> Here, at once</li>${steps.map(s => `<li class="${s.done ? 'fine' : 'missing'}"><b>${s.done ? 'Done' : 'Waits'}</b> ${safe(STEP[s.step] ?? s.step)}: ${say(s)}</li>`).join('')}${there ? `<li class="${there.done ? 'fine' : 'missing'}"><b>${there.done ? 'Done' : 'Waits'}</b> Clusters: ${there.says}</li>` : ''}</ul>
+<ul class="proofs"${waits ? ' data-waits="yes"' : ''}><li class="fine"><b>Done</b> Here, at once</li>${items.join('')}${line ? item(line.done, 'Their line', line.says) : ''}${there ? item(there.done, 'Clusters', there.says) : ''}</ul>
+${byHand(e, steps, orders, e.ended ? ends[0]?.account ?? e.by : e.by)}
+${line ? '<p>They need a new passkey, because theirs are gone. They add it <a href="/keys">on the page of the passkeys</a>, and somebody from Security confirms it.</p>' : ''}
 ${there && e.ended && !e.standIn ? `<p>The clusters go on refusing it until somebody from Platform takes it back on their machine:</p>\n<p class="exactly">blocked/lift ${safe(e.about)}</p>` : ''}
 ${!e.ended && hurry.silent() && waits ? `<p>Pave is silent. ${e.what === 'not-me' && e.more.record ? `Is that version live? <a href="${HAND}">Go back by hand</a>. ` : ''}What waits goes out by itself when Pave is back.</p>` : ''}
 ${ends.length ? `<h2>Who agrees to end it</h2>\n${lines(ends.map(y => `${shortName(company, y.account)} at ${clock(y.at)}${y.standIn ? ' (rehearsal)' : ''}`))}` : ''}
@@ -161,7 +182,7 @@ export async function hurryAnswer(hurry: Hurry, passkeys: Passkeys, path: string
     const yes = await passkeys.yes(me, said.key)
     if (yes.what !== text) throw new Refused('This yes was for something else.')
     const over = await hurry.end(e, me, yes.standIn, text, yes.proof)
-    return { say: !over ? 'Your yes is kept. One more has to say it.' : e.what === 'block' && !e.standIn ? 'It is over here. The clusters need one more step, by hand.' : 'It is over. The rest goes its way.', to: `/hurry/${n}` }
+    return { say: !over ? 'Your yes is kept. One more has to say it.' : e.what === 'block' && !e.standIn ? 'It is over here. The clusters need one more step, by hand.' : e.what === 'out' && !e.standIn ? 'It is agreed. The next page says when they are in again.' : 'It is over. The rest goes its way.', to: `/hurry/${n}` }
   }
   const [, what, about, then] = /^\/hurry\/(out|block|agent)\/([a-z0-9-]+)\/(ask|do)$/.exec(path) ?? []
   if (!what) return undefined
@@ -173,5 +194,5 @@ export async function hurryAnswer(hurry: Hurry, passkeys: Passkeys, path: string
   const yes = await passkeys.yes(me, said.key)
   if (yes.what !== text) throw new Refused('This has changed since you touched your key. Nothing happened. Look again.')
   const e = await hurry.start(choice, me, yes.standIn, reason, text, yes.proof)
-  return { say: `${IS[e.what](e)}.`, to: `/hurry/${e.n}` }
+  return { say: e.what === 'out' ? `${who(e)} is out here. The next page says when their sign-in has closed.` : `${IS[e.what](e)}.`, to: `/hurry/${e.n}` }
 }

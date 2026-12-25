@@ -32,7 +32,7 @@ This repository belongs to Security. It is one of several that make up [Paved Ro
 | `desk.ts` | the rounds: look, ask the judge, set the check, tell Pave |
 | `production.ts`, `tool.ts`, `proofs.ts`, `permit.ts`, `statement.ts` | what we look at before production, or before a new version of one of our tools, and the signed permit |
 | `asks.ts`, `look-answer.ts`, `calls.ts` | asks that are no pull request, and the calls to Pave |
-| `hurry.ts`, `hurry-page.ts`, `hurry.js`, `hurry.css` | a bad hour: "that was not me", put somebody out, block an image, pause an agent |
+| `hurry.ts`, `hurry-page.ts`, `hurry-words.ts`, `hurry.js`, `hurry.css` | a bad hour: "that was not me", put somebody out, block an image, pause an agent |
 | `server.ts`, `page.ts`, `page.js`, `page.css`, `sheet.ts` | the page |
 | `clock.ts` | no permit is signed while our clock and GitHub's stand two minutes apart |
 | `visitors.ts`, `passkeys.ts`, `first-key.ts`, `stand-in-key.ts`, `rehearse.ts` | sign-in, passkeys, and the played yes of an invented person |

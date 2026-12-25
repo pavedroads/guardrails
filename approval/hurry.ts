@@ -2,7 +2,7 @@
 // One person stops it, alone and at once. What this machine decides itself counts from the same second on, also while Pave is silent.
 // The rest is brought to Pave until Pave has taken it. Letting it go on again needs two.
 import { parse } from 'yaml'
-import type { Pave } from './calls.ts'
+import { ORDER, type Pave } from './calls.ts'
 import { type Company, isSecurity, personOf, realCompany, same, shortName } from './company.ts'
 import { type Desk, quiet } from './desk.ts'
 import type { GitHub, Rights } from './github.ts'
@@ -19,6 +19,8 @@ export type What = 'out' | 'block' | 'agent' | 'not-me'
 export type More = { accounts?: string[], team?: string, app?: string, version?: string, request?: string, record?: string, because?: number, image?: string, teams?: string[], name?: string }
 export type Event = { n: number, what: What, about: string, more: More, by: string, standIn: boolean, reason: string, at: string, record?: string, ended?: string }
 export type Step = { step: string, done?: string, says?: string }
+/** One order for the sign-in, for one of their accounts. `since`: when it was given. `ends`: when this paper is over. `went`: what the sign-in said, and `at`, since when. `taken`: Pave has it and can't say more. */
+export type Order = { step: string, account: string, order: 'out' | 'in', paper: string, since: string, ends: string, went?: 'done' | 'nobody' | 'refused' | 'taken' | 'out again', at?: string }
 export type EndYes = { account: string, standIn: boolean, at: string }
 export type Mine = { id: number, heading: string, request: string, image: boolean, at: string, state: 'waits' | 'went on' | 'asked again' }
 export type Place = { app: string, environment: string, version: string, image: string }
@@ -27,7 +29,7 @@ export type Choice = { what: What, about: string, heading: string, button: strin
 
 const STEPS: Record<What, string[]> = { out: ['issue', 'pave', 'sign-in'], block: ['issue', 'pave'], agent: ['issue', 'pave'], 'not-me': ['issue', 'pave', 'sign-in'] }
 const BACK: Record<What, string[]> = { out: ['pave again', 'sign-in again', 'issue again'], block: ['pave again', 'issue again'], agent: ['pave again', 'issue again'], 'not-me': ['issue again'] }
-const OVER = 'It was over before this went out'
+const OVER = 'It was over before this went out', LATE = 'It was over before the sign-in had done it'
 const ISSUES: Rights = { issues: 'write' }, DIGEST = /^sha256:[0-9a-f]{64}$/, NAME = /^[a-z0-9][a-z0-9-]{0,62}$/
 type Options = { keep: Keep, passkeys: Passkeys, github: GitHub, address: string, pave?: Pave, site?: string, log?: (line: string) => void }
 
@@ -42,7 +44,8 @@ export class Hurry {
       CREATE TABLE IF NOT EXISTS hurry (n INTEGER PRIMARY KEY AUTOINCREMENT, what TEXT NOT NULL, about TEXT NOT NULL, more TEXT NOT NULL, by TEXT NOT NULL, stand_in INTEGER NOT NULL,
         reason TEXT NOT NULL, text TEXT NOT NULL, proof TEXT NOT NULL, at TEXT NOT NULL, record TEXT, ended TEXT) STRICT;
       CREATE TABLE IF NOT EXISTS hurry_steps (n INTEGER NOT NULL, step TEXT NOT NULL, done TEXT, says TEXT, tries INTEGER NOT NULL DEFAULT 0, next TEXT, PRIMARY KEY (n, step)) STRICT;
-      CREATE TABLE IF NOT EXISTS hurry_ends (n INTEGER NOT NULL, account TEXT NOT NULL, stand_in INTEGER NOT NULL, text TEXT NOT NULL, proof TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (n, account)) STRICT;`)
+      CREATE TABLE IF NOT EXISTS hurry_ends (n INTEGER NOT NULL, account TEXT NOT NULL, stand_in INTEGER NOT NULL, text TEXT NOT NULL, proof TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (n, account)) STRICT;
+      CREATE TABLE IF NOT EXISTS hurry_orders (n INTEGER NOT NULL, step TEXT NOT NULL, account TEXT NOT NULL, what TEXT NOT NULL, paper TEXT NOT NULL, since TEXT NOT NULL, ends TEXT NOT NULL, went TEXT, at TEXT, PRIMARY KEY (n, step, account, what)) STRICT;`)
   }
   get #db() { return this.#o.keep.db }
 
@@ -53,6 +56,7 @@ export class Hurry {
   open(what?: What): Event[] { return (this.#db.prepare('SELECT * FROM hurry WHERE ended IS NULL ORDER BY n').all() as any[]).map(event).filter(e => !what || e.what === what) }
   steps(n: number): Step[] { return (this.#db.prepare('SELECT step, done, says FROM hurry_steps WHERE n = ? ORDER BY rowid').all(n) as any[]).map(s => ({ step: s.step, ...(s.done ? { done: s.done } : {}), ...(s.says ? { says: s.says } : {}) })) }
   ends(n: number): EndYes[] { return (this.#db.prepare('SELECT account, stand_in, at FROM hurry_ends WHERE n = ? ORDER BY at').all(n) as any[]).map(y => ({ account: y.account, standIn: y.stand_in === 1, at: y.at })) }
+  orders(n: number): Order[] { return (this.#db.prepare('SELECT * FROM hurry_orders WHERE n = ? ORDER BY rowid').all(n) as any[]).map(o => ({ step: o.step, account: o.account, order: o.what, paper: o.paper, since: o.since, ends: o.ends, ...(o.went ? { went: o.went, at: o.at } : {}) })) }
   isOut(account: string): boolean { return this.open('out').some(e => e.about === account || e.more.accounts?.includes(account)) }
 
   /** Counts from this second on, for every question that this machine answers: whoever is out has no right and is asked for nothing, and a blocked image gets no permit. */
@@ -65,13 +69,15 @@ export class Hurry {
     lists.blocked.push(...this.open('block').map(e => e.about))
   }
 
-  #recordOf = (n: number, step: string): string | undefined => /\bR-\d+\b/.exec(this.steps(n).find(s => s.step === step)?.says ?? '')?.[0]
+  /** Does their line stand on main of org, so that the sign-in lets them in? A rehearsal never takes it out. */
+  listed = (e: Event, { company }: World): boolean => e.standIn || [...company.accounts.values()].includes(e.about) || [...company.teams.values()].some(t => t.members.some(m => m.name === e.about))
+  recordOf = (n: number, step: string): string | undefined => /\bR-\d+\b/.exec(this.steps(n).find(s => s.step === step)?.says ?? '')?.[0]
   /** Pave brings the change that somebody of Security has touched their key for already. Then nobody is asked a second time. It has to be the run record that Pave named for it, and do nothing else. */
   covers(request: Request): void {
     const { change, record } = request
     if (!change.byPave || !record || !['org', 'guardrails'].includes(change.repository)) return
     for (const e of this.all()) {
-      const back = e.ended !== undefined && this.#recordOf(e.n, 'pave again') === record
+      const back = e.ended !== undefined && this.recordOf(e.n, 'pave again') === record
       if (e.more.because || !(back || (!e.ended && e.record === record))) continue
       const fits = e.what === 'block' ? change.files.length === 1 && change.files[0]!.path === 'blocked.yaml' && onlyLine(change.files[0]!, e.about, back) && !(back && this.open('block').some(b => b.about === e.about))
         : e.what === 'out' && !back && change.files.length > 0 && change.files.every(f => onlyWithout(f, e.about, e.more.accounts ?? []))
@@ -227,6 +233,7 @@ export class Hurry {
   #over(e: Event): void {
     this.#db.prepare('UPDATE hurry SET ended = ? WHERE n = ?').run(new Date().toISOString(), e.n)
     for (const step of BACK[e.what]) this.#db.prepare('INSERT OR IGNORE INTO hurry_steps (n, step) VALUES (?, ?)').run(e.n, step)
+    this.#db.prepare("UPDATE hurry_steps SET next = NULL WHERE n = ? AND done IS NULL AND step IN ('pave', 'sign-in')").run(e.n)      // the way back begins when these two are settled
     this.#after()
   }
 
@@ -249,7 +256,10 @@ export class Hurry {
     const due = (): { n: number, step: string, tries: number }[] => this.#db.prepare('SELECT n, step, tries FROM hurry_steps WHERE done IS NULL AND (next IS NULL OR next <= ?) ORDER BY n, rowid').all(new Date().toISOString()) as any[]
     for (let all = due(); all.length; all = due().filter(s => s.tries === 0)) for (const { n, step, tries } of all) {
       try { this.#done(n, step, await this.#step(this.one(n)!, step)) }
-      catch (error) { this.#db.prepare('UPDATE hurry_steps SET says = ?, tries = ?, next = ? WHERE n = ? AND step = ?').run(plain((error as Error).message, 200), tries + 1, new Date(Date.now() + Math.min(300_000, 10_000 * 2 ** tries)).toISOString(), n, step) }
+      catch (error) {
+        const wait = step.startsWith('sign-in') ? 10_000 : Math.min(300_000, 10_000 * 2 ** tries)      // somebody waits for this door to close, so each round looks after it
+        this.#db.prepare('UPDATE hurry_steps SET says = ?, tries = ?, next = ? WHERE n = ? AND step = ?').run(plain((error as Error).message, 200), tries + 1, new Date(Date.now() + wait).toISOString(), n, step)
+      }
     }
   }
   #done(n: number, step: string, says: string) { this.#db.prepare('UPDATE hurry_steps SET done = ?, says = ? WHERE n = ? AND step = ?').run(new Date().toISOString(), says, n, step) }
@@ -271,10 +281,11 @@ export class Hurry {
   async #step(e: Event, step: string): Promise<string> {
     const { pave, github } = this.#o, again = step.endsWith(' again')
     // Over before it went out: then nothing goes out, and nothing has to come back.
-    if (e.ended && e.what !== 'not-me' && !again) return OVER
+    if (e.ended && e.what !== 'not-me' && !again) return this.orders(e.n).some(o => o.step === step) ? LATE : OVER
     if (again && this.steps(e.n).find(s => s.step === step.slice(0, -6))?.says === OVER) return 'Nothing had gone out'
     if (step.startsWith('issue')) {
       const { company } = await this.around.now()
+      if (again && !this.listed(e, await this.around.now()) && e.what === 'out') throw new Error('It says so when their line stands in org again')
       if (again) return this.#tellEnd(e)
       const { repository, title, body, assignees } = this.issue(e, company)
       const all = await github.all(repository, 'issues?state=all&labels=alarm', { rights: ISSUES }), same = all.find(i => String(i.body).includes(`<!-- in a hurry ${e.n} ${e.at} -->`))
@@ -283,15 +294,17 @@ export class Hurry {
     }
     if (!pave) throw new Error('Pave is not there')
     const send = async (paper: string): Promise<any> => {
-      const answer = await pave.call('POST', '/v1/approval/orders', { paper })
-      if (!answer.ok) throw new Error(answer.status >= 500 ? 'Pave does not answer' : `Pave answers ${answer.status}`)
+      const answer = await pave.call('POST', '/v1/approval/orders', { paper }).catch(() => undefined)
+      if (!answer?.ok) throw new Error(!answer || answer.status >= 500 ? 'Pave does not answer' : `Pave answers ${answer.status}`)
       return answer.json()
     }
     if (step.startsWith('sign-in')) {
       // "Not me" ends every sign-in and lets them come again. Their key does not count until Security has confirmed it.
-      const orders: ('out' | 'in')[] = e.what === 'not-me' ? ['out', 'in'] : [again ? 'in' : 'out']
-      // Pave keeps the paper and brings it there. It is sent once: a second "out" would throw them out again.
-      for (const account of e.more.accounts?.length ? e.more.accounts : [e.about]) for (const order of orders) if (!(await send(await pave.order(account, e.by, order))).paper) throw new Error('Pave did not take the order')
+      const orders: ('out' | 'in')[] = e.what === 'not-me' ? ['out', 'in'] : [again ? 'in' : 'out'], all: boolean[] = []
+      // The "in" is written when the "out" before it is done. Otherwise a new "out" for one that ran out of time would come last, and shut them out.
+      for (const account of e.more.accounts?.length ? e.more.accounts : [e.about]) { let done = true; for (const order of orders) done &&= await this.#order(e, step, account, order, send); all.push(done) }
+      if (!all.every(Boolean)) throw new Error('The sign-in has not done it yet')
+      if (!this.orders(e.n).some(o => o.step === step && o.went === 'taken')) return 'The sign-in has done it'
       return again ? 'Pave has the order that opens it again' : e.what === 'not-me' ? 'Pave has the order that ends every one of theirs. They sign in anew' : 'Pave has the order that ends it'
     }
     const { app, version, image, record = again ? e.record : undefined } = e.more
@@ -299,6 +312,27 @@ export class Hurry {
     if (!/^R-\d+$/.test(String(said.record))) throw new Error('Pave does not know this order yet')          // it took a paper, and that alone does nothing
     if (!again) this.#db.prepare('UPDATE hurry SET record = ? WHERE n = ?').run(String(said.record), e.n)
     return [`Pave has written it down as ${said.record}`, said.back ? `every call goes back to the version before: ${said.back}` : ''].filter(Boolean).join(', ')
+  }
+
+  /** Is this order done? The same paper goes to Pave each time: Pave brings it once, and says how it went. A new one is written only when the time of the last one is over. */
+  async #order(e: Event, step: string, account: string, order: 'out' | 'in', send: (paper: string) => Promise<any>): Promise<boolean> {
+    const had = this.orders(e.n).find(o => o.step === step && o.account === account && o.order === order), now = (): string => new Date().toISOString()
+    if (had?.went && had.went !== 'refused') return true
+    const ends = (went: string, at: string, until?: string) => this.#db.prepare("UPDATE hurry_orders SET went = ?, at = ?, ends = coalesce(?, ends) WHERE n = ? AND step = ? AND account = ? AND what = ?").run(went, at, until ?? null, e.n, step, account, order)
+    let paper = had?.paper
+    if (!had || had.ends <= now()) {
+      // Security has put them out once more. Then this one opens nothing.
+      if (order === 'in' && this.open('out').some(o => o.n !== e.n && (o.about === e.about || o.more.accounts?.includes(account)))) paper = ''
+      else paper = await this.#o.pave!.order(account, step.endsWith(' again') ? this.ends(e.n).map(y => y.account).join(' and ') : e.by, order)
+      this.#db.prepare('INSERT INTO hurry_orders (n, step, account, what, paper, since, ends) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET paper = excluded.paper, ends = excluded.ends, went = NULL, at = NULL').run(e.n, step, account, order, paper, now(), new Date(Date.now() + ORDER * 1000).toISOString())
+      if (!paper) { ends('out again', now()); return true }
+    } else if (had.went) return false                   // refused a moment ago
+    const said = await send(paper!)
+    if (!said.paper) throw new Error('Pave did not take the order')
+    if (said.state === 'waits') return false
+    if (said.state === 'refused') { ends('refused', now(), new Date(Date.now() + 60_000).toISOString()); return false }
+    ends(['done', 'nobody'].includes(said.state) ? said.state : 'taken', Number.isNaN(Date.parse(said.at)) ? now() : new Date(said.at).toISOString())
+    return true
   }
 
   /** In public it says only that something happened, and where to look. Names and reasons stand behind our sign-in. */

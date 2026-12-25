@@ -195,6 +195,18 @@ One engineer or approver of the team, or whoever is on call, SHALL be able to st
 - **THEN** `approval` asks nobody for a yes, and the permit of v1.1.0 still counts
 - **AND** a "Request changes" that somebody clicks on GitHub holds nothing up
 
+#### Scenario: The sign-in is silent while somebody has to go
+- **GIVEN** Amara puts Owen out, and the sign-in does not answer
+- **WHEN** Amara looks at the page
+- **THEN** it says that Owen is out here and that their sign-in is still open, since when, and after a minute how Platform closes it by hand
+- **AND** the same order goes out again until the sign-in has done it, and a new one follows when the time of the first is over
+
+#### Scenario: A real person is let in again
+- **GIVEN** their line and their number left `org` when Security put them out
+- **WHEN** two people let them in again
+- **THEN** Pave opens the change that writes back what went, as it stood, and one person from Security reads it
+- **AND** the page says "in again" only when the line stands on `main` and the sign-in is open
+
 #### Scenario: That was not me
 - **GIVEN** Pave told Sofia that they had just put `refunds` live
 - **WHEN** Sofia answers "that was not me"

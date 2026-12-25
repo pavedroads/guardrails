@@ -20,4 +20,5 @@ test('every call carries its own paper, signed by the key service', async t => {
   assert.equal(says.exp - says.iat, 60)
   const order = JSON.parse(Buffer.from((await pave.order('owen-price', 'amara-mensah')).split('.')[1]!, 'base64url').toString())
   assert.deepEqual([order.aud, order.order, order.name, order.by], ['people', 'out', 'owen-price', 'amara-mensah'])
+  assert.equal(order.exp - order.iat, 300, 'an order lives on while Pave starts anew, and says itself until when')
 })

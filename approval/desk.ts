@@ -2,13 +2,13 @@
 import type { Around, World } from './world.ts'
 import type { GitHub, Rights } from './github.ts'
 import { type Verdict, isRehearsal, judge, mayNot } from './judge.ts'
-import type { Answer, Earlier, Keep } from './keep.ts'
+import { type Answer, type Earlier, type Keep, kept } from './keep.ts'
 import { askRequest } from './asks.ts'
-import { type Cell, type Request, type Pull, isPractice, readCommit, readRequest, PAVE } from './requests.ts'
+import { type Cell, type Request, type Pull, digestsOf, isPractice, readCommit, readRequest, sheetsOf, PAVE } from './requests.ts'
 import { toOutside } from './app-file.ts'
 import { newSince, plain } from './sheet.ts'
 import { checkOf } from './table.ts'
-import { shortName, speaksFor } from './company.ts'
+import { type App, appNamed, asWeCallThem, namesOf, shortName, speaksFor } from './company.ts'
 import { list } from './words.ts'
 
 /** `again`: whose yes was for something else, so they are asked again. */
@@ -34,8 +34,10 @@ async function each<T>(all: T[], look: (one: T) => Promise<void>): Promise<void>
 
 export class Desk {
   readonly #o: Options
+  /** By the name that stands in our memory (`kept`), so a request stays the same one when its repository gets another name. */
   readonly open = new Map<string, Seen>()
-  #repositories: string[] = []
+  /** Our repositories, as GitHub calls them, each with its number there. */
+  #there: { name: string, id: number }[] = []
   #listed = 0
   /** Requests that have every yes and no signature of ours yet, and why, in a sentence. */
   readonly #unsigned = new Map<string, string>()
@@ -43,33 +45,46 @@ export class Desk {
 
   /** One round. `quick`: only where Pave may wait for us (a release, a line in org for a new app, whatever else it has open), and where a yes stands on GitHub that a new commit or another size would take back. */
   async round(quick = false): Promise<void> {
-    const { log = console.log } = this.#o, all: { repository: string, pull: Pull }[] = []
-    if (!quick || !this.#repositories.length) await this.repositories()
+    const { log = console.log } = this.#o, all: { repository: string, pull: Pull }[] = [], repositories = await this.repositories(quick), here = new Set(repositories.map(kept))
     // A repository that was deleted or archived takes its requests along. Nobody lists them any more, so nothing else would end them here.
-    for (const [id, { request }] of this.open) if (!request.ask && !this.#repositories.includes(request.repository)) this.open.delete(id)
-    const waits = new Set(['deployments', 'org', ...[...this.open.values()].filter(s => s.request.change.byPave || s.state === 'passes').map(s => s.request.repository)])
-    await each(quick ? this.#repositories.filter(r => waits.has(r)) : this.#repositories, async repository => {
+    for (const [id, { request }] of this.open) if (!request.ask && !here.has(kept(request.repository))) this.open.delete(id)
+    const waits = new Set(['deployments', 'org', ...[...this.open.values()].filter(s => s.request.change.byPave || s.state === 'passes').map(s => kept(s.request.repository))])
+    await each(quick ? repositories.filter(r => waits.has(kept(r))) : repositories, async repository => {
       try { all.push(...(await this.#list(repository)).map(pull => ({ repository, pull }))) } catch (error) { log(`${repository}: ${(error as Error).message}`) }
     })
     // First what has its yes already: whoever merges in the next seconds relies on it.
-    const passed = ({ repository, pull }: typeof all[number]): boolean => this.open.get(`${repository}/${pull.number}`)?.state === 'passes'
+    const passed = ({ repository, pull }: typeof all[number]): boolean => this.open.get(kept(`${repository}/${pull.number}`))?.state === 'passes'
     await each([...all.filter(passed), ...all.filter(one => !passed(one))], async ({ repository, pull }) => {
       try { await this.settle(await this.see(repository, pull)) } catch (error) { log(`${repository}/${pull.number}: ${(error as Error).message}`) }
     })
   }
 
-  async repositories(): Promise<string[]> {
-    if (Date.now() - this.#listed < 60_000) return this.#repositories
-    const all = await this.#o.github.everyRepository()
-    this.#repositories = all.filter(r => !r.archived && !r.disabled && r.default_branch === 'main' && !['porthos-results'].includes(r.name)).map(r => r.name)
-    this.#listed = Date.now()
-    return this.#repositories
+  /** Our repositories, by the names in our own list. GitHub is asked once a minute. `had`: what it said last is new enough. */
+  async repositories(had = false): Promise<string[]> {
+    if (!this.#there.length || (!had && Date.now() - this.#listed >= 60_000)) {
+      const all = await this.#o.github.everyRepository(), there = all.filter(r => !r.archived && !r.disabled && r.default_branch === 'main' && !['porthos-results'].includes(r.name)).map(({ name, id }) => ({ name, id }))
+      // A name that we have not seen: its line came into org just before it, and we may have read org before that.
+      if (there.some(({ name }) => !this.#there.some(had => had.name === name))) this.#o.around.again()
+      this.#there = there
+      this.#listed = Date.now()
+    }
+    return asWeCallThem((await this.#o.around.now()).company, this.#there.map(r => r.name))
   }
+  /** GitHub's numbers of the repositories that have a name of this app, the one of today or the one before. One number is as it should be. A name can be given away, a number never. */
+  async numbers(app: App): Promise<string[]> { await this.repositories(); return this.#there.filter(r => namesOf(app).includes(r.name)).map(r => String(r.id)) }
+  /** The repository that somebody means, also by its old name or by the name of its app. Undefined: we have none like that. */
+  async #where(name: string): Promise<string | undefined> {
+    const all = await this.repositories(), repository = appNamed((await this.#o.around.now()).company, name)?.repository ?? name
+    return all.includes(repository) ? repository : undefined
+  }
+  /** An app of ours, and nothing on GitHub has this name of its repository right now. It may be a name that came into org some seconds ago, and we have not read it yet. */
+  async away(name: string): Promise<boolean> { return (await this.#o.around.now()).company.apps.has(kept(name)) && await this.#where(name) === undefined }
 
   /** The open ones of one repository that get our check. The same commit twice: the first pull request counts. */
   async #list(repository: string): Promise<Pull[]> {
     const pulls = await this.#o.github.all(repository, 'pulls?state=open&base=main&sort=created&direction=asc') as Pull[]
-    for (const id of this.open.keys()) if (id.startsWith(`${repository}/`) && !pulls.some(p => `${repository}/${p.number}` === id)) this.open.delete(id)
+    const here = kept(repository)
+    for (const id of this.open.keys()) if (id.startsWith(`${here}/`) && !pulls.some(p => `${here}/${p.number}` === id)) this.open.delete(id)
     const ours = pulls.filter(p => this.#ours(repository, p))
     return ours.filter((p, i) => ours.findIndex(o => o.head.sha === p.head.sha) === i)
   }
@@ -103,7 +118,7 @@ export class Desk {
     if (change.goesBack) proofs.push({ what: 'Going back', says: `${request.cell!.version} ran healthy here before`, holds: false })
     // Going back, stopping and starting again bring nothing that main has not named already. So they wait for no proof, and for no store.
     else if (live && !change.pause && production) {
-      if (isPractice(change, request.cell) && !toOutside(change.files[0]!.before, change.files[0]!.after).length && await production.practice(request)) change.practice = true
+      if (isPractice(change, world.company, request.cell) && !toOutside(change.files[0]!.before, change.files[0]!.after).length && await production.practice(request)) change.practice = true
       proofs.push(...await production.look(request, world))
       change.problems!.push(...proofs.filter(p => p.holds).map(p => p.says))
     } else if (live && !change.pause) change.problems!.push('Nobody here can check the proofs yet')
@@ -118,35 +133,37 @@ export class Desk {
   }
 
   judged(request: Request, world: World, proofs: Proof[]): Seen {
-    const answers = this.#o.keep.answers(request.id, request.sheet.digest)
+    const answers = this.#o.keep.answers(request.id, ...digestsOf(request))
     const verdict = judge(request.change, world.company, this.facts(world, answers))
     const no = answers.filter(a => a.answer === 'no')
     // What was let in once stays let in, for exactly this commit: the merge may take a minute.
     const unsigned = verdict.state === 'passes' ? this.#unsigned.get(`${request.id} ${request.sheet.digest}`) : undefined
-    const again = verdict.needs.some(n => n.by.length < n.count) ? this.#o.keep.earlier(request.id, request.sheet.digest).filter(e => !e.taken) : []
+    const again = verdict.needs.some(n => n.by.length < n.count) ? this.#o.keep.earlier(request.id, ...digestsOf(request)).filter(e => !e.taken) : []
     const seen: Seen = {
       request, verdict, answers, world, proofs, at: Date.now(), state: no.length ? 'no' : unsigned ? 'waits' : verdict.state, again,
       title: no.length ? `${list(no.map(a => shortName(world.company, a.account)), 'and')} said no: ${no.at(-1)!.reason}` : unsigned ?? `${again.length ? `It has changed since ${list(again.map(e => shortName(world.company, e.account)), 'and')} said yes. ` : ''}${verdict.title}`,
     }
-    this.open.set(request.id, seen)
+    this.open.set(kept(request.id), seen)
     return seen
   }
 
   facts = (world: World, answers: Answer[]) => ({ yeses: answers.filter(a => a.answer === 'yes').map(a => ({ account: a.account, standIn: a.standIn })), real: world.real, alone: world.alone, people: world.lists.people, touches: world.lists.touches })
 
   /** One request by its number, as it stands on GitHub this second. */
-  async one(repository: string, number: number): Promise<Seen | undefined> {
-    if (!(await this.repositories()).includes(repository)) return undefined
+  async one(name: string, number: number): Promise<Seen | undefined> {
+    const repository = await this.#where(name)
+    if (!repository) return undefined
     const { status, json } = await this.#o.github.get(repository, `pulls/${number}`, { missing: true })
     if (status === 404 || json.state !== 'open' || json.base.ref !== 'main') return undefined
     return this.see(repository, json)
   }
   /** The pull request of a run record that no round has met yet. Pave names its branch after the record. */
   async byRecord(record: string, app?: string): Promise<Seen | 'merged' | undefined> {
-    const { github, organisation } = this.#o, all = await this.repositories()
+    const { github, organisation } = this.#o
     let merged = false
-    for (const repository of new Set(['deployments', 'org', 'guardrails', app ?? ''])) {
-      if (!all.includes(repository)) continue
+    for (const name of new Set(['deployments', 'org', 'guardrails', app ?? ''])) {
+      const repository = await this.#where(name)
+      if (!repository) continue
       for (const pull of (await github.get(repository, `pulls?state=all&base=main&head=${organisation}:pave/${record}&per_page=5`)).json) {
         if (pull.state === 'open') return this.see(repository, pull as Pull)
         merged ||= Boolean(pull.merged_at)
@@ -155,8 +172,9 @@ export class Desk {
     return merged ? 'merged' : undefined
   }
   /** A change that is on main and never had its yes. */
-  async afterwards(repository: string, commit: string): Promise<Seen | undefined> {
-    if (!(await this.repositories()).includes(repository)) return undefined
+  async afterwards(name: string, commit: string): Promise<Seen | undefined> {
+    const repository = await this.#where(name)
+    if (!repository) return undefined
     const { github, organisation } = this.#o, world = await this.#o.around.now(), request = await readCommit({ github, organisation, company: world.company, lists: world.lists }, repository, commit)
     return request && this.judged(request, world, [])
   }
@@ -176,8 +194,8 @@ export class Desk {
     const { request, verdict } = seen, { keep, production } = this.#o
     if (seen.state === 'waits' && verdict.state === 'passes') Object.assign(seen, { state: 'passes', title: verdict.title })          // only our signature was missing. Now it is tried once more
     if (request.afterwards) {
-      this.open.delete(request.id)
-      if (seen.state === 'passes') { keep.setFact(`agreed ${request.repository} ${request.head}`, seen.title); this.#o.around.forget() }
+      this.open.delete(kept(request.id))
+      if (seen.state === 'passes') { keep.setFact(`agreed ${kept(request.repository)} ${request.head}`, seen.title); this.#o.around.forget() }
       return
     }
     if (request.ask) {
@@ -222,7 +240,7 @@ export class Desk {
   }
 
   #summary({ request, verdict, proofs, again, world }: Seen): string {
-    const fresh = (e: Earlier): string => { const { now, gone } = newSince(e.text, request.sheet), all = [...now, ...gone.map(l => `gone: ${l}`)]; return `New since ${shortName(world.company, e.account)} said yes: ${all.length ? `${all.slice(0, 5).join('; ')}${all.length > 5 ? `; and ${all.length - 5} more` : ''}` : 'the commit. What this page names is the same'}` }
+    const fresh = (e: Earlier): string => { const { now, gone } = newSince(e.text, ...sheetsOf(request)), all = [...now, ...gone.map(l => `gone: ${l}`)]; return `New since ${shortName(world.company, e.account)} said yes: ${all.length ? `${all.slice(0, 5).join('; ')}${all.length > 5 ? `; and ${all.length - 5} more` : ''}` : 'the commit. What this page names is the same'}` }
     const lines = [...again.map(fresh), ...proofs.map(p => p.holds || p.missing ? p.says : `${p.what}: ${p.says}`), ...verdict.needs.map(n => `${n.count > 1 ? `${n.count} people` : 'One person'} ${n.id.startsWith('line') || n.id === 'security' || n.id === 'guard' ? 'who did not write it ' : ''}${n.by.length >= n.count ? 'said yes' : 'still to say yes'}`)]
     return [`The yes is given on [our own page](${this.#o.address}/requests/${request.id}), with a passkey. "Approve" here on GitHub counts as a comment.`, '', ...lines.map(l => `- ${quiet(l)}`)].join('\n')
   }

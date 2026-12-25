@@ -25,12 +25,15 @@ This repository belongs to Security. It is one of several that make up [Paved Ro
 
 `pave-approval` runs on a machine of its own. It reads each open pull request from GitHub, works out who has to say yes, and sets the check `approval`. The link in the check leads to its page. There a person sees what will change, and answers with a passkey. The key signs exactly the lines on the page. "Approve" on GitHub counts as a comment.
 
+An app keeps one name for good, such as `refunds`. Its repository is called `app-<type>-<app>`, such as `app-api-refunds`, or still like the app itself. `repositories.yaml` in `org` says which belongs to which. When a repository gets its new name, every yes counts on, and an address with the old name leads on.
+
 | File in `approval/` | What it does |
 |---|---|
-| `judge.ts`, `table.ts`, `app-file.ts`, `cell-file.ts`, `company.ts` | who has to say yes to what, and why. They only think: no network, no clock |
+| `judge.ts`, `table.ts`, `app-file.ts`, `cell-file.ts`, `company.ts` | who has to say yes to what, and why. They only think: no network, no clock. `company.ts` also makes the one list of our apps out of `org`: the name of each, and what its repository is called |
 | `requests.ts`, `world.ts`, `github.ts` | what GitHub knows about a pull request, about our people and about our lists |
 | `desk.ts` | the rounds: look, ask the judge, set the check, tell Pave |
 | `production.ts`, `tool.ts`, `proofs.ts`, `permit.ts`, `statement.ts` | what we look at before production, or before a new version of one of our tools, and the signed permit |
+| `keep.ts` | what this machine remembers: every yes with the text that was signed, and what it let in. An app stands there under its one name |
 | `asks.ts`, `look-answer.ts`, `calls.ts` | asks that are no pull request, and the calls to Pave |
 | `hurry.ts`, `hurry-page.ts`, `hurry-words.ts`, `hurry.js`, `hurry.css` | a bad hour: "that was not me", put somebody out, block an image, pause an agent |
 | `server.ts`, `page.ts`, `page.js`, `page.css`, `sheet.ts` | the page |

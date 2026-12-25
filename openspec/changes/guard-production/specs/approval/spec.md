@@ -22,6 +22,10 @@ Every yes SHALL be given on the page of `pave-approval`, with the second factor 
 - **THEN** the page asks Pave at once and shows the ask, or says that it is not here yet and looks again by itself
 - **AND** it calls only that over what has ended
 
+#### Scenario: A yes after a quiet moment
+- **WHEN** Sofia reads the page for a while, and then touches their key
+- **THEN** the yes arrives, because this machine never closes a quiet connection before the door in front of it does
+
 ### Requirement: One touch is for one change
 A touch SHALL count once, and for nothing but what the page shows. The page SHALL ask for a finger, a face or a PIN each time, and never open inside another page. The second factor SHALL answer this one page, and no other of ours.
 
@@ -33,12 +37,12 @@ A touch SHALL count once, and for nothing but what the page shows. The page SHAL
 A pull request into `main` SHALL pass only when everybody who wrote in it has somebody else who read its last version and said yes. Engineers and approvers of the team and of its buddy team may read, at any time. In Platform and Security, and only there, the roles `platform` and `security` count as approver. Product managers read no code. A new commit, another target branch or another release size SHALL end the yeses given before.
 
 #### Scenario: A team of five
-- **GIVEN** Leila opened a pull request in `refunds`, and `approval` says "Leila wrote it. Sofia, Yuki or Owen can read it."
+- **GIVEN** Leila opened a pull request in `app-api-refunds`, and `approval` says "Leila wrote it. Sofia, Yuki or Owen can read it."
 - **WHEN** Sofia follows the link, reads the change and touches their key
 - **THEN** `approval` passes and says "Leila wrote it, Sofia read it."
 
 #### Scenario: Two people mend each other's lines
-- **WHEN** Marta and Chloe both sent commits to one pull request in `payouts`, and both said yes to its last version
+- **WHEN** Marta and Chloe both sent commits to one pull request in `app-api-payouts`, and both said yes to its last version
 - **THEN** `approval` passes, and nobody looks for a third person
 
 #### Scenario: A new commit after the yes
@@ -80,7 +84,7 @@ When nobody of the team can give a yes, because they are gone or `away` in the t
 A line in `app.yaml` SHALL need the yes of one person from Security who did not write it, when it lets somebody from outside in or do more (`public`, `agents`, `partner/...`), lowers a guard (tier, data, a shorter `keep`), or leaves the path (`custom`). A colleague SHALL read the other lines, if there are any. `pave-approval` SHALL find such a line itself, by comparing the file before and after.
 
 #### Scenario: A door and code in one change
-- **GIVEN** Leila's pull request in `refunds` adds code, and opens `api` to `partner/card-processor`
+- **GIVEN** Leila's pull request in `app-api-refunds` adds code, and opens `api` to `partner/card-processor`
 - **WHEN** Amara has said yes to that line, and Sofia to the rest
 - **THEN** `approval` passes and says "Leila wrote it. Amara read the line for the card processor, Sofia read the rest."
 
@@ -114,6 +118,53 @@ Whoever asks for a right SHALL need the yes of somebody else who may give it. A 
 - **THEN** one person from Security is asked, and nobody else
 - **AND** Settlement hears of it
 
+### Requirement: Nobody takes the name of an app
+An app has one name for good, and only `org/repositories.yaml` says which repository is its own. A new line of Pave SHALL pass without a yes when no app has or had that name. A line that gets a new name, or says what it was called before (`was`), SHALL need one person from Security. No yes SHALL let in a line that takes the name or the history of another app, or that changes or loses its `was`.
+
+#### Scenario: A new app needs no yes
+- **WHEN** Pave brings the line `app-api-loyalty: merchants`, and no app is or was called `loyalty`
+- **THEN** it passes, and nobody is asked
+
+#### Scenario: A repository gets its new name
+- **WHEN** `refunds: checkout` becomes `app-api-refunds: {team: checkout, was: refunds}`, by hand or by Pave
+- **THEN** one person from Security is asked
+
+#### Scenario: A line that wants the history of another app
+- **WHEN** somebody brings the line `app-api-evil: {team: merchants, was: payments}`
+- **THEN** nobody can agree to it, because the images and the history of `payments` would then count for `evil`
+
+#### Scenario: Two lines for one app
+- **WHEN** two changes come into `org` in the same moment, one with `app-api-loyalty` and one with `app-web-loyalty`
+- **THEN** the last list without a mistake counts, and everything else goes on
+- **AND** whoever takes one of the two lines out again needs one person from Security, and nobody else
+
+### Requirement: Practice follows from the name of the app
+An app for practice SHALL have a name of its own that begins with `practice-`, and stand in `org/repositories.yaml`. What a repository is called SHALL say nothing about it.
+
+#### Scenario: A repository that only looks like practice
+- **GIVEN** there is a repository `practice-evil`, and no line in `org` for it
+- **WHEN** somebody opens a pull request there
+- **THEN** somebody else has to read it, as everywhere
+
+### Requirement: An app keeps its yeses when its repository gets another name
+What `pave-approval` writes down SHALL stand under the name of the app. When its repository gets another name, every yes, every no and every commit that came through here SHALL count on, and nobody SHALL be asked twice. An address with the old name SHALL lead on to the new one. A touch for the text with the old name SHALL count for the same commit, and for nothing else.
+
+#### Scenario: A yes from before the new name
+- **GIVEN** Sofia said yes to Leila's pull request in `refunds`, and it is not merged yet
+- **WHEN** this repository gets the name `app-api-refunds`
+- **THEN** `approval` still passes, and nobody is asked again
+
+#### Scenario: A page that was open while the name changed
+- **GIVEN** Sofia reads a change, on a page that names `refunds`
+- **WHEN** the repository gets its new name, and Sofia touches their key after that
+- **THEN** the yes counts for this change
+
+#### Scenario: In the minute in between
+- **WHEN** `org` says the new name already and GitHub does not have it yet, or the other way round
+- **THEN** no check says no, no alarm rings, and no yes is lost
+- **AND** the page says at most that the change is not here yet, and looks again by itself
+- **AND** when the new name came into `org` past us, it says that Security has to look at that first
+
 ### Requirement: Only what came through here counts
 The files on `main` of `org` and `guardrails` SHALL decide who may say yes, never those in the pull request. A commit there that `pave-approval` did not let in SHALL call Security, and count for nothing until they have said yes to it on the page.
 
@@ -125,7 +176,7 @@ The files on `main` of `org` and `guardrails` SHALL decide who may say yes, neve
 When every commit comes from Dependabot or `upkeep` and only version lines changed, one approver SHALL be enough. At level 3 Pave may then merge without a person, but never a new major version, a new maker or the end of a base. `pave-approval` SHALL decide this itself, from the changed lines. Two of us SHALL read a robot's change in `org`, `workflows`, `guardrails`, `clusters` and `agents`, and any line that is no version.
 
 #### Scenario: A new version in payments
-- **WHEN** Dependabot changed one version line in `payments` and nothing else, and Yuki says yes
+- **WHEN** Dependabot changed one version line in `app-api-payments` and nothing else, and Yuki says yes
 - **THEN** `approval` passes with this one approver, and says "only version lines"
 - **AND** the same change in `clusters` waits for a second one of us
 
@@ -177,6 +228,25 @@ After the yes to production, `pave-approval` SHALL sign a permit (`specs/evidenc
 - **GIVEN** somebody broke into Pave, and a request says v1.1.0 while its pull request names a strange image
 - **WHEN** Sofia opens the page
 - **THEN** it shows the image from the pull request, says that it is not v1.1.0, and signs nothing
+
+### Requirement: An image belongs to the app whose repository built it
+An image SHALL count for an app only when its build record names the repository of this app, or the name that this repository had before, and GitHub's number of the repository is the right one. This holds in development and staging too. No other name SHALL count, also none that looks like it. The page SHALL say which repository the image really came from.
+
+#### Scenario: An image from before the new name
+- **GIVEN** `refunds` v1.1.0 was built when its repository was called `refunds`, and that is `app-api-refunds` now
+- **WHEN** Sofia puts it live
+- **THEN** it goes out, and the page says that it was built from `refunds`
+
+#### Scenario: An image of another repository
+- **GIVEN** somebody who may write in `app-api-payouts` brought an image of theirs to the place where the images of `refunds` lie
+- **WHEN** a request names it for `refunds`, in any environment
+- **THEN** `approval` waits, and says where the images of `refunds` have to come from
+
+#### Scenario: Somebody takes the old name
+- **GIVEN** `refunds` lives in `app-api-refunds` now, and a thief has an owner's sign-in
+- **WHEN** the thief makes a new repository `refunds`, and our shared build signs an image from there
+- **THEN** it counts for nothing, because GitHub gives a number to a repository only once
+- **AND** while GitHub has both names, `approval` holds every new image of `refunds` up until Security has looked
 
 ### Requirement: A package needs a permit too
 A package of rules and cluster parts SHALL need a permit too, after the yes of an approver of Platform or Security. While Pave is down, two people SHALL agree to its digest, one of them from Security. One from Security alone SHALL be enough when it only blocks an image or closes a partner.

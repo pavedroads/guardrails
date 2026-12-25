@@ -1,5 +1,6 @@
 // What a change of cell files does: it stops something, starts it again, goes back, or ends an app. The files say so, never what Pave calls it.
 import { isDeepStrictEqual } from 'node:util'
+import { appOf } from '@pavedroads/specs/words'
 import { readFile } from './app-file.ts'
 import type { Change } from './table.ts'
 
@@ -33,7 +34,7 @@ export function isBack(now: any, old: any, after: any): boolean {
   return isDeepStrictEqual(wanted, { ...without(after, 'record'), components: parts(after) })
 }
 
-/** The one app that this change ends: all files in it go, or its line in org says since when it is retired. */
+/** The one app that this change ends, by its own name: all files in it go, or the line of its repository in org says since when it is retired. */
 export function appThatEnds({ repository, files }: Pick<Change, 'repository' | 'files'>): string | undefined {
   if (repository === 'deployments') {
     const apps = [...new Set(files.map(f => /^apps\/([a-z0-9-]+)\/[a-z]+\.yaml$/.exec(f.path)?.[1]))]
@@ -43,5 +44,5 @@ export function appThatEnds({ repository, files }: Pick<Change, 'repository' | '
   const before = readFile(files[0]!.before) ?? {}, after = readFile(files[0]!.after) ?? {}, [name, ...more] = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(n => !isDeepStrictEqual(before[n], after[n]))
   if (!name || more.length || !(name in before) || typeof after[name] !== 'object' || !after[name]) return undefined
   const line = typeof before[name] === 'object' ? before[name] : { team: before[name] }
-  return !line.retired && /^\d{4}-\d{2}-\d{2}$/.test(String(after[name].retired)) && isDeepStrictEqual(line, without(after[name], 'retired')) ? name : undefined
+  return !line.retired && /^\d{4}-\d{2}-\d{2}$/.test(String(after[name].retired)) && isDeepStrictEqual(line, without(after[name], 'retired')) ? appOf(name) ?? name : undefined
 }

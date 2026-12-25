@@ -227,10 +227,16 @@ describe('Our own check comes first', () => {
 describe('The writer is the person behind the commits', () => {
   test('a branch from outside, a sender we do not know, and a name used before', async t => {
     const s = await begin(t, played())
-    const fork = s.change('an-owner', 'fork'); for (const one of [s.github.repos.get('refunds')!.pulls[fork.number - 1].head.repo, s.github.repos.get('refunds')!.runs.at(-1).head_repository]) one.full_name = 'somebody/refunds'
+    const fork = s.change('an-owner', 'fork'); for (const one of [s.github.repos.get('refunds')!.pulls[fork.number - 1].head.repo, s.github.repos.get('refunds')!.runs.at(-1).head_repository]) Object.assign(one, { id: 4711, full_name: 'somebody/refunds' })
     const strange = s.change('somebody', 'strange', { 'src/server.ts': 'x\n' })
     await s.approval.round()
     for (const { head } of [fork, strange]) assert.match(s.github.check('refunds', head).output.title, /^Somebody from outside wrote it/)
+  })
+  test('a green run of a copy outside says nothing about our own branch, also when both have the same name and the same commit', async t => {
+    const s = await begin(t, played()), { head } = s.change('an-owner', 'one'), { runs } = s.github.repos.get('refunds')!
+    Object.assign(runs.at(-1).head_repository, { id: 4711 })
+    await s.approval.round()
+    assert.match(s.github.check('refunds', head).output.title, /^Our own check, app\.yml, has not run on this commit/)
   })
   test('some seconds after a push GitHub does not say whose it is: nobody is blamed, and after two minutes it counts as from outside', async t => {
     const s = await begin(t, played()), { number, head } = s.change('an-owner', 'young'), repo = s.github.repos.get('refunds')!, pull = repo.pulls[number - 1], activity = repo.activity.splice(0)
@@ -401,7 +407,7 @@ describe('Only what came through here counts', () => {
     assert.match((await amara.ask('GET', '/')).text, /in deployments came past us\. Nobody said yes to it here, and the clusters follow it all the same\. Security reads it now, and takes it back when nobody knows it\. <a href="\/requests\/deployments\/[0-9a-f]{40}">Read it here<\/a>\. <a href="[^"]+\/alarms\/commit-came-past-us\/">What to do now<\/a>/)
     assert.equal((await s.approval.around.now()).company.repositories.get('refunds'), 'checkout', 'and everything else goes on')
   })
-  const BAD: [string, string, string][] = [['yaml that nobody can read', 'teams/merchants.yaml', 'members: {ines-carvalho: approver\n'], ['a name that stands there twice', 'teams/merchants.yaml', teamText('merchants', m => `${m}, Ines-Carvalho: product`)], ['no list at all', 'accounts.yaml', 'nobody\n'], ['one repository twice', 'repositories.yaml', `${files().get('repositories.yaml')}Refunds: settlement\n`]]
+  const BAD: [string, string, string][] = [['yaml that nobody can read', 'teams/merchants.yaml', 'members: {ines-carvalho: approver\n'], ['a name that stands there twice', 'teams/merchants.yaml', teamText('merchants', m => `${m}, Ines-Carvalho: product`)], ['no list at all', 'accounts.yaml', 'nobody\n'], ['one repository twice', 'repositories.yaml', `${files().get('repositories.yaml')}Refunds: settlement\n`], ['two repositories for one app', 'repositories.yaml', `${files().get('repositories.yaml')}app-api-loyalty: merchants\napp-web-loyalty: checkout\n`]]
   for (const [what, path, text] of BAD) test(`one list that can't be read stops only itself: ${what}`, async t => {
     const s = await begin(t, played()), { number, head } = s.change('an-owner'), before = (await s.approval.around.now()).company
     s.github.push('org', 'main', 'an-owner', { [path]: text }); s.approval.around.forget()
@@ -410,7 +416,7 @@ describe('Only what came through here counts', () => {
     assert.deepEqual(unreadable, [{ repository: 'org', path }])
     assert.deepEqual([company.teams.get('merchants')!.members, company.accounts, company.repositories], [before.teams.get('merchants')!.members, before.accounts, before.repositories], 'the last one without a mistake counts')
     const sofia = await s.visitor('sofia-marques')
-    assert.ok((await sofia.ask('GET', '/')).text.includes(`${path} in org can&#39;t be read, or it names somebody twice`), (await sofia.ask('GET', '/')).text)
+    assert.ok((await sofia.ask('GET', '/')).text.includes(`${path} in org can&#39;t be read, or it names somebody or an app twice`), (await sofia.ask('GET', '/')).text)
     assert.deepEqual(JSON.parse(s.approval.keep.fact('came past us')!), [{ repository: 'org', commit: path }], 'and the look from outside opens an alarm')
     await sofia.yes(`refunds/${number}`, s.key('sofia-marques'))
     assert.equal(s.github.check('refunds', head).conclusion, 'neutral')
@@ -544,6 +550,17 @@ describe('A practice app', () => {
     await s.approval.round()
     assert.deepEqual([one, two, three].map(c => s.github.check('practice-tea', c.head).conclusion ?? s.github.check('practice-tea', c.head).status), ['neutral', 'in_progress', 'in_progress'])
     assert.match(s.github.check('practice-tea', two.head).output.title, /Amara or Daniel can read the line that/)
+  })
+  test('A repository that only looks like practice is none: the name of the app in org counts, whatever its repository is called', async t => {
+    const s = await begin(t, { 'repositories.yaml': 'app-api-practice-tea: {team: checkout, was: practice-tea}\nrefunds: checkout\n' }), says = (name: string, head: string): string => { const c = s.github.check(name, head); return `${c.conclusion ?? c.status}: ${c.output.title}` }
+    const names = ['app-api-practice-tea', 'practice-evil', 'app-api-practice-other', 'app-web-loyalty'], heads = names.map(name => { s.github.repo(name); return s.change('an-owner', 'one', { 'src/a.ts': 'a\n' }, name).head })
+    await s.approval.round()
+    assert.equal(says(names[0]!, heads[0]!), 'neutral: Practice: an-owner wrote it. This is a practice app.')
+    for (const [n, name] of names.entries()) if (n > 0) assert.match(says(name, heads[n]!), /^in_progress: /, name)
+    // Its door to outsiders still needs Security.
+    const door = s.change('an-owner', 'two', { 'app.yaml': 'name: practice-tea\ncomponents:\n  api: {type: api, openTo: {public: [read]}}\n' }, names[0]!)
+    await s.approval.round()
+    assert.match(says(names[0]!, door.head), /^in_progress: .*Amara or Daniel can read the line that/)
   })
   test('what an agent wrote is no practice: two of us read it, here as in every other app', async t => {
     const s = await begin(t, { 'repositories.yaml': 'practice-tea: checkout\nrefunds: checkout\n' }), says = (app: string, head: string) => s.github.check(app, head).output.title

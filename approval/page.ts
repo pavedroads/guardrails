@@ -4,6 +4,7 @@ import type { Seen } from './desk.ts'
 import { shortName } from './company.ts'
 import type { News } from './from-outside.ts'
 import type { Earlier } from './keep.ts'
+import { sheetsOf } from './requests.ts'
 import { type Fact, newSince } from './sheet.ts'
 import { full, team as teamName } from './words.ts'
 
@@ -72,10 +73,10 @@ ${request.ask ? '' : `<details class="theirs"><summary>What ${request.afterwards
 
 /** Whoever is asked a second time reads only what is new. */
 function since({ request }: Seen, before: Earlier): string {
-  const { now, gone } = newSince(before.text, request.sheet), code = before.head !== request.head, rows = [...now.map(l => ['New', l]), ...gone.map(l => ['Gone', l])] as [string, string][]
+  const { now, gone } = newSince(before.text, ...sheetsOf(request)), code = before.head !== request.head, rows = [...now.map(l => ['New', l]), ...gone.map(l => ['Gone', l])] as [string, string][]
   const what = before.taken && !rows.length && !code ? 'That yes was taken back, and nothing else is different.' : rows.length ? `${before.taken ? 'That yes was taken back, and' : 'Since then'} this is different:` : 'The lines above are the same as then, and the code is not.'
   return `<h2>Since your yes at ${clock(before.at)}</h2>
-<p>${what}${code ? ` <a href="https://github.com/pavedroads/${safe(request.repository)}/compare/${safe(before.head)}...${safe(request.head)}">Read what is new in the code</a>` : ''}</p>${rows.length ? `\n<ul class="changes">${rows.map(([word, l]) => `<li><b>${word}</b> ${safe(l)}</li>`).join('')}</ul>` : ''}`
+<p>${what}${code ? ` <a href="${safe(request.url.replace(/\/(pull|commit)\/\w+$/, ''))}/compare/${safe(before.head)}...${safe(request.head)}">Read what is new in the code</a>` : ''}</p>${rows.length ? `\n<ul class="changes">${rows.map(([word, l]) => `<li><b>${word}</b> ${safe(l)}</li>`).join('')}</ul>` : ''}`
 }
 
 /** `looking`: the first round after a start has not ended, so nobody can say yet that nothing waits. */

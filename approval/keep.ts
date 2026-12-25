@@ -1,5 +1,6 @@
 // What pave-approval remembers: one small database beside the program. The passkeys lie in the same file (passkeys.ts).
 import { DatabaseSync } from 'node:sqlite'
+import { appOf } from '@pavedroads/specs/words'
 
 export type Answer = { request: string, digest: string, head: string, account: string, standIn: boolean, answer: 'yes' | 'no', reason: string, at: string }
 /** A yes for the same request when it said something else, with the text that they signed. `taken`: somebody took that yes back. */
@@ -7,6 +8,11 @@ export type Earlier = { account: string, head: string, at: string, text: string,
 export type LetIn = { repository: string, number: number, head: string, title: string, at: string }
 
 const now = (): string => new Date().toISOString()
+
+/** An app stands here under its one name, whatever its repository is called. So a repository can get another name, and no line in here changes: what somebody said counts on, and nobody is asked twice.
+ *  `name`: a repository, alone or with a number or a commit behind it. */
+export const kept = (name: string): string => { const [repository = '', ...rest] = name.split('/'); return [appOf(repository) ?? repository, ...rest].join('/') }
+const marks = (all: string[]): string => all.map(() => '?').join(', ')
 
 export class Keep {
   readonly db: DatabaseSync
@@ -30,16 +36,16 @@ export class Keep {
 
   /** An answer is never changed. A later one of the same person counts instead of it. */
   answered(a: Omit<Answer, 'at'>, text: string, proof: object) {
-    this.db.prepare('INSERT INTO answers VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)').run(a.request, a.digest, a.head, a.account, a.standIn ? 1 : 0, a.answer, a.reason, text, JSON.stringify(proof), now())
+    this.db.prepare('INSERT INTO answers VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)').run(kept(a.request), a.digest, a.head, a.account, a.standIn ? 1 : 0, a.answer, a.reason, text, JSON.stringify(proof), now())
   }
-  /** The last word of each person about exactly this text. */
-  answers(request: string, digest: string): Answer[] {
-    const all = this.db.prepare('SELECT * FROM answers WHERE request = ? AND digest = ? AND void IS NULL ORDER BY at, rowid').all(request, digest) as any[]
+  /** The last word of each person about exactly this text. Two digests: the same text, with each of two names of its repository. */
+  answers(request: string, ...digests: string[]): Answer[] {
+    const all = this.db.prepare(`SELECT * FROM answers WHERE request = ? AND digest IN (${marks(digests)}) AND void IS NULL ORDER BY at, rowid`).all(kept(request), ...digests) as any[]
     return [...new Map(all.map(a => [a.account, { ...a, standIn: a.stand_in === 1 } as Answer])).values()]
   }
   /** Everybody who said yes to this request before it became what it is now, and has not answered since. */
-  earlier(request: string, digest: string): Earlier[] {
-    const all = this.db.prepare("SELECT * FROM answers WHERE request = ? AND answer = 'yes' ORDER BY at, rowid").all(request) as any[], now = new Set(this.answers(request, digest).map(a => a.account))
+  earlier(request: string, ...digests: string[]): Earlier[] {
+    const all = this.db.prepare("SELECT * FROM answers WHERE request = ? AND answer = 'yes' ORDER BY at, rowid").all(kept(request)) as any[], now = new Set(this.answers(request, ...digests).map(a => a.account))
     return [...new Map(all.filter(a => !now.has(a.account)).map(a => [a.account, { account: a.account, head: a.head, at: a.at, text: a.text, taken: a.void !== null } as Earlier])).values()]
   }
   /** "That was not me", or Security puts somebody out: every yes of theirs that nobody has used yet is asked again. A no of theirs stands: nobody lets something in because the one who stopped it has gone. */
@@ -52,20 +58,20 @@ export class Keep {
     try { const out = all(); this.db.exec('COMMIT'); return out } catch (error) { this.db.exec('ROLLBACK'); throw error }
   }
 
-  letIn(repository: string, number: number, head: string, title: string) { this.db.prepare('INSERT OR IGNORE INTO let_in VALUES (?, ?, ?, ?, ?)').run(repository, number, head, title, now()) }
-  wasLetIn(repository: string, number: number, head: string): LetIn | undefined { return this.db.prepare('SELECT * FROM let_in WHERE repository = ? AND number = ? AND head = ?').get(repository, number, head) as any }
-  stop(repository: string, number: number, head: string) { this.db.prepare('DELETE FROM let_in WHERE repository = ? AND number = ? AND head = ?').run(repository, number, head) }
+  letIn(repository: string, number: number, head: string, title: string) { this.db.prepare('INSERT OR IGNORE INTO let_in VALUES (?, ?, ?, ?, ?)').run(kept(repository), number, head, title, now()) }
+  wasLetIn(repository: string, number: number, head: string): LetIn | undefined { return this.db.prepare('SELECT * FROM let_in WHERE repository = ? AND number = ? AND head = ?').get(kept(repository), number, head) as any }
+  stop(repository: string, number: number, head: string) { this.db.prepare('DELETE FROM let_in WHERE repository = ? AND number = ? AND head = ?').run(kept(repository), number, head) }
 
-  check(repository: string, head: string): { id: number, said: string } | undefined { return this.db.prepare('SELECT id, said FROM checks WHERE repository = ? AND head = ?').get(repository, head) as any }
-  setCheck(repository: string, head: string, id: number, said: string) { this.db.prepare('INSERT OR REPLACE INTO checks VALUES (?, ?, ?, ?)').run(repository, head, id, said) }
+  check(repository: string, head: string): { id: number, said: string } | undefined { return this.db.prepare('SELECT id, said FROM checks WHERE repository = ? AND head = ?').get(kept(repository), head) as any }
+  setCheck(repository: string, head: string, id: number, said: string) { this.db.prepare('INSERT OR REPLACE INTO checks VALUES (?, ?, ?, ?)').run(kept(repository), head, id, said) }
 
   fact(name: string): string | undefined { return (this.db.prepare('SELECT value FROM facts WHERE name = ?').get(name) as any)?.value }
   setFact(name: string, value: string) { this.db.prepare('INSERT OR REPLACE INTO facts VALUES (?, ?, ?)').run(name, value, now()) }
   facts(begin: string): { name: string, value: string }[] { return this.db.prepare('SELECT name, value FROM facts WHERE substr(name, 1, ?) = ? ORDER BY at').all(begin.length, begin) as any }
   dropFact(name: string) { this.db.prepare('DELETE FROM facts WHERE name = ?').run(name) }
 
-  permit(request: string, digest: string): { permit: string, bundle: string } | undefined { return this.db.prepare('SELECT permit, bundle FROM permits WHERE request = ? AND digest = ?').get(request, digest) as any }
-  setPermit(request: string, digest: string, permit: string, bundle = '') { this.db.prepare('INSERT OR IGNORE INTO permits VALUES (?, ?, ?, ?, ?)').run(request, digest, permit, bundle, now()) }
+  permit(request: string, digest: string): { permit: string, bundle: string } | undefined { return this.db.prepare('SELECT permit, bundle FROM permits WHERE request = ? AND digest = ?').get(kept(request), digest) as any }
+  setPermit(request: string, digest: string, permit: string, bundle = '') { this.db.prepare('INSERT OR IGNORE INTO permits VALUES (?, ?, ?, ?, ?)').run(kept(request), digest, permit, bundle, now()) }
 
   /** What Pave still has to hear. It stays here until Pave has taken it. */
   tell(record: string, body: object) { this.db.prepare('INSERT OR IGNORE INTO letters VALUES (?, ?, NULL)').run(record, JSON.stringify(body)) }

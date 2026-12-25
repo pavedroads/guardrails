@@ -1,8 +1,8 @@
 // What pave-approval knows about people and rules: the files on main of `org` and `guardrails`, up to the last commit that came through here.
 import { parse } from 'yaml'
-import { type Company, readable, readCompany, realPeople } from './company.ts'
+import { type Company, onGitHub, readable, readCompany, realPeople } from './company.ts'
 import type { GitHub } from './github.ts'
-import type { Keep } from './keep.ts'
+import { type Keep, kept } from './keep.ts'
 import type { Lists } from './requests.ts'
 
 /** `listed`: the images whose line stands on main. `lists.blocked` also has what was blocked here a moment ago. */
@@ -14,7 +14,8 @@ export class Around {
   #files = new Map<string, { files: Map<string, string>, broken: string[] }>()
   #had?: World
   #org = new Map<string, string>()
-  constructor(options: Options) { this.#o = options }
+  #apps: Company['apps'] = new Map()
+  constructor(options: Options) { this.#o = options; options.github.names = repository => onGitHub({ apps: this.#apps }, repository) }
 
   /** At most half a minute old. While GitHub does not answer, the last one counts. */
   async now(): Promise<World> {
@@ -23,8 +24,10 @@ export class Around {
     return this.#had!
   }
   forget() { this.#had = undefined }
+  /** `org` may say something new. While GitHub does not answer, the last one counts. */
+  again() { if (this.#had) this.#had = { ...this.#had, at: Math.min(this.#had.at, Date.now() - 30_000) } }
   /** Something was decided in a hurry. It counts at once, also while GitHub is silent and the files of a moment ago have to do. */
-  decided() { if (this.#had) { this.#o.decide?.(this.#had.company, this.#had.lists); this.#had = { ...this.#had, at: Math.min(this.#had.at, Date.now() - 30_000) } } }
+  decided() { if (this.#had) this.#o.decide?.(this.#had.company, this.#had.lists); this.again() }
 
   /** How many real people would count after these files are in? */
   realAfter(world: World, files: { path: string, before?: string, after?: string }[]): number {
@@ -41,7 +44,7 @@ export class Around {
     const { files, broken } = await this.#read('org', org, path => /^([a-z-]+|teams\/[a-z0-9-]+)\.yaml$/.test(path))
     const { files: lists, broken: more } = await this.#read('guardrails', guard, path => /^(build-versions|blocked|rules\/sec-03)\.yaml$/.test(path))
     const company = readCompany(files, now())
-    this.#org = files
+    this.#org = files; this.#apps = company.apps
     const keyed = (person: string): boolean => [...company.accounts].some(([account, who]) => who === person && hasKey(account))
     const named = realPeople(company, () => true), real = realPeople(company, keyed)
     // It ends for good when a second one counts, and does not come back when this service begins again with nothing in its hands.
@@ -103,9 +106,12 @@ export class Around {
   }
 }
 
+/** Until Security has looked at a change that came past us, we read org as it was before. So the new name of a repository may stand there, and we don't know it. */
+export const orgWaits = ({ strangers }: Pick<World, 'strangers'>): string | undefined => strangers.some(s => s.repository === 'org') ? 'A change in org came past us, and Security has to look at it first' : undefined
+
 /** Did this commit come into main through a pull request that our check let in? GitHub keeps our check, and only our App can set it. */
 export async function cameThrough(github: GitHub, keep: Pick<Keep, 'fact' | 'wasLetIn'>, app: number, repository: string, commit: string): Promise<string | undefined> {
-  const agreed = keep.fact(`agreed ${repository} ${commit}`)         // or did somebody read it afterwards, on our page?
+  const agreed = keep.fact(`agreed ${kept(repository)} ${commit}`)   // or did somebody read it afterwards, on our page?
   if (agreed) return agreed
   const pulls = (await github.get(repository, `commits/${commit}/pulls`)).json
   for (const pull of pulls) {

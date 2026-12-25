@@ -1,7 +1,9 @@
 // Who agrees to what, as data. The first row that fits a file counts for it. Each row has a test.
 // The words under `who` are explained in judge.ts. `reader` is the usual rule: somebody else reads the last version.
+import { appOf } from '@pavedroads/specs/words'
 import { appChange, readFile, toOutside } from './app-file.ts'
-import { type Company, readTeam, twiceIn } from './company.ts'
+import { type Company, readTeam, twiceIn, wrongApps } from './company.ts'
+import { plain } from './sheet.ts'
 
 /** A file in a change. The text is there for the files that a row reads: lists, cards, app.yaml. */
 export type File = { path: string, before?: string, after?: string }
@@ -19,7 +21,7 @@ export type Change = {
   without?: string[]           // production: what is missing that somebody from Security can stand in for
   goesBack?: string            // production: the older healthy version that this brings back
   asks?: string[]              // an ask that is no pull request: who has to agree, in the words of judge.ts
-  practice?: boolean           // a name with practice-, and nothing in it that such a name may not do
+  practice?: boolean           // an app with practice- in front of its name, and nothing in it that such an app may not do
   pause?: 'stops' | 'starts'   // one cell file, and nothing in it changes but the lines `paused`
   ends?: boolean               // the end of an app that two people have agreed to already
   unasked?: boolean            // Pave opened it, and has not told us yet who asked for it
@@ -77,19 +79,29 @@ function appFile(file: File): string[] {
   return [...change.security.map(line => `line:${line}`), ...(change.lost.length ? [`lost:${change.lost.join(', ')}`] : []), ...(change.rest ? ['reader'] : [])]
 }
 
+/** `refunds: checkout` says the same as `refunds: {team: checkout}`. */
+const whole = (line: any): Record<string, any> => typeof line === 'object' && line ? line : { team: line }
+const teamOf = (line: any): string => String(whole(line).team).toLowerCase()
+/** The line of an app, also under another name of its repository, and any other line by its own name. */
+const lineOf = (list: Record<string, any>, name: string): [string, any] | undefined => Object.entries(list).find(([n]) => n === name) ?? Object.entries(list).find(([n]) => appOf(name) !== undefined && appOf(n) === appOf(name))
+
 function repositories(file: File, change: Change, company: Company): string[] {
   if (change.ends) return ['nobody']
-  const before = named(file.before), after = named(file.after), lines = changed(before, after)
-  const team = (line: any): string => String(line?.team ?? line).toLowerCase()
-  const [name] = lines
-  if (change.byPave && change.files.length === 1 && lines.length === 1 && !(name! in before) && company.teams.has(team(after[name!])) && checkOf(name!) === 'app') return ['nobody']
-  return lines.flatMap(n => n in before && n in after && team(before[n]) !== team(after[n]) ? [`each:${team(before[n])},${team(after[n])}`] : ['security'])
+  const before = named(file.before), after = named(file.after), lines = changed(before, after), [name] = lines as [string]
+  // A new app: one line more, with its team and nothing else. When another app has or had its name, `wrongNames` stops it.
+  if (change.byPave && change.files.length === 1 && lines.length === 1 && appOf(name) && !(name in before) && Object.keys(whole(after[name])).join() === 'team' && company.teams.has(teamOf(after[name]))) return ['nobody']
+  if (!lines.length) return ['security']                                  // a comment, or another order
+  return lines.flatMap(n => {
+    // An app that changes hands needs an approver of each team, also when its repository gets another name on the same day.
+    const [, was] = lineOf(before, n) ?? [], is = after[n], hands = was !== undefined && is !== undefined && teamOf(was) !== teamOf(is) ? [`each:${teamOf(was)},${teamOf(is)}`] : []
+    return hands.length && n in before && changed(whole(was), whole(is)).join() === 'team' ? hands : [...hands, 'security']
+  })
 }
 
 function accounts(file: File, change: Change): string[] {
-  const before = named(file.before), after = named(file.after)
+  const before = named(file.before), after = named(file.after), lines = changed(before, after)
   // Whoever leaves for good loses line and number with one request: the yes to the line is enough for both.
-  return changed(before, after).some(n => n in after || !change.files.some(f => f.path.startsWith('teams/') && f.before?.toLowerCase().includes(n))) ? ['security'] : []
+  return !lines.length || lines.some(n => n in after || !change.files.some(f => f.path.startsWith('teams/') && f.before?.toLowerCase().includes(n))) ? ['security'] : []
 }
 
 function rota(file: File, change: Change): string[] {
@@ -140,4 +152,17 @@ function agent(file: File): string[] {
 }
 
 /** Two lines for one name: programs would read one of them, and people the other. Nothing like that goes in. */
-export const saidTwice = (change: Change): string[] => change.repository !== 'org' ? [] : change.files.flatMap(f => twiceIn(f.path, f.after).map(name => `${f.path} names ${name} twice`))
+export const saidTwice = (change: Change): string[] => change.repository !== 'org' ? [] : change.files.flatMap(f => [...twiceIn(f.path, f.after).map(name => `${f.path} names ${name} twice`), ...(f.path === 'repositories.yaml' ? wrongNames(f) : [])])
+
+/** What nobody can agree to in the list of repositories. Images from before carry the name that a repository had then, so its line says that name for good. One new name is all that a repository gets. */
+function wrongNames(file: File): string[] {
+  try {
+    const before = named(file.before), after = named(file.after)
+    return [...wrongApps(file.after), ...Object.entries(before).filter(([name]) => appOf(name)).flatMap(([name, line]) => {
+      const [now, is] = lineOf(after, name) ?? [], { was } = whole(line)
+      if (was !== undefined && whole(is).was !== was) return [`${name} was called ${plain(was, 60)} before, and its line has to say so for good`]
+      // A line that stood there before is no new name. Two people who each bring one in the same minute leave two for one app, and whoever takes the wrong one out again has to get through.
+      return now !== undefined && now !== name && !(now in before) && whole(is).was !== name ? [`${now} has to say that it was ${name} before`] : []
+    })]
+  } catch { return [] }                                                   // a list that can't be read is a trouble of its own
+}

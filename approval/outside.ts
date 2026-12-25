@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { parse } from 'yaml'
-import { type Company, readCompany } from './company.ts'
+import { type Company, onGitHub, readCompany } from './company.ts'
 import { ask, type OpenLook } from './counter.ts'
 import { flat, quiet } from './desk.ts'
 import { byHand } from './from-outside.ts'
@@ -65,7 +65,8 @@ export class Outside {
   }
 
   async run(): Promise<Trouble[]> {
-    const company = await this.company(), all: Trouble[] = [], { log } = this.#o
+    const company = await this.company(), all: Trouble[] = [], { log, github } = this.#o
+    if (company) github.names = repository => onGitHub(company, repository)
     const unseen = new Set<string>()
     this.#blind = new Set()
     const parts: { what: string, word: string, look: () => Promise<Trouble[]> }[] = [
@@ -143,7 +144,7 @@ export class Outside {
       const since = this.#since(`file ${app}`, !cell)
       if (since) out.push({ key: `the file of ${app}`, word: 'page-does-not-open', says: `The file of ${app} in production can't be read. So nobody sees from outside whether its page opens.`, since, repository: 'clusters', tier: 'standard' })
       const door = cell && !cell.paused && Object.entries<any>(cell.components ?? {}).find(([, c]) => /^(api|web)\b/.test(String(c.type)) && (Array.isArray(c.openTo) ? c.openTo : Object.keys(c.openTo ?? {})).includes('public'))?.[0]
-      if (door) pages.push([`${app} in production`, `${look.at(`${app}.production`)}/health`, open, company?.repositories.has(app) ? app : 'clusters', cell.tier === 'critical' ? 'critical' : 'standard', component('production', `${app}-${door}`), app])
+      if (door) pages.push([`${app} in production`, `${look.at(`${app}.production`)}/health`, open, company?.apps.get(app)?.repository ?? 'clusters', cell.tier === 'critical' ? 'critical' : 'standard', component('production', `${app}-${door}`), app])
     }
     return [...out, ...await this.#opens(pages)]
   }
@@ -186,7 +187,7 @@ export class Outside {
         // What Security reads stays apart: the other issue tells everybody what is wrong.
         key: labels.to === 'security' ? `${labels.alarm} ${part(cluster, what)}` : app ? component(labels.environment ?? cluster, what) : part(cluster, what), word: labels.alarm, says: String(annotations?.says ?? `${what}: ${labels.alertname}`),
         since: Number.isNaN(Date.parse(activeAt)) ? this.#o.now().toISOString() : new Date(activeAt).toISOString(), cluster, ...(app ? { app: String(app) } : {}),
-        repository: company?.repositories.has(app) ? String(app) : 'clusters', tier: ['critical', 'low'].includes(labels.tier) ? labels.tier : 'standard', ...(labels.to === 'security' ? { security: true as const } : {}),
+        repository: company?.apps.get(app)?.repository ?? 'clusters', tier: ['critical', 'low'].includes(labels.tier) ? labels.tier : 'standard', ...(labels.to === 'security' ? { security: true as const } : {}),
       })
     }
     return out
@@ -238,7 +239,7 @@ export class Outside {
   /** Whoever may look into an app in production now. This machine signed the permit, so Pave can hide none. */
   async #looks(company?: Company): Promise<Trouble[]> {
     return (await this.#o.looks?.() ?? []).filter(({ record, app }) => /^R-\d+$/.test(record) && /^[a-z0-9-]{1,63}$/.test(app)).map(({ record, app, since, until }) => ({
-      key: `look ${record}`, word: 'look-inside', says: `Somebody may look into ${app} in production until ${clock(until)}.`, since, repository: company?.repositories.has(app) ? app : 'clusters', tier: 'critical' as const, record,
+      key: `look ${record}`, word: 'look-inside', says: `Somebody may look into ${app} in production until ${clock(until)}.`, since, repository: company?.apps.get(app)?.repository ?? 'clusters', tier: 'critical' as const, record,
     }))
   }
 

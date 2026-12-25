@@ -1,6 +1,6 @@
 // Asks that are no pull request: a look inside, a production secret, one more run of a job, "go on", the end of an app, a version of one of our own tools.
 // Pave tells us what somebody asks. Who may say yes, and what exactly they say yes to, is worked out here.
-import { known, type Company } from './company.ts'
+import { appNamed, known, type Company } from './company.ts'
 import type { Request } from './requests.ts'
 import { type Fact, makeSheet, plain } from './sheet.ts'
 import { type VersionAsk, versionFacts, versionProblems } from './tool.ts'
@@ -19,9 +19,9 @@ const HEADING: Record<string, (a: Ask) => string> = {
 
 /** Undefined: this is no ask that we know, and nobody can say yes to it. */
 export function askRequest(raw: any, company: Company): Request | undefined {
-  const ask = raw as Ask
-  if (!/^R-\d{1,9}$/.test(ask?.record) || !WHO[ask.kind] || !NAME.test(ask.app ?? '') || !NAME.test(ask.person ?? '')) return undefined
-  const team = company.repositories.get(ask.app), problems: string[] = []
+  if (!/^R-\d{1,9}$/.test(raw?.record) || !WHO[raw.kind] || !NAME.test(raw.app ?? '') || !NAME.test(raw.person ?? '')) return undefined
+  // Whoever writes the name of a repository means the app that lives in it. A person reads and signs the name of the app. A tool is its repository.
+  const app = appNamed(company, raw.app), ask: Ask = { ...raw, app: app?.app ?? raw.app }, repository = app?.repository ?? ask.app, team = company.repositories.get(repository), problems: string[] = []
   if (!team) problems.push(`${ask.app} does not stand in the list of repositories`)
   if (!known(company, ask.person)) problems.push(`Nobody here is called ${ask.person}`)
   const needsPlace = ask.kind === 'look' || ask.kind === 'secret'
@@ -38,7 +38,7 @@ export function askRequest(raw: any, company: Company): Request | undefined {
     { label: 'In Pave\'s words', value: ask.text }, { label: 'Run record', value: ask.record },
   ]
   return {
-    id: ask.record, repository: ask.app, number: 0, head: ask.record, start: '', url: '', opener: 'pave', theirs: { title: '', text: '' }, record: ask.record, ask,
-    change: { repository: ask.app, files: [], writers: [ask.person], asks: ask.kind === 'look' && ask.environment !== 'production' ? [] : version && team === 'security' ? ['security'] : WHO[ask.kind]!, problems }, sheet: makeSheet(plain(HEADING[ask.kind]!(ask), 160), facts, version && !problems.length ? (ask as VersionAsk).changes : []),
+    id: ask.record, repository, number: 0, head: ask.record, start: '', url: '', opener: 'pave', theirs: { title: '', text: '' }, record: ask.record, ask,
+    change: { repository, files: [], writers: [ask.person], asks: ask.kind === 'look' && ask.environment !== 'production' ? [] : version && team === 'security' ? ['security'] : WHO[ask.kind]!, problems }, sheet: makeSheet(plain(HEADING[ask.kind]!(ask), 160), facts, version && !problems.length ? (ask as VersionAsk).changes : []),
   }
 }

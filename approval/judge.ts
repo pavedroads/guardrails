@@ -40,7 +40,7 @@ export function approvers(c: Company, team: string, except: string[] = []): stri
 
 export function ownerOf(change: Change, c: Company): string {
   const app = change.repository === 'deployments' ? /^apps\/([a-z0-9-]+)\//.exec(change.files[0]?.path ?? '')?.[1] : undefined
-  return c.repositories.get(app ?? change.repository) ?? (/^team-(.+)$/.exec(change.repository)?.[1] ?? '')
+  return (app === undefined ? c.repositories.get(change.repository) : c.apps.get(app)?.team) ?? (/^team-(.+)$/.exec(change.repository)?.[1] ?? '')
 }
 
 /** The needs of a change. An empty list: nobody has to say anything. */

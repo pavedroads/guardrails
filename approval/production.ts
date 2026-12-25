@@ -88,7 +88,7 @@ export function production({ github, store, key, check, organisation, app, lookT
   async function look(request: Request, world: World): Promise<Proof[]> {
     const cell = request.cell!, out: Proof[] = []
     if (!isDigest(cell.image)) return out
-    try { images.clear(); images.set(cell.image, (await besideImage(store, repo(cell.app), cell.image)).image) } catch { return [holds('Image', 'It is not in our store yet')] }
+    try { images.clear(); images.set(cell.image, (await besideImage(store, repo(cell.app), cell.image)).image) } catch { return [holds('Image', 'This image is not in our store yet')] }
     if (request.change.goesBack) return [fine('Going back', `${cell.version} ran healthy here before`)]
     let built: Statement | undefined
     try {
@@ -123,12 +123,12 @@ export function production({ github, store, key, check, organisation, app, lookT
     const enough = since !== undefined && now().getTime() - Date.parse(since) >= MINUTES * 60_000
     if (!since) out.push(holds('Staging', 'This image does not run in staging'))
     else if (enough) out.push(fine('Staging', `since ${clock(since)}`))
-    else out.push(holds('Staging', `only since ${clock(since)}. It has to run there for ${MINUTES} minutes`))
+    else out.push(holds('Staging', `It runs in staging only since ${clock(since)}, and it has to run there for ${MINUTES} minutes`))
     const said = await porthos(cell.image)
     if (said && Date.parse(said.until) > now().getTime()) out.push(fine('Porthos', `ready, until ${clock(said.until)}${said.exceptions.length ? `, with ${said.exceptions.join(', ')}` : ''}`))
-    else if (said) out.push(holds('Porthos', `said "ready" at ${clock(said.looked)}, and that counts for 48 hours. Porthos has to look again`))
+    else if (said) out.push(holds('Porthos', `Porthos said "ready" at ${clock(said.looked)}, and that counts for 48 hours. Porthos has to look again`))
     else if (enough) { without.push('Porthos has not looked at it'); out.push(fine('Porthos', 'has not looked at it. So somebody from Security has to say yes too')) }
-    else out.push(holds('Porthos', 'has not looked at it yet'))
+    else out.push(holds('Porthos', 'Porthos has not looked at it yet'))
     const stopped = await held(cell.image)
     if (stopped) out.push(holds('Porthos', stopped))
     if (without.length) request.change.without = without
@@ -139,7 +139,7 @@ export function production({ github, store, key, check, organisation, app, lookT
     try {
       const all = await github.all(RESULTS, 'issues?state=open&labels=holds', { rights: { issues: 'read', metadata: 'read' } })
       const ours = all.filter(i => i.user?.login === PORTHOS && !i.pull_request && String(i.body).includes(image))
-      return ours.length ? `holds it up: ${ours.length === 1 ? 'one finding' : `${ours.length} findings`}. The team and Security can read ${ours.length === 1 ? 'it' : 'them'} in ${RESULTS}` : undefined
+      return ours.length ? `Porthos holds it up: ${ours.length === 1 ? 'one finding' : `${ours.length} findings`}. The team and Security can read ${ours.length === 1 ? 'it' : 'them'} in ${RESULTS}` : undefined
     } catch (error) { if (error instanceof Said && error.status === 422) return 'We can\'t read whether it holds something up'; throw error }
   }
 

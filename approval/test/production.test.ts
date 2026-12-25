@@ -36,7 +36,7 @@ async function release(t: any, change: { image?: string, staging?: number, ready
   s.github.push('deployments', 'main', PAVE, { [`apps/${app}/production.yaml`]: text('production', 'v1.0.0', one, 'R-1000') }, minutesAgo(9000))
   const work = s.change('an-owner', 'work', { 'src/server.ts': 'better\n' }, app)
   await s.approval.round()
-  if (!change.unread) await (await s.visitor('sofia-marques')).yes(`${app}/${work.number}`, s.key('sofia-marques'))
+  if (!change.unread && !app.startsWith('practice-')) await (await s.visitor('sofia-marques')).yes(`${app}/${work.number}`, s.key('sofia-marques'))
   const commit = s.github.merge(app, work.number), two = await image('two', commit, change.built === undefined ? APP : change.built)
   if (change.staging !== 0) s.github.push('deployments', 'main', PAVE, { [`apps/${app}/staging.yaml`]: text('staging', 'v1.1.0', two, 'R-1076') }, minutesAgo(change.staging ?? 50))
   if (change.ready !== null) s.github.repos.get('porthos')!.proofs[two] = [{ type: READY, signer: LOOK, repository: 'porthos', image: two, predicate: { image: two, looked: new Date((change.ready ?? minutesAgo(-2800)).getTime() - 48 * 3_600_000).toISOString(), until: (change.ready ?? minutesAgo(-2800)).toISOString(), exceptions: [] } }]
@@ -56,7 +56,7 @@ describe('Any approver of the team puts it live', () => {
     const leila = await r.visitor('leila-haddad'), sofia = await r.visitor('sofia-marques'), page = await sofia.page('R-1077')
     await assert.rejects(leila.yes('R-1077', r.key('leila-haddad')), /No\. You are an engineer\. Sofia and Yuki are asked\./)
     assert.match(page.text, /<h1>Put refunds v1\.1\.0 live<\/h1>/)
-    assert.match(page.text, /v1\.0\.0 -&#62; v1\.1\.0/)
+    assert.match(page.text, /v1\.0\.0 → v1\.1\.0/)
     assert.deepEqual(await r.permits(r.two), [], 'nothing is signed before the yes')
     assert.match(await sofia.yes('R-1077', r.key('sofia-marques')), /^Yes\./)
     const [permit] = await r.permits(r.two)
@@ -68,8 +68,8 @@ describe('Any approver of the team puts it live', () => {
     assert.equal(r.github.check('deployments', head).details_url, `${ADDRESS}/requests/${id}`)
   })
   const BAD: [string, Parameters<typeof release>[1], RegExp][] = [
-    ['"Ready" is too old', { ready: minutesAgo(60) }, /said "ready" at 13:00 UTC on 23 December, and that counts for 48 hours\. Porthos has to look again/],
-    ['only twelve minutes in staging', { staging: 12 }, /only since 13:48 UTC on 25 December\. It has to run there for 30 minutes/],
+    ['"Ready" is too old', { ready: minutesAgo(60) }, /^(Error: No\. |)Porthos said "ready" at 13:00 UTC on 23 December, and that counts for 48 hours\. Porthos has to look again/],
+    ['only twelve minutes in staging', { staging: 12 }, /It runs in staging only since 13:48 UTC on 25 December, and it has to run there for 30 minutes/],
     ['never in staging', { staging: 0 }, /This image does not run in staging/], ['no build record', { built: null }, /There is no build record that counts for this image/],
     ['built by another workflow', { built: 'https://github.com/pavedroads/refunds/.github/workflows/own.yml@refs/heads/main' }, /There is no build record that counts/],
     ['A change that nobody else has read', { unread: true }, /Nobody else has read [0-9a-f]{7}/],
@@ -88,7 +88,7 @@ describe('Any approver of the team puts it live', () => {
     await r.approval.round()
     assert.doesNotMatch(r.check(head).title, /holds it up/, 'only Porthos itself counts')
     r.github.repos.get('porthos-results')!.issues.push({ number: 2, user: { login: 'pavedroads-porthos[bot]' }, ...issue })
-    await assert.rejects((await r.visitor('sofia-marques')).yes('R-1077', r.key('sofia-marques')), /holds it up: one finding/)
+    await assert.rejects((await r.visitor('sofia-marques')).yes('R-1077', r.key('sofia-marques')), /Porthos holds it up: one finding/)
   })
   test('when Porthos does not answer, somebody from Security stands in', async t => {
     const r = await release(t, { ready: null }), { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077'))
@@ -117,7 +117,7 @@ describe('Any approver of the team puts it live', () => {
   test('the store does not have it yet: the yes waits, and nothing is lost', async t => {
     const r = await release(t), gone = `sha256:${'c'.repeat(64)}`, { head } = r.put(r.text('production', 'v1.2.0', gone, 'R-1077'))
     await r.approval.round()
-    assert.match(r.check(head).title, /It is not in our store yet/)
+    assert.match(r.check(head).title, /This image is not in our store yet/)
   })
 })
 

@@ -19,6 +19,33 @@ This repository belongs to Security. It is one of several that make up [Paved Ro
 | `build-versions.yaml` | the versions of the shared build whose signature counts |
 | `blocked.yaml` | images that start nowhere |
 | `check/` | looks at all of these files |
+| `approval/` | the program `pave-approval`: its page, the check `approval` on GitHub, the permits, and the look at everything from outside |
+
+## Who says yes
+
+`pave-approval` runs on a machine of its own. It reads each open pull request from GitHub, works out who has to say yes, and sets the check `approval`. The link in the check leads to its page. There a person sees what will change, and answers with a passkey. The key signs exactly the lines on the page. "Approve" on GitHub counts as a comment.
+
+| File in `approval/` | What it does |
+|---|---|
+| `judge.ts`, `table.ts`, `app-file.ts`, `company.ts` | who has to say yes to what, and why. They only think: no network, no clock |
+| `requests.ts`, `world.ts`, `github.ts` | what GitHub knows about a pull request, about our people and about our lists |
+| `desk.ts` | the rounds: look, ask the judge, set the check, tell Pave |
+| `production.ts`, `proofs.ts`, `permit.ts`, `statement.ts` | what we look at before production, and the signed permit |
+| `asks.ts`, `calls.ts` | asks that are no pull request, and the calls to Pave |
+| `server.ts`, `page.ts`, `page.js`, `page.css`, `sheet.ts` | the page |
+| `visitors.ts`, `passkeys.ts`, `first-key.ts`, `stand-in-key.ts`, `rehearse.ts` | sign-in, passkeys, and the played yes of an invented person |
+| `outside.ts` | once a minute: does everything open, which alarms ring, do figures and heartbeat arrive. Each trouble is one issue |
+| `key-service/` | OpenBao on that machine. It signs with three keys and gives none away |
+| `up`, `send` | bring it onto its machine |
+| `copies/`, `registry.ts`, `proofs.ts`, `trusted_root.json` | files that another repository of ours owns. `copies/COPIES` says which one, and a test compares them |
+
+On that machine:
+
+```sh
+approval/send ./machine ssh approval                    # packs this folder and installs it there
+journalctl -u pave-approval                             # what it did
+node /opt/pave-approval/now/first-key.ts FILE ACCOUNT   # confirms the very first passkey of all, with two people present
+```
 
 ## Try it in five minutes
 

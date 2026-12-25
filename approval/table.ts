@@ -19,6 +19,7 @@ export type Change = {
   goesBack?: string            // production: the older healthy version that this brings back
   asks?: string[]              // an ask that is no pull request: who has to agree, in the words of judge.ts
   practice?: boolean           // a name with practice-, and nothing in it that such a name may not do
+  leavesOneAlone?: boolean     // after it only one real person would count, or fewer, where two do now
   copied?: boolean             // the one file is the copy of dependabot.yml that org has for this repository
 }
 export type Row = { what: string, repository: RegExp, path: RegExp, who: string[] | ((file: File, change: Change, company: Company) => string[]) }

@@ -2,6 +2,7 @@
 // Every word goes through `safe`. What comes from a pull request stands in a quotation, never as a heading, a label or a button.
 import type { Seen } from './desk.ts'
 import { shortName } from './company.ts'
+import type { Fact } from './sheet.ts'
 import { full, team as teamName } from './words.ts'
 
 export const safe = (text: unknown): string => String(text ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
@@ -30,6 +31,8 @@ ${body}
 export const wordPage = (title: string, text: string, me?: string, link?: { to: string, says: string }): string =>
   shell(title, `<h1>${safe(title)}</h1>\n<p>${safe(text)}</p>${link ? `\n<p><a href="${safe(link.to)}">${safe(link.says)}</a></p>` : ''}`, me)
 
+/** The names of things that a program compares. They stand below what a person decides. */
+const EXACT = ['Image', 'Run record', 'Pull request', 'Commit', 'Sealed value']
 const word = (seen: Seen): string => seen.state === 'waits' ? 'Waits' : seen.state === 'no' ? 'No' : 'Goes on'
 
 export type ForMe = { me: string, refusal?: string, mayNo: boolean, before?: { head: string, at: string }, waitsForPave: boolean }
@@ -37,12 +40,14 @@ export type ForMe = { me: string, refusal?: string, mayNo: boolean, before?: { h
 export function requestPage(seen: Seen, mine: ForMe): string {
   const { request, proofs, world, answers } = seen, { sheet } = request
   const said = answers.map(a => `<li>${safe(shortName(world.company, a.account))} said ${a.answer} at ${clock(a.at)}${a.reason ? `: ${safe(a.reason)}` : ''}${a.standIn ? ' (rehearsal)' : ''}</li>`)
+  const facts = (which: (f: Fact) => boolean): string => sheet.facts.filter(which).map(f => `<dt>${safe(f.label)}</dt><dd>${safe(f.value)}</dd>`).join('')
   return shell(sheet.heading, `
 <h1>${safe(sheet.heading)}</h1>
-<p class="state ${seen.state}"><b>${word(seen)}</b> ${safe(seen.title)}</p>
-<dl>${sheet.facts.map(f => `<dt>${safe(f.label)}</dt><dd>${safe(f.value)}</dd>`).join('')}</dl>
+<p class="state ${seen.state}"><b>${word(seen)}.</b> ${safe(seen.title)}</p>
+<dl>${facts(f => !EXACT.includes(f.label))}</dl>
 ${sheet.changes.length ? `<h2>What changes</h2>\n<ul class="changes">${sheet.changes.map(c => `<li>${safe(c)}</li>`).join('')}</ul>` : ''}
-${proofs.length ? `<h2>What we looked at ourselves</h2>\n<ul class="proofs">${proofs.map(p => `<li class="${p.holds ? 'holds' : 'fine'}"><b>${p.holds ? 'Missing' : 'Fine'}</b> ${safe(p.what)}: ${safe(p.says)}</li>`).join('')}</ul>` : ''}
+${proofs.length ? `<h2>What we looked at ourselves</h2>\n<ul class="proofs">${proofs.map(p => `<li class="${p.holds ? 'holds' : 'fine'}"><b>${p.holds ? 'Waits' : 'Fine'}</b> ${p.holds ? '' : `${safe(p.what)}: `}${safe(p.says)}</li>`).join('')}</ul>` : ''}
+<dl class="exact">${facts(f => EXACT.includes(f.label))}</dl>
 ${said.length ? `<h2>Who said what</h2>\n<ul>${said.join('')}</ul>` : ''}
 ${mine.before ? `<p>You said yes at ${clock(mine.before.at)} to an older version. <a href="https://github.com/pavedroads/${safe(request.repository)}/compare/${safe(mine.before.head)}...${safe(request.head)}">See what is new since then</a>.</p>` : ''}
 <section class="answer" data-request="${safe(request.id)}" data-digest="${safe(sheet.digest)}">

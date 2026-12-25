@@ -20,10 +20,12 @@ export function makeSheet(heading: string, facts: Fact[], changes: string[]): Sh
   return { ...clean, text, digest: createHash('sha256').update(text).digest('hex') }
 }
 
-/** What stands here and did not stand in the text that somebody signed before, and what has gone. The commit is another one each time, so it is no news. */
-export function newSince(was: string, { text }: Sheet): { now: string[], gone: string[] } {
-  const lines = (all: string): string[] => all.split('\n').filter(l => !/^(Commit: |What changes:$)/.test(l)).map(l => l.replace(/^- /, '')), before = lines(was), after = lines(text)
-  return { now: after.filter(l => !before.includes(l)), gone: before.filter(l => !after.includes(l)) }
+/** What stands here and did not stand in the text that somebody signed before, and what has gone. The commit is another one each time, so it is no news.
+ *  Of two sheets for the same thing, the one that is nearer to what they signed counts: another name for the repository is no news either. */
+export function newSince(was: string, ...sheets: Sheet[]): { now: string[], gone: string[] } {
+  const lines = (all: string): string[] => all.split('\n').filter(l => !/^(Commit: |What changes:$)/.test(l)).map(l => l.replace(/^- /, '')), before = lines(was)
+  const all = sheets.map(({ text }) => { const after = lines(text); return { now: after.filter(l => !before.includes(l)), gone: before.filter(l => !after.includes(l)) } })
+  return all.sort((a, b) => a.now.length + a.gone.length - b.now.length - b.gone.length)[0]!
 }
 
 /** A setting that nobody has written is not "none": then ours counts. Copies are two in production and one elsewhere. */

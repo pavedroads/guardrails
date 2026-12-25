@@ -2,6 +2,7 @@
 import { createHash, verify } from 'node:crypto'
 import { parse } from 'yaml'
 import { isBack } from './cell-file.ts'
+import { type App, namesOf } from './company.ts'
 import type { Production, Proof, Seen } from './desk.ts'
 import { type GitHub, Said } from './github.ts'
 import type { Keep } from './keep.ts'
@@ -14,14 +15,15 @@ import { type Cell, PAVE, type Request } from './requests.ts'
 import { plain } from './sheet.ts'
 import { PERMIT, pae } from './statement.ts'
 import { type VersionAsk, versionLooks } from './tool.ts'
-import { cameThrough, type World } from './world.ts'
+import { cameThrough, orgWaits, type World } from './world.ts'
 
 export const MINUTES = 30, PORTHOS = 'pavedroads-porthos[bot]', RESULTS = 'porthos-results', ORG_ADMIN = 'pavedroads-org-admin[bot]'
 /** Did one of our Apps make this commit on GitHub, signed by GitHub? A name inside a commit alone says nothing: anybody can write any name there. */
 const made = (c: any, parents: number, ...apps: string[]): boolean => c?.commit?.verification?.verified === true && c.committer?.login === 'web-flow' && apps.includes(c.author?.login) && c.parents?.length === parents
-type Options = { github: GitHub, keep: Pick<Keep, 'fact' | 'setFact' | 'wasLetIn'>, address: string, store: Registry, key: Key, check: Checker, organisation: string, app: number, lookTool?: string, now?: () => Date }
+/** `numbers`: what GitHub calls the repositories with a name of this app (desk.ts). */
+type Options = { github: GitHub, numbers: (app: App) => Promise<string[]>, keep: Pick<Keep, 'fact' | 'setFact' | 'wasLetIn'>, address: string, store: Registry, key: Key, check: Checker, organisation: string, app: number, lookTool?: string, now?: () => Date }
 
-export function production({ github, keep, address, store, key, check, organisation, app, lookTool, now = () => new Date() }: Options): Production {
+export function production({ github, numbers, keep, address, store, key, check, organisation, app, lookTool, now = () => new Date() }: Options): Production {
   const repo = (name: string): string => `${organisation}/${name}`
   const fine = (what: string, says: string): Proof => ({ what, says, holds: false }), holds = (what: string, says: string): Proof => ({ what, says, holds: true })
 
@@ -48,26 +50,41 @@ export function production({ github, keep, address, store, key, check, organisat
     return line.slice(-3, -1).reverse()
   }
 
-  const good = new Map<string, Statement>()             // a statement that was right stays right, for as long as its version of the build counts
+  const good = new Map<string, Statement>()             // a statement that was right stays right, for as long as its version of the build and the names of its repository count
+  /** Our store keeps an image under the one name of its app. The build that made it names the repository: the one of today, or for an image from before, the name that org says it had then. No other name counts,
+   *  and no other repository either that somebody made later with one of the two. */
   async function record(name: string, image: string, world: World, type: string): Promise<Statement> {
-    const versions = world.lists.versions.app ?? [], known = `${name} ${image} ${type} ${versions}`, had = good.get(known)
+    const app = world.company.apps.get(name)
+    if (!app) throw new NoProof(`${name} does not stand in our list of apps`)
+    const names = namesOf(app), [number, ...more] = await numbers(app)
+    if (more.length) throw new NoProof(`GitHub has two repositories for ${name}, called ${names.join(' and ')}. Until Security has looked at them, nobody can tell whose image this is`)
+    if (!number) throw new Said(`GitHub shows no repository of ${name} right now`, 422)
+    const versions = world.lists.versions.app ?? [], known = `${names} ${number} ${image} ${type} ${versions}`, had = good.get(known)
     if (had) return had
     const beside = await besideImage(store, repo(name), image)
-    const said = await check(beside.image, beside.bundles, { type, signers: versions.map(v => workflow('workflows', 'app.yml', v)), repository: name, branch: 'main' })
-    if (good.size > 500) good.clear()
-    good.set(known, said)
-    return said
+    let no: unknown
+    for (const repository of names) {
+      try {
+        const said = await check(beside.image, beside.bundles, { type, signers: versions.map(v => workflow('workflows', 'app.yml', v)), repository, number, branch: 'main' })
+        if (good.size > 500) good.clear()
+        good.set(known, said)
+        return said
+      } catch (error) { if (!(error instanceof NoProof)) throw error; no ??= error }
+    }
+    throw no
   }
 
-  /** An image belongs to an app only when our shared build made it from main of this very repository. The name in the file alone says nothing. */
+  /** An image belongs to an app only when our shared build made it from main of the repository of this very app. The name in the file alone says nothing. */
   async function own({ app, image }: Cell, world: World): Promise<Proof[]> {
     if (!isDigest(image)) return []
-    const way = `An environment of ${app} takes only what our build made from main of ${app}. Merge the change there, and Pave brings the right image by itself`
+    const home = world.company.apps.get(app)?.repository ?? app, way = `An environment of ${app} takes only what our build made from main of ${home}. Merge the change there, and Pave brings the right image by itself`
     try {
-      return [fine('Built', `from ${app} at ${(await record(app, image, world, BUILD_RECORD)).commit.slice(0, 7)} on main`)]
+      const built = await record(app, image, world, BUILD_RECORD)
+      return [fine('Built', `from ${built.repository} at ${built.commit.slice(0, 7)} on main`)]
     } catch (error) {
       if (error instanceof NoProof) return [holds('Built', `${error.message.replace(/\.$/, '')}. ${way}`)]
-      return [holds('Built', error instanceof Missing && error.status === 404 ? `Our store has no such image of ${app} yet. The minutes after a build it is still on its way, and we look again by ourselves. If it never comes, it was not made from main of ${app}: merge the change there, and Pave brings the right image by itself` : 'We can\'t read our store right now, so we don\'t know where this image comes from. We look again by ourselves')]
+      if (error instanceof Said) return [holds('Built', `GitHub does not show the repository of ${app} right now, so we don't know where this image comes from. ${orgWaits(world) ?? 'We look again by ourselves'}`)]
+      return [holds('Built', error instanceof Missing && error.status === 404 ? `Our store has no such image of ${app} yet. The minutes after a build it is still on its way, and we look again by ourselves. If it never comes, it was not made from main of ${home}: merge the change there, and Pave brings the right image by itself` : 'We can\'t read our store right now, so we don\'t know where this image comes from. We look again by ourselves')]
     }
   }
 
@@ -123,18 +140,18 @@ export function production({ github, keep, address, store, key, check, organisat
     }
     if (built) {
       // The number is only a name. When it exists already it has to be this very commit.
-      const named = await github.get(cell.app, `commits/${encodeURIComponent(cell.version)}`, { missing: true })
+      const repository = world.company.apps.get(cell.app)!.repository, named = await github.get(repository, `commits/${encodeURIComponent(cell.version)}`, { missing: true })
       if (named.status === 200 && named.json.sha !== built.commit) out.push(holds('Version', `This image is not ${cell.version}. That one was made from ${String(named.json.sha).slice(0, 7)}, and this image from ${built.commit.slice(0, 7)}`))
       let before: string | undefined
       if (cell.before) {
         before = await record(cell.app, String(cell.before.image), world, BUILD_RECORD).then(r => r.commit, async error => {
           if (!(error instanceof NoProof)) throw error          // no proof for the old one: then its number has to lead to a commit
-          const tag = await github.get(cell.app, `commits/${encodeURIComponent(String(cell.before.version))}`, { missing: true })
+          const tag = await github.get(repository, `commits/${encodeURIComponent(String(cell.before.version))}`, { missing: true })
           return tag.status === 200 ? String(tag.json.sha) : undefined
         })
         if (!before) out.push(holds('Changes', `Nobody can tell which commit ${plain(cell.before.version, 40)} was made from`))
       }
-      if (before || !cell.before) out.push(await changes(cell.app, built.commit, before))
+      if (before || !cell.before) out.push(await changes(repository, built.commit, before))
     }
     // Half an hour in staging, and a look of Porthos. When that cluster or Porthos is down, two named people sign for what is missing, one of them from Security.
     const without: string[] = [], instead = (what: string, says: string): void => { without.push(says); out.push({ what, says: `${says}. So somebody from Security has to say yes too`, holds: false, missing: true }) }

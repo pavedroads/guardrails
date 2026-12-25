@@ -1,8 +1,10 @@
 rule: SEC-01
 cases:
-  - {what: An image that our shared build made from main, given: {signedBy: app.yml@v1.0.0, repository: refunds, branch: main, app: refunds}, answer: passes}
-  - {what: An image that a stranger built and signed with their own workflow, given: {signedBy: a workflow of somebody else, repository: refunds, branch: main, app: refunds}, answer: refused, says: This image does not carry our signature.}
+  - {what: An image that our shared build made from main, given: {signedBy: app.yml@v1.0.0, repository: app-api-refunds, branch: main, app: refunds}, answer: passes}
+  - {what: An image from before the repository got its new name, given: {signedBy: app.yml@v1.0.0, repository: refunds, branch: main, app: refunds, was: refunds}, answer: passes}
+  - {what: An image that a stranger built and signed with their own workflow, given: {signedBy: a workflow of somebody else, repository: app-api-refunds, branch: main, app: refunds}, answer: refused, says: This image does not carry our signature.}
   - {what: An image that nobody signed, given: {signedBy: nobody, app: refunds}, answer: refused, says: This image does not carry our signature.}
-  - {what: A version of the shared build that is not on our list, given: {signedBy: app.yml@v0.9.9, repository: refunds, branch: main, app: refunds}, answer: refused, says: Security has not added this version of the shared build.}
-  - {what: The image of another app, given: {signedBy: app.yml@v1.0.0, repository: payments, branch: main, app: refunds}, answer: refused, says: This image belongs to payments.}
-  - {what: An image that Security has blocked, given: {signedBy: app.yml@v1.0.0, repository: refunds, branch: main, app: refunds, blocked: true}, answer: refused, says: Security has blocked this image.}
+  - {what: A version of the shared build that is not on our list, given: {signedBy: app.yml@v0.9.9, repository: app-api-refunds, branch: main, app: refunds}, answer: refused, says: Security has not added this version of the shared build.}
+  - {what: The image of another app, given: {signedBy: app.yml@v1.0.0, repository: app-api-payments, branch: main, app: refunds}, answer: refused, says: This image belongs to payments.}
+  - {what: The image of a repository whose name only looks like it, given: {signedBy: app.yml@v1.0.0, repository: app-api-refunds-2, branch: main, app: refunds}, answer: refused, says: This image belongs to refunds-2.}
+  - {what: An image that Security has blocked, given: {signedBy: app.yml@v1.0.0, repository: app-api-refunds, branch: main, app: refunds, blocked: true}, answer: refused, says: Security has blocked this image.}

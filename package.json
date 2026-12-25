@@ -14,12 +14,12 @@
     "types": "tsc --noEmit"
   },
   "dependencies": {
+    "@pavedroads/specs": "github:pavedroads/specs#30c338ab009e77a0c26a19676883ffa1e2ed7a4e",
     "@simplewebauthn/server": "14.2.1",
     "jose": "6.3.1",
     "yaml": "2.9.1"
   },
   "devDependencies": {
-    "@pavedroads/specs": "github:pavedroads/specs#03ce491ff3bd31f38fe952a1c058844827804a2d",
     "@types/node": "26.6.12",
     "typescript": "7.1.2"
   }

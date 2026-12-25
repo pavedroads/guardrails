@@ -18,6 +18,11 @@ test('our copy of an image counts when the workflow on main signed it, and no ot
   for (const wrong of [{ signers: [workflow('images', 'copy.yml', 'a-branch')] }, { signers: [workflow('images', 'other.yml', 'main')] }, { signers: [] }, { repository: 'refunds' }, { branch: 'a-branch' }, { type: BUILD_RECORD }])
     await assert.rejects(copy({ ...right, ...wrong }), NoProof, JSON.stringify(wrong))
 })
+test('Somebody takes the old name: GitHub\'s number of the repository has to be the right one too', async () => {
+  const copy = signed('copy'), right = { type: COPY, signers: [workflow('images', 'copy.yml', 'main')], repository: 'images', branch: 'main' }
+  assert.equal((await copy({ ...right, number: '1510823454' })).repository, 'images')
+  for (const number of ['1510925773', '1', '']) await assert.rejects(copy({ ...right, number }), (error: Error) => error instanceof NoProof && /signed in another repository with the name images$/.test(error.message), number)
+})
 test('a build by the shared file of a branch counts for nothing, also when main of the right app started it', async () => {
   const build = signed('build-by-a-branch'), of = { type: BUILD_RECORD, repository: 'rbac-test-public', branch: 'main' }
   const branch = 'https://github.com/pavedroads/rbac-test-public/.github/workflows/app.yml@refs/heads/wf-lib'

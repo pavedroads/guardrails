@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { openPave, type Pave } from './calls.ts'
 import { inTime } from './clock.ts'
-import { isSecurity, known, shortName, type Company } from './company.ts'
+import { appNamed, isSecurity, known, shortName, type Company } from './company.ts'
 import { Desk, type Production, type Seen } from './desk.ts'
 import { alarmNews, cameNews, keyNews } from './from-outside.ts'
-import { appJwt, GitHub } from './github.ts'
+import { appJwt, GitHub, Said } from './github.ts'
 import { Hurry } from './hurry.ts'
 import { hurryAnswer, hurryPage } from './hurry-page.ts'
 import { Keep } from './keep.ts'
@@ -17,19 +17,22 @@ import { Passkeys, Refused } from './passkeys.ts'
 import { production } from './production.ts'
 import { proofChecker } from './proofs.ts'
 import { Registry } from './registry.ts'
+import { digestsOf, sheetsOf } from './requests.ts'
 import { StandInKey } from './stand-in-key.ts'
 import { openBao } from './statement.ts'
 import { plain } from './sheet.ts'
 import { pageHeaders, Visitors } from './visitors.ts'
 import { list } from './words.ts'
-import { Around } from './world.ts'
+import { Around, orgWaits } from './world.ts'
 
 export type Settings = {
   organisation: string, app: number, address: string, issuer: string, listen: string, api: string, site?: string, store: string, keyService: string
   data: string, secrets: string, everywhere?: boolean, lookTool?: string, github?: string, byHand?: string, metrics?: string
 }
 class Stop extends Error { readonly status: number; constructor(status: number, say: string) { super(say); this.status = status } }
-/** A run record that we can't show. `last`: it may still come, so the page looks again by itself. After two minutes it says this. */
+const LATER = 'We can\'t look at this right now. It is not you, and nothing is lost. Try again in a minute.'
+const MINUTE = 'That happens for about a minute while it gets another name'
+/** Something that we can't show. `last`: it may still come, so the page looks again by itself. After two minutes it says this. */
 class NotHere extends Stop { readonly title: string; readonly last?: string; constructor(title: string, say: string, last?: string) { super(404, say); this.title = title; if (last) this.last = last } }
 const OVER: Record<string, string> = { done: 'is done', refused: 'was refused', 'taken-back': 'was taken back', failed: 'ended without a result' }
 const LOOKS = 24                          // one every five seconds
@@ -160,6 +163,8 @@ export class Approval {
       const { company } = await this.around.now()
       if (this.hurry.isOut(me)) throw new Stop(403, 'Security has put you out. Call them: two people can let you in again.')
       if (!known(company, me)) throw new Stop(403, 'You are signed in, but you stand in no team file and in no list of accounts. The lead of your team writes your line into org.')
+      const moved = wantsPage && newAddress(company, url.pathname)
+      if (moved) return go(moved)
       if (wantsPage) return send(200, 'text/html', await this.#page(url.pathname, me))
       if (q.method !== 'POST') throw new Stop(405, 'This page is read, or answered.')
       if (!this.visitors.fromOurPage(q.headers as any)) throw new Stop(403, 'This did not come from our own page.')
@@ -169,7 +174,7 @@ export class Approval {
     } catch (error) {
       const status = error instanceof Stop ? error.status : error instanceof Refused ? 403 : wantsPage && url.pathname === '/signed-in' ? 400 : /Sign in first|sign-in has ended/.test((error as Error).message) ? 401 : 503
       if (status === 503) console.error(`${q.method} ${url.pathname}: ${(error as Error).message}`)
-      const say = status === 503 ? 'We can\'t look at this right now. It is not you, and nothing is lost. Try again in a minute.' : (error as Error).message
+      const say = status === 503 ? LATER : (error as Error).message
       if (wantsPage && error instanceof NotHere) {
         const looked = Number(url.searchParams.get('looked')) || 0, again = error.last !== undefined && looked < LOOKS
         send(status, 'text/html', wordPage(error.title, again ? `${say} This page looks again by itself.` : error.last ?? say, me, undefined, again ? `${url.pathname}?looked=${looked + 1}` : undefined))
@@ -179,11 +184,22 @@ export class Approval {
   }
 
   async #seen(path: string): Promise<Seen> {
+    try { return await this.#find(path) } catch (error) {
+      if (!(error instanceof Said) || error.status !== 422) throw error
+      // GitHub gives no token for a name that it does not have. The repository got another one, and we read org some seconds before that. So the page asks again, and we read org again too.
+      console.error(`${path}: ${error.message}`)
+      this.around.again()
+      throw new NotHere('Not here yet', `GitHub does not know one of our repositories by its name right now. ${orgWaits(await this.around.now()) ?? MINUTE}.`, LATER)
+    }
+  }
+  async #find(path: string): Promise<Seen> {
     const [, one = '', two] = /^\/requests\/([A-Za-z0-9._-]+)(?:\/([0-9a-f]{40}|\d+)(?![0-9a-f]))?/.exec(path) ?? []
     const known = two ? undefined : this.desk.record(one)
     const seen = known?.request.ask ? await this.desk.ask(known.request.ask) : known ? await this.desk.one(known.request.repository, known.request.number) : two?.length === 40 ? await this.desk.afterwards(one, two) : two ? await this.desk.one(one, Number(two)) : undefined
     if (!seen && !two && /^[RPE]-\d{1,9}$/.test(one)) return this.#byRecord(one)
-    if (!seen) throw new Stop(404, 'No open request has this name. It may be merged or closed already.')
+    const none = 'No open request has this name. It may be merged or closed already.'
+    if (!seen && await this.desk.away(one)) { this.around.again(); throw new NotHere('Not here yet', `We can't find the repository ${one} right now. ${orgWaits(await this.around.now()) ?? MINUTE}.`, none) }
+    if (!seen) throw new Stop(404, none)
     return seen
   }
 
@@ -191,7 +207,7 @@ export class Approval {
     const standIn = this.passkeys.keysOf(me, true).some(k => k.stand_in === 1), world = await this.around.now()
     if (path === '/') {
       const open = [...this.desk.open.values()].filter(s => s.state === 'waits'), mine = open.filter(s => !this.desk.mayNot(s, me, standIn))
-      return homePage(me, mine, open.filter(s => !mine.includes(s)), [...world.strangers.map(s => cameNews(s, this.settings.site ?? 'https://pavedroads.dev')), ...(this.#security(me, standIn, world.company) ? (await Promise.all([keyNews(this.settings.byHand), alarmNews(this.settings.metrics, this.settings.site ?? 'https://pavedroads.dev')])).flat() : []), ...world.unreadable.map(u => ({ says: `${u.path} in ${u.repository} can't be read, or it names somebody twice. The last one without a mistake counts until somebody mends it.` }))], this.lastRound === 0)
+      return homePage(me, mine, open.filter(s => !mine.includes(s)), [...world.strangers.map(s => cameNews(s, this.settings.site ?? 'https://pavedroads.dev')), ...(this.#security(me, standIn, world.company) ? (await Promise.all([keyNews(this.settings.byHand), alarmNews(this.settings.metrics, this.settings.site ?? 'https://pavedroads.dev')])).flat() : []), ...world.unreadable.map(u => ({ says: `${u.path} in ${u.repository} can't be read, or it names somebody or an app twice. The last one without a mistake counts until somebody mends it.` }))], this.lastRound === 0)
     }
     if (path === '/keys') {
       const row = (k: any) => ({ id: k.id, account: k.account, made: k.made, confirmed: k.confirmed !== null, standIn: k.stand_in === 1 })
@@ -200,7 +216,7 @@ export class Approval {
     }
     const hurry = await hurryPage(this.hurry, path, me, standIn, world)
     if (hurry) return hurry
-    const seen = await this.#seen(path), before = this.keep.earlier(seen.request.id, seen.request.sheet.digest).find(e => e.account === me), refusal = this.desk.mayNot(seen, me, standIn), keys = this.passkeys.keysOf(me, true)
+    const seen = await this.#seen(path), before = this.keep.earlier(seen.request.id, ...digestsOf(seen.request)).find(e => e.account === me), refusal = this.desk.mayNot(seen, me, standIn), keys = this.passkeys.keysOf(me, true)
     return requestPage(seen, { me, ...(keys.some(k => k.confirmed) ? {} : { noKey: keys.length ? 'waits' : 'none' }), mayNo: this.desk.maySayNo(seen, me, standIn), waitsForPave: false, ...(refusal ? { refusal } : {}), ...(before ? { before } : {}) })
   }
 
@@ -242,26 +258,27 @@ export class Approval {
     const what = /\/(ask|yes|no)$/.exec(path)?.[1]
     if (!what) throw new Stop(404, 'There is nothing here to answer.')
     const seen = await this.#seen(path), { request } = seen, standIn = this.passkeys.keysOf(me, true).some(k => k.stand_in === 1)
-    const changed = 'This has changed since you opened it. Look again.'
+    // Whoever opened the page before the repository got its new name reads the text with the old one. It is the same request, and what they have read is what counts.
+    const changed = 'This has changed since you opened it. Look again.', read = sheetsOf(request).find(s => s.digest === said.digest)
     if (what === 'no') {
-      if (said.digest !== request.sheet.digest) throw new Stop(409, changed)
+      if (!read) throw new Stop(409, changed)
       if (!this.desk.maySayNo(seen, me, standIn)) throw new Stop(403, this.desk.mayNot(seen, me, standIn) ?? 'No. You are not one of those we ask.')
       const reason = plain(String(said.reason ?? '').trim(), 300)
       if (reason.length < 3) throw new Stop(400, 'Say in a few words why. They need it to go on.')
-      this.keep.answered({ request: request.id, digest: request.sheet.digest, head: request.head, account: me, standIn, answer: 'no', reason }, request.sheet.text, {})
+      this.keep.answered({ request: request.id, digest: read.digest, head: request.head, account: me, standIn, answer: 'no', reason }, read.text, {})
       await this.#settle(request)
       return { say: 'You said no. They read your reason on their pull request.' }
     }
     const refusal = this.desk.mayNot(seen, me, standIn)
     if (what === 'ask') {
-      if (said.digest !== request.sheet.digest) throw new Stop(409, changed)
+      if (!read) throw new Stop(409, changed)
       if (refusal) throw new Stop(403, refusal)
-      return this.passkeys.askYes(me, request.sheet.text)
+      return this.passkeys.askYes(me, read.text)
     }
-    const yes = await this.passkeys.yes(me, said)
-    if (yes.what !== request.sheet.text) throw new Stop(409, changed)
+    const yes = await this.passkeys.yes(me, said), signed = sheetsOf(request).find(s => s.text === yes.what)
+    if (!signed) throw new Stop(409, changed)
     if (refusal) throw new Stop(403, refusal)
-    this.keep.answered({ request: request.id, digest: request.sheet.digest, head: request.head, account: me, standIn: yes.standIn, answer: 'yes', reason: '' }, yes.what, yes.proof)
+    this.keep.answered({ request: request.id, digest: signed.digest, head: request.head, account: me, standIn: yes.standIn, answer: 'yes', reason: '' }, yes.what, yes.proof)
     const now = await this.#settle(request)
     return { say: now?.state !== 'passes' ? `Your yes is kept. ${now?.title ?? ''}`.trim() : byHand(request) ? 'Yes. Now it can be merged on GitHub. Nobody does that by itself.' : 'Yes. It goes on now, and you can close this page.' }
   }
@@ -274,8 +291,15 @@ export class Approval {
   listen(): Promise<ReturnType<typeof createServer>> {
     const [host, port] = this.settings.listen.split(':'), server = createServer((q, a) => void this.handle(q, a))
     server.headersTimeout = 10_000; server.requestTimeout = 20_000
+    server.keepAliveTimeout = 65 * 60_000                       // longer than the door in front of us keeps a quiet connection. Node closes one after five seconds, and a yes that is sent just then is lost
     return new Promise(done => server.listen(Number(port), host, () => done(server)))
   }
+}
+
+/** Addresses with the name that a repository had before, or with the name of its app, stand in mails, issues and bookmarks. They lead on to the one of today. */
+function newAddress(company: Company, path: string): string | undefined {
+  const [, name = '', rest] = /^\/requests\/([a-z0-9-]+)\/(\d+|[0-9a-f]{40})$/.exec(path) ?? [], app = rest ? appNamed(company, name) : undefined
+  return app && app.repository !== name ? `/requests/${app.repository}/${rest}` : undefined
 }
 
 async function body(q: IncomingMessage): Promise<any> {
@@ -292,7 +316,7 @@ if (import.meta.main) {
   const check = proofChecker({ trust: new URL('trusted_root.json', here).pathname, gh: '/opt/gh/bin/gh' })
   const approval = new Approval(settings, {
     github, seed: readFileSync(`${settings.secrets}/stand-in.seed`, 'utf8').trim(), pave: openPave(settings.api, signCall(keys)),
-    production: a => production({ github, keep: a.keep, address: settings.address, store, key: inTime(openBao(settings.keyService, 'permit', keys.token), github.clock), check, organisation: settings.organisation, app: settings.app, ...(settings.lookTool ? { lookTool: settings.lookTool } : {}) }),
+    production: a => production({ github, numbers: app => a.desk.numbers(app), keep: a.keep, address: settings.address, store, key: inTime(openBao(settings.keyService, 'permit', keys.token), github.clock), check, organisation: settings.organisation, app: settings.app, ...(settings.lookTool ? { lookTool: settings.lookTool } : {}) }),
   })
   await approval.listen()
   console.log(`pave-approval listens on ${settings.listen}`)

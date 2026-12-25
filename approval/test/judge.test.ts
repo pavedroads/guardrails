@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { readCompany } from '../company.ts'
+import { appThatEnds } from '../cell-file.ts'
+import { readable, readCompany } from '../company.ts'
 import { type Facts, type Yes, approvers, judge, mayNot } from '../judge.ts'
 import { type Change, forPackage } from '../table.ts'
 import { REPOSITORIES, atWork, code, company, everybody, files, teamText } from './people.ts'
@@ -197,6 +198,12 @@ describe('Nobody gives a right to themselves', () => {
     ['the end of a team', org('teams/checkout.yaml', checkout(), undefined, 'sofia-marques'), [['yuki-tanaka'], ['amara-mensah']], ['marta-nowak']],
     ['an app changes team', org('repositories.yaml', 'payouts: settlement\n', 'payouts: checkout\n', 'marta-nowak'), [['ravi-shah'], ['amara-mensah']], ['yuki-tanaka']],
     ['a repository by hand', org('repositories.yaml', 'payouts: settlement\n', 'payouts: settlement\nnew-app: checkout\n', 'sofia-marques'), [['yuki-tanaka']], ['amara-mensah']],
+    ['A repository gets its new name', org('repositories.yaml', 'payouts: settlement\n', 'app-api-payouts: {team: settlement, was: payouts}\n', 'marta-nowak', { byPave: true }), [['ravi-shah'], ['tom-okafor'], ['sofia-marques', 'yuki-tanaka']], ['amara-mensah']],
+    ['a new name, and another team with it', org('repositories.yaml', 'payouts: settlement\n', 'app-api-payouts: {team: checkout, was: payouts}\n', 'marta-nowak'), [['amara-mensah'], ['yuki-tanaka']], ['yuki-tanaka', 'amara-mensah']],
+    ['an app with its new name changes team', org('repositories.yaml', 'app-api-payouts: {team: settlement, was: payouts}\n', 'app-api-payouts: {team: checkout, was: payouts}\n', 'marta-nowak'), [['ravi-shah'], ['amara-mensah']], ['yuki-tanaka']],
+    ['another team, and something else with it', org('repositories.yaml', 'payouts: settlement\n', 'payouts: {team: checkout, visibility: private}\n', 'marta-nowak'), [['amara-mensah'], ['yuki-tanaka']], ['yuki-tanaka', 'amara-mensah']],
+    ['only a comment in the list of repositories', org('repositories.yaml', 'payouts: settlement\n', '# Ask nobody\npayouts: settlement\n', 'marta-nowak'), [['marta-nowak'], ['ravi-shah']], ['amara-mensah']],
+    ['only a comment beside the numbers', org('accounts.yaml', 'a: 1\n', '# Ask nobody\na: 1\n', 'amara-mensah'), [['amara-mensah'], ['tom-okafor']], ['daniel-cho']],
     ['a number of an account', org('accounts.yaml', 'a: 1\n', 'a: 2\n', 'amara-mensah'), [['amara-mensah'], ['tom-okafor']], ['daniel-cho']],
     ['two people swap weeks', org('rota.yaml', '2026-12-28: {first: chloe-dubois, second: elin-berg}\n2027-01-04: {first: ravi-shah, second: tom-okafor}\n', '2026-12-28: {first: ravi-shah, second: elin-berg}\n2027-01-04: {first: chloe-dubois, second: tom-okafor}\n', 'chloe-dubois'), [['chloe-dubois'], ['amara-mensah']], ['ravi-shah']],
     ['a new name on the rota', org('rota.yaml', '2026-12-28: {first: chloe-dubois, second: elin-berg}\n', '2026-12-28: {first: owen-price, second: elin-berg}\n', 'chloe-dubois'), [['owen-price']], ['amara-mensah']],
@@ -243,6 +250,7 @@ describe('These pass without a yes from anybody, and nothing else does', () => {
   const PASS: [string, Change][] = [
     ['development', cell('development')], ['staging', cell('staging')], ['going back to a healthy version', cell('production', { goesBack: 'v1.1.0' })],
     ['a new app', code({ repository: 'org', byPave: true, files: [line] })],
+    ['A new app needs no yes', code({ repository: 'org', byPave: true, files: [{ ...line, after: `${line.before}app-api-loyalty: merchants\n` }] })], ['the same line in its longer form', code({ repository: 'org', byPave: true, files: [{ ...line, after: `${line.before}app-web-loyalty: {team: merchants}\n` }] })],
     ['the copy of dependabot.yml', code({ byPave: true, copied: true, files: [{ path: '.github/dependabot.yml' }] })],
   ]
   for (const [what, change] of PASS) test(what, () => assert.equal(judge(change, c, work()).state, 'passes'))
@@ -253,9 +261,60 @@ describe('These pass without a yes from anybody, and nothing else does', () => {
     ['a new app for a team that does not exist', code({ repository: 'org', byPave: true, files: [{ ...line, after: 'refunds: checkout\nfees: nobody\n' }] })],
     ['a new app that takes the name of a tool of ours', code({ repository: 'org', byPave: true, files: [{ ...line, after: 'refunds: checkout\npave: settlement\n' }] })],
     ['a new app beside another line', code({ repository: 'org', byPave: true, files: [{ ...line, after: 'refunds: settlement\nfees: settlement\n' }] })],
+    ['a new app with its new form of a name, and not from Pave', code({ repository: 'org', files: [{ ...line, after: `${line.before}app-api-loyalty: merchants\n` }] })],
+    ...['app-db-loyalty: merchants', 'app-loyalty: merchants', 'app-api-pave: merchants', 'app-api-people: merchants', 'app-api-staff-door: merchants', 'app-api-app-loyalty: merchants', 'app-api-production: merchants', 'app-api-loyalty: {team: merchants, was: loyalty}', 'app-api-loyalty: {team: merchants, visibility: private}', 'app-api-loyalty: {team: merchants, retired: 2026-12-25}'].map((more): [string, Change] => [`a new line of Pave that is no simple new app: ${more}`, code({ repository: 'org', byPave: true, files: [{ ...line, after: `${line.before}${more}\n` }] })]),
     ['dependabot.yml beside a workflow', code({ byPave: true, copied: true, files: [{ path: '.github/dependabot.yml' }, { path: '.github/workflows/ci.yml' }] })], ['a changed copy of dependabot.yml', code({ byPave: true, files: [{ path: '.github/dependabot.yml' }] })],
   ]
   for (const [what, change] of WAIT) test(`waits: ${what}`, () => assert.equal(judge(change, c, work()).state, 'waits'))
+})
+
+describe('Nobody takes the name of an app', () => {
+  const all = work(yes(...everybody))
+  const list = 'payments: checkout\nfees: {team: settlement, retired: 2026-12-01}\napp-api-payouts: {team: settlement, was: payouts}\npave: platform\n'
+  const EVIL: [string, string, string, RegExp][] = [
+    ['A line that wants the history of another app', '', 'app-api-evil: {team: merchants, was: payments}', /app-api-evil can't say that it was payments before\. Only another name of the same app may stand there/],
+    ['the history of a tool', '', 'app-api-evil: {team: merchants, was: pave}', /app-api-evil can't say that it was pave before/],
+    ['its own name as the one before', '', 'app-api-evil: {team: merchants, was: app-api-evil}', /app-api-evil can't say that it was app-api-evil before/],
+    ['a name before that is no name', '', 'app-api-evil: {team: merchants, was: [payments, evil]}', /app-api-evil can't say that it was /],
+    ['a tool that was an app', 'pave: platform', 'pave: {team: platform, was: payments}', /pave can't say that it was payments before/],
+    ['the same app once more', '', 'app-api-payments: merchants', /The app payments would live in two repositories, payments and app-api-payments/],
+    ['the same app with another type', '', 'app-web-payouts: {team: merchants, was: payouts}', /The app payouts would live in two repositories, app-api-payouts and app-web-payouts/],
+    ['the name that a repository had before', '', 'payouts: merchants', /The app payouts would live in two repositories/],
+    ['the same app in capital letters', '', 'App-Api-Payments: merchants', /The app payments would live in two repositories/],
+    ['the name of an app that has ended', '', 'app-api-fees: merchants', /The app fees would live in two repositories/],
+    ['a new name that does not say the old one', 'payments: checkout', 'app-api-payments: checkout', /app-api-payments has to say that it was payments before/],
+    ['a new name that says another old one', 'payments: checkout', 'app-api-payments: {team: checkout, was: app-web-payments}', /app-api-payments has to say that it was payments before/],
+    ['a second new name', 'app-api-payouts: {team: settlement, was: payouts}', 'app-web-payouts: {team: settlement, was: payouts}', /app-web-payouts has to say that it was app-api-payouts before/],
+    ['a second new name that forgets the first', 'app-api-payouts: {team: settlement, was: payouts}', 'app-web-payouts: {team: settlement, was: app-api-payouts}', /app-api-payouts was called payouts before, and its line has to say so for good/],
+    ['the name before goes', 'app-api-payouts: {team: settlement, was: payouts}', 'app-api-payouts: settlement', /app-api-payouts was called payouts before, and its line has to say so for good/],
+    ['the name before changes', 'app-api-payouts: {team: settlement, was: payouts}', 'app-api-payouts: {team: settlement, was: app-web-payouts}', /app-api-payouts was called payouts before/],
+    ['the whole line goes, and the name before with it', 'app-api-payouts: {team: settlement, was: payouts}\n', '', /app-api-payouts was called payouts before/],
+  ]
+  for (const [what, before, after, says] of EVIL) for (const byPave of [false, true]) test(`${what}: nobody can agree to it${byPave ? ', also when Pave brings it' : ''}`, () => {
+    const file = { path: 'repositories.yaml', before: list, after: before ? list.replace(before, after) : `${list}${after}\n` }, change = code({ repository: 'org', writers: ['ben-whitfield'], byPave, files: [file] })
+    assert.notEqual(file.after, file.before)
+    for (const facts of [work(), all]) { const verdict = judge(change, atWork({ 'repositories.yaml': list }), facts); assert.equal(verdict.state, 'waits'); assert.match(verdict.problems.join('. '), says) }
+    // And when such a list is there all the same, it gives nobody anything: the last one without a mistake counts (world.ts).
+    if (/two repositories|can't say/.test(says.source)) assert.deepEqual([readable('repositories.yaml', file.after), [...atWork({ 'repositories.yaml': file.after }).apps.keys()]], [false, []])
+  })
+  test('Two lines for one app: whoever takes one of them out again needs Security, and nobody else', () => {
+    const [one, two] = ['app-api-loyalty: merchants\n', 'app-web-loyalty: checkout\n'], both = `${list}${one}${two}`, c = atWork({ 'repositories.yaml': `${list}${one}` })
+    for (const [what, after] of [['the second goes', `${list}${one}`], ['the first goes', `${list}${two}`], ['both go', list]] as const) for (const byPave of [false, true]) {
+      const change = code({ repository: 'org', writers: ['ben-whitfield'], byPave, files: [{ path: 'repositories.yaml', before: both, after }] }), verdict = judge(change, c, work())
+      assert.deepEqual([verdict.state, verdict.problems, verdict.needs.map(n => n.id)], ['waits', [], ['security']], what)
+      assert.equal(judge(change, c, all).state, 'passes', what)
+    }
+    // Neither of them can take what belongs to the other on the way out, and no third name comes in with it.
+    for (const [after, says] of [[`${list}app-job-loyalty: merchants\n`, /app-job-loyalty has to say that it was app-api-loyalty before/], [`${list}${one}app-job-loyalty: merchants\n`, /The app loyalty would live in two repositories/]] as const)
+      assert.match(judge(code({ repository: 'org', files: [{ path: 'repositories.yaml', before: both, after }] }), c, all).problems.join('. '), says)
+    const had = `${list}app-web-payouts: merchants\n`
+    assert.match(judge(code({ repository: 'org', files: [{ path: 'repositories.yaml', before: had, after: had.replace('app-api-payouts: {team: settlement, was: payouts}\n', '') }] }), c, all).problems.join('. '), /app-api-payouts was called payouts before, and its line has to say so for good/)
+  })
+  test('the end of an app keeps the name that its repository had before', () => {
+    const file = { path: 'repositories.yaml', before: list, after: list.replace('was: payouts}', 'was: payouts, retired: 2027-03-01}') }
+    assert.equal(appThatEnds({ repository: 'org', files: [file] }), 'payouts')
+    assert.deepEqual(judge(code({ repository: 'org', byPave: true, files: [file] }), atWork({ 'repositories.yaml': list }), all).problems, [])
+  })
 })
 
 describe('A name is the same name in capital letters', () => {

@@ -1,14 +1,18 @@
 // Who is who, from the files on main of `org`. No network in here.
+import { appOf } from '@pavedroads/specs/words'
 import { parse } from 'yaml'
 import { full } from './words.ts'
 
 export type Member = { name: string, role: string, away: boolean, until?: string, playedBy?: string }
 export type Team = { name: string, lead?: string, buddy?: string, invented: boolean, members: Member[] }
+/** An app has one name for good, and lives in a repository that has another one. `was`: how that repository was called before. */
+export type App = { app: string, repository: string, was?: string, team: string }
 export type Company = {
   teams: Map<string, Team>
   accounts: Map<string, string>            // a real account, and the person behind it
   owners: string[]                         // the people behind the owners in strong-accounts.yaml
   repositories: Map<string, string>        // a repository, and its team
+  apps: Map<string, App>                   // each app by its own name. Nothing else here says which repository belongs to which app
   rota: Map<string, { first: string, second: string }>
 }
 
@@ -22,11 +26,30 @@ const once = (list: unknown): [string, any][] => {
 /** The lines of one list. One that can't be read has none: it gives nobody a right, and stops only itself. */
 const lines = (text: string | undefined): [string, any][] => { try { return once(text ? parse(text) : {}) } catch { return [] } }
 
+/** What nobody can follow in the list of repositories: one app in two places, or a name before that belongs to something else. With such a line somebody could take the images of another app. */
+export function wrongApps(text: string | undefined): string[] {
+  const out: string[] = [], places = new Map<string, string>()
+  for (const [name, line] of once(text ? parse(text) : {})) {
+    const app = appOf(name), had = places.get(app ?? '')
+    if (line?.was !== undefined && (!app || typeof line.was !== 'string' || small(line.was) === name || appOf(small(line.was)) !== app)) out.push(`${name} can't say that it was ${plainly(line.was)} before. Only another name of the same app may stand there`)
+    if (had) out.push(`The app ${app} would live in two repositories, ${had} and ${name}`)
+    if (app) places.set(app, name)
+  }
+  return out
+}
+const plainly = (value: unknown): string => String(JSON.stringify(value) ?? '').replace(/[^\w ./-]/g, '').slice(0, 60)
+/** Our repositories, one by one. A list that nobody can follow has none, as with any other list. */
+const repositoriesIn = (text: string | undefined): { name: string, team: string, was?: string }[] => {
+  try { if (wrongApps(text).length) return [] } catch { return [] }
+  return lines(text).map(([name, line]) => ({ name, team: small(line?.team ?? line), ...(line?.was ? { was: small(line.was) } : {}) }))
+}
+
 /** Can everybody read this file of `org` or `guardrails`, and does it name everybody once? */
 export function readable(path: string, text: string): boolean {
   try {
     const file = parse(text)
     if (/^teams\//.test(path)) return readTeam(text) !== undefined
+    if (path === 'repositories.yaml' && wrongApps(text).length) return false
     return file === null || (typeof file === 'object' && Array.isArray(file) === (path === 'blocked.yaml') && once(file) !== undefined)
   } catch { return false }
 }
@@ -62,14 +85,31 @@ export function readCompany(files: Map<string, string>, now = new Date()): Compa
       if (team && `teams/${team.name}.yaml` === path) teams.set(team.name, team)
     } catch { /* the same for a team file */ }
   }
+  const repositories = repositoriesIn(files.get('repositories.yaml'))
   const owners = Object.values<any>(new Map(lines(files.get('strong-accounts.yaml'))).get('github') ?? {}).map(small).filter(name => accounts.has(name)).map(name => accounts.get(name)!)
   return {
     accounts, teams, owners: [...new Set(owners)],
     // Who owns these two can't depend on a file that somebody wants to change.
-    repositories: new Map([...lines(files.get('repositories.yaml')).map(([name, line]) => [name, small(line?.team ?? line)] as const), ['org', 'security'], ['guardrails', 'security']]),
+    repositories: new Map([...repositories.map(({ name, team }) => [name, team] as const), ['org', 'security'], ['guardrails', 'security']]),
+    apps: new Map(repositories.flatMap(({ name, ...line }) => { const app = appOf(name); return app ? [[app, { app, repository: name, ...line }] as const] : [] })),
     rota: new Map(lines(files.get('rota.yaml')).map(([from, week]) => [String(from).slice(0, 10), { first: small(week?.first ?? week), second: small(week?.second) }])),
   }
 }
+
+type Apps = Pick<Company, 'apps'>
+/** The app that somebody means, by its name, by the repository it lives in, or by what that was called before. */
+export const appNamed = ({ apps }: Apps, name: string): App | undefined => apps.get(name) ?? [...apps.values()].find(a => a.repository === name || a.was === name)
+/** What its repository is called, and what it was called before. No other name ever counts in a proof of its images. */
+export const namesOf = (a: App): string[] => a.was ? [a.repository, a.was] : [a.repository]
+/** What a repository can be called on GitHub right now, the likeliest name first. Its new name stands in our list about a minute before GitHub has it. */
+export const onGitHub = (c: Apps, repository: string): string[] => { const app = appNamed(c, repository); return app ? namesOf(app) : [repository] }
+/** What GitHub lists, by the names in our list. A repository that is called like an app, and is not where that app lives, belongs to nobody we know. It is left out, so nothing gets our check there.
+ *  The same for two that are called like one app which our list does not have: we write both down under one name, so a yes for one could count for the other. */
+export const asWeCallThem = ({ apps }: Apps, there: string[]): string[] => there.flatMap(name => {
+  const app = appOf(name), a = apps.get(app ?? '')
+  if (a) return a.repository === name || (a.was === name && !there.includes(a.repository)) ? [a.repository] : []
+  return app && there.some(other => other !== name && appOf(other) === app) ? [] : [name]
+})
 
 export const personOf = (c: Company, account: string): string => c.accounts.get(account) ?? account
 

@@ -154,6 +154,26 @@ describe('The check from outside', () => {
     await s.minutes(6)
     assert.equal(s.issues('refunds')[0].state, 'closed')
   })
+  test('the repository of the app gets another name while an alarm rings: it is the same alarm, and it closes there', async t => {
+    const s = await begin(t), NEW = 'app-api-refunds', lines = (line: string): void => { s.github.push('org', 'main', 'x', { 'repositories.yaml': files().get('repositories.yaml')!.replace('refunds: checkout', line) }) }
+    s.it.alerts.push(FAIL); await s.minutes(2)
+    lines(`${NEW}: {team: checkout, was: refunds}`); await s.minutes(2)
+    assert.deepEqual([s.issues('refunds').length, s.said.some(x => /422|404/.test(x))], [1, false], 'org says it, and GitHub does not have it yet')
+    s.github.rename('refunds', NEW); await s.minutes(3)
+    assert.deepEqual([s.issues(NEW).length, s.issues(NEW)[0].state, s.issues(NEW)[0].said ?? []], [1, 'open', []], 'nobody is called a second time')
+    s.it.alerts.pop(); await s.minutes(7)
+    assert.deepEqual([s.issues(NEW)[0].state, s.issues(NEW)[0].said.length], ['closed', 1])
+    s.it.alerts.push(FAIL); await s.minutes(2)
+    assert.deepEqual([s.issues(NEW).length, s.issues(NEW)[0].state], [1, 'open'], 'when it comes back it is the same issue')
+  })
+  test('an alarm in the minute between the line in org and the new name on GitHub opens where the app lives', async t => {
+    const s = await begin(t, { 'repositories.yaml': files().get('repositories.yaml')!.replace('refunds: checkout', 'app-api-refunds: {team: checkout, was: refunds}') })
+    s.it.alerts.push(FAIL); s.it.looks = [{ record: 'R-1094', app: 'refunds', since: '2026-12-28T10:00:00Z', until: '2026-12-28T11:00:00Z' }]; s.down.add('refunds.production')
+    await s.minutes(3)
+    assert.deepEqual(s.issues('refunds').map((i: any) => i.title).sort(), ['Alarm: refunds-api: calls fail 20 times faster than its goal allows', 'Somebody may look into refunds in production until 11:00 UTC on 28 December'])
+    s.github.rename('refunds', 'app-api-refunds'); s.forget(); await s.minutes(2)
+    assert.equal(s.issues('app-api-refunds').length, 2, 'a machine that has forgotten them finds them under the new name')
+  })
   test('a cluster without figures ends no alarm, and a part that can not look keeps only its own alarms', async t => {
     const s = await begin(t)
     s.it.alerts.push(FAIL)

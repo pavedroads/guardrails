@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { parse } from 'yaml'
 import { appChange, toOutside } from './app-file.ts'
 import { appThatEnds, pauseIn } from './cell-file.ts'
-import type { Company } from './company.ts'
+import { appNamed, type Company } from './company.ts'
 import type { GitHub } from './github.ts'
 import { ownerOf, wrote } from './judge.ts'
 import { type Fact, type Sheet, makeSheet, plain, valuesOf } from './sheet.ts'
@@ -12,13 +12,21 @@ import type { Ask } from './asks.ts'
 
 export const PAVE = 'pavedroads-pave[bot]'
 export type Lists = { versions: Record<string, string[]>, blocked: string[], people: number, touches: number }
-export type Pull = { number: number, title: string, body: string | null, html_url: string, draft: boolean, user: { login: string, type: string }, labels: { name: string }[], head: { ref: string, sha: string, repo: { full_name: string } | null }, base: { ref: string }, merged_at?: string | null, updated_at?: string }
+export type Pull = { number: number, title: string, body: string | null, html_url: string, draft: boolean, user: { login: string, type: string }, labels: { name: string }[], head: { ref: string, sha: string, repo: { id: number, full_name: string } | null }, base: { ref: string, repo: { id: number } }, merged_at?: string | null, updated_at?: string }
 export type Cell = { app: string, environment: string, path: string, version: string, image: string, record: string, before?: any, now: any }
 export type Request = {
   id: string, repository: string, number: number, head: string, start: string, url: string, opener: string
   theirs: { title: string, text: string }
   change: Change, cell?: Cell, record?: string, ask?: Ask, afterwards?: true, sheet: Sheet
+  former?: Sheet                       // the same text with the name that the repository had before. Somebody may have signed that one
 }
+/** The texts that count for this request, whichever of them somebody has signed. The first one is what the page shows. */
+export const sheetsOf = ({ sheet, former }: Pick<Request, 'sheet' | 'former'>): Sheet[] => former ? [sheet, former] : [sheet]
+export const digestsOf = (request: Pick<Request, 'sheet' | 'former'>): string[] => sheetsOf(request).map(s => s.digest)
+/** What the repository of an app was called before. */
+const before = (company: Company, repository: string): string | undefined => appNamed(company, repository)?.was
+/** Does this branch lie in our own repository, and not in a copy outside? GitHub's number for a repository says so. A name would not: it changes, and then everybody of ours would be a stranger for a minute. */
+const own = ({ head, base }: Pick<Pull, 'head' | 'base'>): boolean => typeof head.repo?.id === 'number' && head.repo.id === base.repo.id
 type Around = { github: GitHub, organisation: string, company: Company, lists: Lists, asker?: (record: string) => string | undefined, ended?: (record: string) => string | undefined, back?: (cell: Cell) => Promise<string | undefined> }
 
 // The files whose text decides who is asked, or that a person wants to see value by value.
@@ -29,7 +37,7 @@ const READ: [RegExp, RegExp][] = [
 const wanted = (repository: string, path: string): boolean => READ.some(([r, p]) => r.test(repository) && p.test(path))
 
 export async function readRequest(around: Around, repository: string, pull: Pull): Promise<Request> {
-  const { github, organisation, company } = around, head = pull.head.sha, problems: string[] = []
+  const { github, company } = around, head = pull.head.sha, problems: string[] = []
   const compared = (await github.get(repository, `compare/main...${head}?per_page=1`)).json, start = String(compared.merge_base_commit.sha)
   const listed = await github.all(repository, `pulls/${pull.number}/files`, { most: 3000 })
   if (!listed.length) problems.push('There is nothing in this change')
@@ -50,7 +58,7 @@ export async function readRequest(around: Around, repository: string, pull: Pull
       files.push(file)
     }
   }
-  const sent = await senders(github, organisation, repository, pull)
+  const sent = await senders(github, repository, pull)
   const byPave = pull.user.login === PAVE && pull.user.type === 'Bot' && sent.every(s => s === PAVE) && sent.length > 0
   const robot = sent.length > 0 && sent.every(s => s === 'dependabot[bot]') && listed.every(onlyVersions) ? 'Dependabot' : undefined
   // Pave writes the last line. What stands above it may hold somebody's own words.
@@ -65,7 +73,7 @@ export async function readRequest(around: Around, repository: string, pull: Pull
     ...(robot ? { robot } : {}), ...(byPave && !asked ? { unasked: true } : {}),
     ...(!byPave && !robot && (people.length < sent.length || !sent.length) ? { strangers: true } : {}),
     // Some seconds after a push GitHub shows it and does not say yet whose it is. Nobody is blamed for that, and nobody is asked. After two minutes it counts as somebody from outside.
-    ...(!sent.length && pull.head.repo?.full_name === `${organisation}/${repository}` && Date.now() - Date.parse(pull.updated_at ?? '') < 120_000 ? { unknown: true } : {}),
+    ...(!sent.length && own(pull) && Date.now() - Date.parse(pull.updated_at ?? '') < 120_000 ? { unknown: true } : {}),
   }
   problems.push(...await ownCheck(around, repository, pull, listed.some(f => f.filename === CI || f.previous_filename === CI)))
   const cell = byPave && repository === 'deployments' ? cellOf(change) : undefined
@@ -77,19 +85,20 @@ export async function readRequest(around: Around, repository: string, pull: Pull
   }
   // An app for practice needs nobody, but it opens no door to outsiders and calls no real partner without Security. The desk looks at its production.
   // Practice is what one of us does there. What an agent wrote unasked has two readers in every app, or nobody would see whether it does its work well.
-  if (isPractice(change, cell) && !change.strangers && (cell || !change.unasked) && cell?.environment !== 'production' && files.every(f => f.path !== 'app.yaml' || (!appChange(f.before, f.after).security.length && !toOutside(f.before, f.after).length))) change.practice = true
+  if (isPractice(change, company, cell) && !change.strangers && (cell || !change.unasked) && cell?.environment !== 'production' && files.every(f => f.path !== 'app.yaml' || (!appChange(f.before, f.after).security.length && !toOutside(f.before, f.after).length))) change.practice = true
   const ends = byPave ? appThatEnds(change) : undefined, left = ends && repository === 'deployments' ? (await github.get(repository, `git/trees/${head}?recursive=1`)).json.tree.some((t: any) => t.type === 'blob' && String(t.path).startsWith(`apps/${ends}/`)) : false
   if (ends && !left && ends.startsWith('practice-')) change.practice = true
   else if (ends && !left && record && around.ended?.(record) === ends) change.ends = true
   if (byPave && repository === 'deployments' && files.length > 1 && !ends) problems.push(`It changes ${files.length} files at once. Pave has to bring one file at a time`)
   if (byPave && files.length === 1 && files[0]!.path === '.github/dependabot.yml') change.copied = isCopy(await github.file('org', 'settings/dependabot.yml', 'main'), await github.file(repository, '.github/dependabot.yml', head))
   const request = { id: `${repository}/${pull.number}`, repository, number: pull.number, head, start, url: pull.html_url, opener: pull.user.login, theirs: { title: plain(pull.title, 200), text: plain(pull.body ?? '', 600, true) }, change, ...(cell ? { cell } : {}), ...(record ? { record } : {}) }
-  return { ...request, sheet: describe(request, pull, listed, company) }
+  const was = before(company, repository)
+  return { ...request, sheet: describe(request, pull, listed, company), ...(was ? { former: describe(request, pull, listed, company, was) } : {}) }
 }
 
 /** A change that is on main already and that nobody else has read. It gets its yes afterwards, on its own page. */
 export async function readCommit(around: Around, repository: string, commit: string): Promise<Request | undefined> {
-  const { github, organisation, company } = around, { status, json } = await github.get(repository, `commits/${commit}`, { missing: true })
+  const { github, company } = around, { status, json } = await github.get(repository, `commits/${commit}`, { missing: true })
   if (status !== 200 || json.sha !== commit) return undefined
   const on = (await github.get(repository, `compare/${commit}...main?per_page=1`, { missing: true })).json, parent = json.parents?.[0]?.sha as string | undefined
   if (!['ahead', 'identical'].includes(on?.status)) return undefined                    // only what is on main can be read afterwards
@@ -104,12 +113,12 @@ export async function readCommit(around: Around, repository: string, commit: str
     files.push(file)
   }
   const pull = ((await github.get(repository, `commits/${commit}/pulls`)).json as any[]).find(p => p.merge_commit_sha === commit && p.merged_at)
-  const sent = pull ? await senders(github, organisation, repository, pull) : await pusher(github, repository, commit)
+  const sent = pull ? await senders(github, repository, pull) : await pusher(github, repository, commit)
   const people = sent.filter(s => company.accounts.has(s.toLowerCase())).map(s => s.toLowerCase())
   const change: Change = { repository, files, problems, writers: people, ...(people.length < sent.length || !sent.length ? { strangers: true } : {}) }
-  const request = { id: `${repository}/${commit}`, repository, number: 0, head: commit, start: parent ?? '', url: `https://github.com/${organisation}/${repository}/commit/${commit}`, opener: '', theirs: { title: plain(String(json.commit?.message ?? '').split('\n')[0], 200), text: '' }, change, afterwards: true as const }
-  const sheet = describe(request, undefined, listed, company)
-  return { ...request, sheet: makeSheet(`Read a change that is already in ${repository}`, sheet.facts, sheet.changes) }
+  const request = { id: `${repository}/${commit}`, repository, number: 0, head: commit, start: parent ?? '', url: String(json.html_url), opener: '', theirs: { title: plain(String(json.commit?.message ?? '').split('\n')[0], 200), text: '' }, change, afterwards: true as const }
+  const was = before(company, repository), afterwards = (called: string): Sheet => { const { facts, changes } = describe(request, undefined, listed, company, called); return makeSheet(`Read a change that is already in ${called}`, facts, changes) }
+  return { ...request, sheet: afterwards(repository), ...(was ? { former: afterwards(was) } : {}) }
 }
 
 /** Who sent this commit straight to main? The first push that brought it. */
@@ -123,8 +132,8 @@ async function pusher(github: GitHub, repository: string, commit: string): Promi
 }
 
 /** Whoever sent the commits of this branch to GitHub. The names inside the commits say nothing: anybody can write any name there. Empty: nobody can tell. */
-export async function senders(github: GitHub, organisation: string, repository: string, pull: Pull): Promise<string[]> {
-  if (pull.head.repo?.full_name !== `${organisation}/${repository}`) return []          // from a copy outside
+export async function senders(github: GitHub, repository: string, pull: Pull): Promise<string[]> {
+  if (!own(pull)) return []                                                             // from a copy outside
   const all = await github.all(repository, `activity?ref=${encodeURIComponent(`refs/heads/${pull.head.ref}`)}`)
   // Newest first. A branch of the same name may have lived and gone before.
   if (pull.merged_at && all[0]?.activity_type === 'branch_deletion') all.shift()       // it went away after the merge
@@ -149,7 +158,7 @@ export function onlyVersions(file: { filename: string, patch?: string, status: s
 export async function ownCheck(around: Pick<Around, 'github' | 'organisation' | 'lists'>, repository: string, pull: Pick<Pull, 'number' | 'head'>, touched: boolean): Promise<string[]> {
   const { github, organisation } = around, kind = checkOf(repository), counts = around.lists.versions[kind] ?? [], { ref, sha, repo } = pull.head
   const runs = (await github.all(repository, `actions/runs?head_sha=${sha}&event=pull_request`, { in: 'workflow_runs' }))
-    .filter(r => r.path === CI && r.head_branch === ref && r.head_repository?.full_name === repo?.full_name && r.conclusion !== 'cancelled')
+    .filter(r => r.path === CI && r.head_branch === ref && r.head_repository?.id === repo?.id && r.conclusion !== 'cancelled')
   if (!runs.length) return counts.length ? [`Our own check, ${kind}.yml, has not run on this commit`] : []
   if (runs.some(r => r.status !== 'completed')) return ['Our own check is still running']
   const red = runs.find(r => r.conclusion !== 'success')
@@ -187,7 +196,7 @@ function looksRight(cell: Cell, change: Change, company: Company, lists: Lists):
   if (now.kind !== 'Cell' || now.app !== cell.app || now.environment !== cell.environment) out.push(`The file says ${plain(now.app, 60)} in ${plain(now.environment, 30)}, and it lies under ${cell.path}`)
   if (!/^sha256:[0-9a-f]{64}$/.test(cell.image)) out.push('It names no image by its digest')
   if (lists.blocked.includes(cell.image) && change.pause !== 'stops') out.push('Security has blocked this image')
-  const team = company.repositories.get(cell.app)
+  const team = company.apps.get(cell.app)?.team
   if (!team) out.push(`${cell.app} does not stand in the list of repositories`)
   else if (now.owner !== team) out.push(`The file says that ${plain(now.owner, 60)} answers for it, and org says ${team}`)
   return out
@@ -202,11 +211,13 @@ export function isCopy(ours: string | undefined, copy: string | undefined): bool
   } catch { return false }
 }
 
-export const isPractice = (change: Change, cell?: Cell): boolean => (cell?.app ?? change.repository).startsWith('practice-')
+/** An app for practice has a name of its own that begins with practice-, and it stands in our list. A repository that is only called like one is none. */
+export const isPractice = (change: Change, company: Company, cell?: Cell): boolean => (cell ? company.apps.get(cell.app) : [...company.apps.values()].find(a => a.repository === change.repository))?.app.startsWith('practice-') === true
 
-function describe(request: Omit<Request, 'sheet'>, pull: Pull | undefined, listed: any[], company: Company): Sheet {
-  const { change, cell, repository } = request, team = ownerOf(change, company), facts: Fact[] = []
-  let heading = `Read a change in ${repository}`, changes: string[] = []
+/** `called`: the name of the repository, as this text says it. */
+function describe(request: Omit<Request, 'sheet'>, pull: Pull | undefined, listed: any[], company: Company, called = request.repository): Sheet {
+  const { change, cell } = request, team = ownerOf(change, company), facts: Fact[] = []
+  let heading = `Read a change in ${called}`, changes: string[] = []
   if (cell) {
     const first = !cell.before, where = cell.environment === 'production' ? 'live' : `into ${cell.environment}`
     heading = change.goesBack ? `Take ${cell.app} back to ${cell.version}` : change.pause ? `${change.pause === 'stops' ? 'Stop' : 'Start'} ${cell.app} in ${cell.environment}${change.pause === 'stops' ? '' : ' again'}` : first ? `Put ${cell.app} ${where} for the first time` : `Put ${cell.app} ${cell.version} ${where}`
@@ -220,8 +231,8 @@ function describe(request: Omit<Request, 'sheet'>, pull: Pull | undefined, liste
     changes.push(...shown.map(f => `${f.filename} (${f.status === 'added' ? 'new, ' : f.status === 'removed' ? 'gone, ' : f.status === 'renamed' ? `was ${f.previous_filename}, ` : ''}${f.status === 'removed' ? '' : `${f.additions} ${f.additions === 1 ? 'line' : 'lines'}`}${f.status === 'added' || f.status === 'removed' ? '' : ` in, ${f.deletions} out`})`.replace(', )', ')')))
     if (others.length > shown.length) changes.push(`${others.length - shown.length} more ${others.length - shown.length === 1 ? 'file' : 'files'}. All of them together: ${createHash('sha256').update(JSON.stringify(others.map(f => [f.filename, f.sha]))).digest('hex').slice(0, 16)}`)
     const size = (pull?.labels ?? []).map(l => l.name).filter(n => ['patch', 'minor', 'major'].includes(n)).join(', ')
-    facts.push({ label: 'Repository', value: `${repository}, team ${team || 'nobody'}` }, ...(size ? [{ label: 'Size', value: size }] : []))
+    facts.push({ label: 'Repository', value: `${called}, team ${team || 'nobody'}` }, ...(size ? [{ label: 'Size', value: size }] : []))
   }
-  facts.push({ label: 'Who', value: wrote(change, company) }, ...(pull ? [{ label: 'Pull request', value: `${request.id} into ${pull.base.ref}` }] : []), { label: 'Commit', value: request.head })
+  facts.push({ label: 'Who', value: wrote(change, company) }, ...(pull ? [{ label: 'Pull request', value: `${called}/${request.number} into ${pull.base.ref}` }] : []), { label: 'Commit', value: request.head })
   return makeSheet(heading, facts, changes)
 }

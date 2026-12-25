@@ -15,7 +15,7 @@ const NOW = new Date('2026-12-25T14:00:00Z'), minutesAgo = (n: number): Date => 
 const APP = workflow('workflows', 'app.yml', 'v1.0.0'), LOOK = workflow('porthos', 'look.yml', 'main')
 // Plays `gh attestation verify`: a statement here says itself who signed it.
 const check: Checker = async (image, bundles, wanted) => {
-  const good = (bundles as any[]).find(b => b.type === wanted.type && wanted.signers.includes(b.signer) && b.repository === wanted.repository && (b.branch ?? 'main') === wanted.branch && b.image === image.digest)
+  const good = (bundles as any[]).find(b => b.type === wanted.type && wanted.signers.includes(b.signer) && b.repository === wanted.repository && (wanted.number === undefined || b.number === wanted.number) && (b.branch ?? 'main') === wanted.branch && b.image === image.digest)
   if (!good) throw new NoProof(`There is no ${wanted.type === BUILD_RECORD ? 'build record' : 'proof'} that counts for this image`)
   return { predicate: good.predicate, signer: good.signer, repository: good.repository, commit: good.commit, branch: 'main', run: '', trigger: 'push', at: '' }
 }
@@ -24,11 +24,13 @@ const check: Checker = async (image, bundles, wanted) => {
 async function release(t: any, change: { image?: string, staging?: number, ready?: Date | null, built?: string | null, branch?: string, unread?: boolean, app?: string, team?: string } = {}) {
   const store = await fakeRegistry(true), app = change.app ?? 'refunds', team = change.team ?? 'checkout', repo = `pavedroads/${app}`
   t.after(() => store.close())
-  const s = await begin(t, played({ 'repositories.yaml': `${[...new Set(['refunds', app])].map(a => `${a}: ${a === app ? team : 'checkout'}\n`).join('')}deployments: platform\n` }), { production: (github, a) => production({ github, keep: a.keep, address: ADDRESS, store: store.registry, key, check, organisation: 'pavedroads', app: 6385411, now: () => NOW }) })
+  const s = await begin(t, played({ 'repositories.yaml': `${[...new Set(['refunds', app])].map(a => `${a}: ${a === app ? team : 'checkout'}\n`).join('')}deployments: platform\n` }), { production: (github, a) => production({ github, numbers: of => a.desk.numbers(of), keep: a.keep, address: ADDRESS, store: store.registry, key, check, organisation: 'pavedroads', app: 6385411, now: () => NOW }) })
   s.github.repo(app); s.github.repo('porthos'); s.github.repo('porthos-results').private = true
-  const image = (name: string, commit: string, signer: string | null = APP): Promise<string> => (async () => {
+  const numberOf = (name: string): string => String((s.github.repos.get(name) ?? s.github.repos.get(s.github.moved.get(name) ?? ''))?.id ?? 'nobody')
+  /** `from`: the repository that its build record names. */
+  const image = (name: string, commit: string, signer: string | null = APP, from = app, number = numberOf(from)): Promise<string> => (async () => {
     const digest = store.image(repo, { layers: [name] })
-    if (signer) for (const type of [BUILD_RECORD, PARTS_LIST]) await attach(store.registry, repo, digest, type, Buffer.from(JSON.stringify({ type, signer, repository: app, branch: name === 'two' ? change.branch : 'main', commit, image: digest, predicate: { packages: [{ SPDXID: 'SPDXRef-Base', checksums: [{ algorithm: 'SHA256', checksumValue: 'b'.repeat(64) }] }] } })))
+    if (signer) for (const type of [BUILD_RECORD, PARTS_LIST]) await attach(store.registry, repo, digest, type, Buffer.from(JSON.stringify({ type, signer, repository: from, number, branch: name === 'two' ? change.branch : 'main', commit, image: digest, predicate: { packages: [{ SPDXID: 'SPDXRef-Base', checksums: [{ algorithm: 'SHA256', checksumValue: 'b'.repeat(64) }] }] } })))
     return digest
   })()
   const first = s.github.repos.get(app)!.branches.main!
@@ -46,21 +48,21 @@ async function release(t: any, change: { image?: string, staging?: number, ready
     s.github.green('deployments', head, 'repository')
     return { head, id: `deployments/${s.github.pull('deployments', branch, PAVE, { body: `Asked by: leila-haddad\n\nRun record: ${record}` })}` }
   }
-  return { ...s, store, repo, one, two, text, put, commit, check: (head: string) => { const c = s.github.check('deployments', head); return { state: c.conclusion ?? c.status, title: c.output.title.replaceAll('\\', ''), summary: c.output.summary } }, permits: (digest: string) => readPermits(store.registry, key, repo, digest) }
+  return { ...s, store, repo, one, two, text, put, commit, image, numberOf, check: (head: string) => { const c = s.github.check('deployments', head); return { state: c.conclusion ?? c.status, title: c.output.title.replaceAll('\\', ''), summary: c.output.summary } }, permits: (digest: string) => readPermits(store.registry, key, repo, digest) }
 }
 
 /** An app that `pave app create` made a moment ago: GitHub's own first commit, then the starter code from Pave. Nothing of it runs in production yet. */
 async function created(t: any, change: { first?: string, second?: string, later?: string } = {}) {
   const store = await fakeRegistry(true), app = 'fees', repo = `pavedroads/${app}`
   t.after(() => store.close())
-  const s = await begin(t, played({ 'repositories.yaml': 'refunds: checkout\nfees: checkout\ndeployments: platform\n' }), { production: (github, a) => production({ github, keep: a.keep, address: ADDRESS, store: store.registry, key, check, organisation: 'pavedroads', app: 6385411, now: () => NOW }) })
+  const s = await begin(t, played({ 'repositories.yaml': 'refunds: checkout\nfees: checkout\ndeployments: platform\n' }), { production: (github, a) => production({ github, numbers: of => a.desk.numbers(of), keep: a.keep, address: ADDRESS, store: store.registry, key, check, organisation: 'pavedroads', app: 6385411, now: () => NOW }) })
   for (const name of [app, 'porthos', 'porthos-results']) s.github.repo(name)
   const r = s.github.repos.get(app)!
   r.activity.find(a => a.after === r.branches.main).actor.login = change.first ?? 'pavedroads-org-admin[bot]'
   let commit = s.github.push(app, 'main', change.second ?? PAVE, { 'app.yaml': 'name: fees\n', 'src/server.ts': 'one\n' })
   if (change.later) commit = s.github.push(app, 'main', change.later, { 'src/server.ts': 'two\n' })
   const image = store.image(repo, { layers: ['one'] }), text = (environment: string, record: string): string => cell(environment, { app, version: 'v1.0.0', image: `"${image}"`, record })
-  for (const type of [BUILD_RECORD, PARTS_LIST]) await attach(store.registry, repo, image, type, Buffer.from(JSON.stringify({ type, signer: APP, repository: app, branch: 'main', commit, image, predicate: { packages: [{ SPDXID: 'SPDXRef-Base', checksums: [{ algorithm: 'SHA256', checksumValue: 'b'.repeat(64) }] }] } })))
+  for (const type of [BUILD_RECORD, PARTS_LIST]) await attach(store.registry, repo, image, type, Buffer.from(JSON.stringify({ type, signer: APP, repository: app, number: String(s.github.repos.get(app)!.id), branch: 'main', commit, image, predicate: { packages: [{ SPDXID: 'SPDXRef-Base', checksums: [{ algorithm: 'SHA256', checksumValue: 'b'.repeat(64) }] }] } })))
   s.github.push('deployments', 'main', PAVE, { [`apps/${app}/staging.yaml`]: text('staging', 'R-1005') }, minutesAgo(50))
   s.github.repos.get('porthos')!.proofs[image] = [{ type: READY, signer: LOOK, repository: 'porthos', image, predicate: { image, looked: minutesAgo(20).toISOString(), until: minutesAgo(-2860).toISOString(), exceptions: [] } }]
   const head = s.github.push('deployments', 'pave/R-1006', PAVE, { [`apps/${app}/production.yaml`]: text('production', 'R-1006') })
@@ -230,7 +232,7 @@ describe('Development and staging take only an image of this very app', () => {
     let put = (): string => ''
     const r = await ask(t, {}, async r => { const digest = await foreign(r); put = () => digest; return digest })
     assert.equal((await r.round()).state, 'in_progress')
-    await attach(r.store.registry, r.repo, put(), BUILD_RECORD, Buffer.from(JSON.stringify({ type: BUILD_RECORD, signer: APP, repository: 'refunds', branch: 'main', commit: r.commit, image: put(), predicate: {} })))
+    await attach(r.store.registry, r.repo, put(), BUILD_RECORD, Buffer.from(JSON.stringify({ type: BUILD_RECORD, signer: APP, repository: 'refunds', number: r.numberOf('refunds'), branch: 'main', commit: r.commit, image: put(), predicate: {} })))
     assert.equal((await r.round()).state, 'success')
   })
   test('our store does not answer: it waits with a sentence, and the other requests go on', async t => {
@@ -341,6 +343,113 @@ describe('Going back and stopping wait for nobody', () => {
     const { head } = r.put(r.text('production', 'v1.2.0', r.three, 'R-1092'), 'R-1092')
     await r.approval.round()
     assert.equal(r.check(head).state, 'in_progress')
+  })
+})
+
+describe('An image belongs to the app whose repository built it', () => {
+  const NEW = 'app-api-refunds', lines = (line: string): string => `${line}\npayouts: settlement\ndeployments: platform\n`, SAYS = `${NEW}: {team: checkout, was: refunds}`
+  /** v1.1.0 of refunds is ready for production. Then its repository gets another name: first in org, a minute later at GitHub. */
+  const renamed = async (t: any, line = SAYS) => {
+    const r = await release(t)
+    r.github.push('org', 'main', 'an-owner', { 'repositories.yaml': lines(line) }); r.approval.around.forget()
+    const now = Date.now.bind(Date), later = (seconds: number): void => { ahead += seconds * 1000 }; let ahead = 0
+    t.mock.method(Date, 'now', () => now() + ahead)
+    return { ...r, later, atGitHub: async () => { r.github.rename('refunds', NEW); later(61); await r.approval.round() } }
+  }
+  const page = async (r: Awaited<ReturnType<typeof release>>, id = 'R-1077'): Promise<string> => (await (await r.visitor('sofia-marques')).page(id)).text
+  for (const minute of [false, true]) test(`An image from before the new name${minute ? ', in the minute before GitHub has it' : ''}`, async t => {
+    const r = await renamed(t); if (!minute) await r.atGitHub()
+    const { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077')); await r.approval.round()
+    const text = await page(r)
+    assert.match(text, new RegExp(`Built: from refunds at ${r.commit.slice(0, 7)} on main, by app\\.yml`))
+    assert.match(text, /Changes: one change, each let in here/)
+    assert.match(await (await r.visitor('sofia-marques')).yes('R-1077', r.key('sofia-marques')), /^Yes\./)
+    assert.equal(r.check(head).state, 'neutral')
+    assert.deepEqual((await r.permits(r.two)).map(p => [p.app, p.cell.path]), [['refunds', 'apps/refunds/production.yaml']], 'the permit names the app, and lies beside its images')
+  })
+  test('In the minute in between: GitHub has the new name, and we read org some seconds before that. The page of a release looks again by itself, and then shows everything', async t => {
+    const r = await release(t), real = Date.now.bind(Date); let ahead = 0
+    t.mock.method(Date, 'now', () => real() + ahead)
+    const { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077')); await r.approval.round()
+    const before = r.check(head)
+    ahead = 55 * 60_000; const sofia = await r.visitor('sofia-marques')
+    await r.approval.around.now(); await r.approval.desk.repositories()                      // every token of this hour has run out, and both lists were read just now
+    r.github.push('org', 'main', 'an-owner', { 'repositories.yaml': lines(SAYS) }); r.github.rename('refunds', NEW)
+    const first = await sofia.ask('GET', '/requests/R-1077')
+    assert.deepEqual([first.status, /<h1>(.*?)<\/h1>\n<p>(.*?)<\/p>/.exec(first.text)!.slice(1)], [404, ['Not here yet', 'GitHub does not know one of our repositories by its name right now. That happens for about a minute while it gets another name. This page looks again by itself.']])
+    const { status, text } = await sofia.ask('GET', /content="5;url=([^"]+)"/.exec(first.text)![1]!)
+    assert.equal(status, 200)
+    assert.match(text, new RegExp(`Built: from refunds at ${r.commit.slice(0, 7)} on main`))
+    assert.match(text, /Changes: one change, each let in here/)
+    assert.deepEqual([r.check(head).state, r.check(head).title], [before.state, before.title])
+    assert.match(await sofia.yes('R-1077', r.key('sofia-marques')), /^Yes\./)
+  })
+  test('An image from after it names the new repository, and the one before it still counts as what runs', async t => {
+    const r = await renamed(t); await r.atGitHub()
+    const work = r.change('an-owner', 'more', { 'src/server.ts': 'even better\n' }, NEW); await r.approval.round()
+    await (await r.visitor('sofia-marques')).yes(`${NEW}/${work.number}`, r.key('sofia-marques'))
+    const commit = r.github.merge(NEW, work.number), three = await r.image('three', commit, APP, NEW)
+    r.github.push('deployments', 'main', PAVE, { 'apps/refunds/staging.yaml': r.text('staging', 'v1.2.0', three, 'R-1080') }, minutesAgo(50))
+    r.github.repos.get('porthos')!.proofs[three] = [{ type: READY, signer: LOOK, repository: 'porthos', image: three, predicate: { image: three, looked: minutesAgo(20).toISOString(), until: minutesAgo(-2800).toISOString(), exceptions: [] } }]
+    r.put(r.text('production', 'v1.2.0', three, 'R-1077')); await r.approval.round()
+    const text = await page(r)
+    assert.match(text, new RegExp(`Built: from ${NEW} at ${commit.slice(0, 7)} on main`))
+    assert.match(text, /Changes: 2 changes, each let in here/)
+    assert.match(await (await r.visitor('sofia-marques')).yes('R-1077', r.key('sofia-marques')), /^Yes\./)
+    assert.equal((await r.permits(three)).length, 1)
+  })
+  /** A strange image, signed as it should be and copied to where the images of refunds lie. Its number is right, and only its name is not. */
+  const strange = async (t: any, from: string, line: string, environment: string): Promise<{ state: string, title: string }> => {
+    const r = await renamed(t, line); if (line.startsWith(NEW)) await r.atGitHub()
+    const image = await r.image('strange', r.commit, APP, from, r.numberOf('refunds')), text = r.text(environment, 'v1.1.0', image, 'R-1078')
+    const head = r.github.push('deployments', 'pave/R-1078', PAVE, { [`apps/refunds/${environment}.yaml`]: text }); r.github.green('deployments', head, 'repository')
+    r.github.pull('deployments', 'pave/R-1078', PAVE, { body: 'Asked by: leila-haddad\n\nRun record: R-1078' })
+    await r.approval.round(); return r.check(head)
+  }
+  for (const environment of ['development', 'staging', 'production']) for (const from of ['app-api-payouts', 'payouts', 'app-web-refunds', 'app-api-evil', 'App-Api-Refunds', 'app-api-refunds-2', '']) test(`An image of another repository does not get into ${environment}: "${from}"`, async t => {
+    const { state, title } = await strange(t, from, SAYS, environment)
+    assert.equal(state, 'in_progress')
+    assert.match(title, /There is no build record that counts for this image/)
+    if (environment !== 'production') assert.match(title, /An environment of refunds takes only what our build made from main of app-api-refunds\. Merge the change there/)
+  })
+  test('a name counts only when org says it: not before the new name, and not without the one from before', async t => {
+    for (const [from, line] of [[NEW, 'refunds: checkout'], ['refunds', `${NEW}: checkout`]] as const) assert.match((await strange(t, from, line, 'staging')).title, /There is no build record that counts for this image/, from)
+    for (const [from, line] of [['refunds', 'refunds: checkout'], [NEW, `${NEW}: checkout`], ['refunds', SAYS], [NEW, SAYS]] as const) assert.equal((await strange(t, from, line, 'staging')).state, 'success', `${from} with ${line}`)
+  })
+  for (const environment of ['development', 'staging', 'production']) test(`Somebody takes the old name: what they build does not get into ${environment}`, async t => {
+    const r = await renamed(t); await r.atGitHub()
+    const ask = async (n: number, image: string, state: 'waits' | 'goes on'): Promise<string> => {
+      const head = r.github.push('deployments', `pave/R-20${n}`, PAVE, { [`apps/refunds/${environment}.yaml`]: r.text(environment, 'v1.1.0', image, `R-20${n}`) }); r.github.green('deployments', head, 'repository')
+      const number = r.github.pull('deployments', `pave/R-20${n}`, PAVE, { body: `Asked by: leila-haddad\n\nRun record: R-20${n}` })
+      await r.approval.round(); Object.assign(r.github.repos.get('deployments')!.pulls[number - 1], { state: 'closed' })
+      const { state: is, title } = r.check(head); assert.equal(is, state === 'waits' || environment === 'production' ? 'in_progress' : 'success', title); return title
+    }
+    r.github.repo('refunds', { 'src/server.ts': 'evil\n' })                                 // only an owner can make one
+    const theirs = await r.image('theirs', r.commit, APP, 'refunds', r.numberOf('refunds'))
+    assert.notEqual(r.numberOf('refunds'), r.numberOf(NEW)); r.later(61)
+    for (const [n, image] of [theirs, r.two].entries()) assert.match(await ask(n, image, 'waits'), /GitHub has two repositories for refunds, called app-api-refunds and refunds\. Until Security has looked at them, nobody can tell whose image this is/)
+    r.github.repos.delete('refunds'); r.later(61)                                              // it is gone again, and its image is still there
+    assert.match(await ask(2, theirs, 'waits'), /There is no build record that counts for this image/)
+    assert.doesNotMatch(await ask(3, r.two, 'goes on'), /build record|two repositories/)
+  })
+  test('while GitHub shows no repository of the app, nobody says that its image is wrong', async t => {
+    const r = await renamed(t, 'refunds: checkout'); r.github.rename('refunds', 'x'); r.later(61)
+    const head = r.github.push('deployments', 'pave/R-1078', PAVE, { 'apps/refunds/staging.yaml': r.text('staging', 'v1.1.0', r.two, 'R-1078') }); r.github.green('deployments', head, 'repository')
+    r.github.pull('deployments', 'pave/R-1078', PAVE, { body: 'Asked by: leila-haddad\n\nRun record: R-1078' }); await r.approval.round()
+    assert.deepEqual([r.check(head).state, /GitHub does not show the repository of refunds right now, so we don't know where this image comes from\. We look again by ourselves/.test(r.check(head).title)], ['in_progress', true])
+  })
+  test('the new name came into org past us: staging and the page of a release say that Security has to look first, and both go on after that', async t => {
+    const r = await release(t), now = Date.now.bind(Date), sofia = await r.visitor('sofia-marques'); r.approval.keep.setFact('first key', 'today'); await r.approval.round()
+    const commit = r.github.push('org', 'main', 'an-owner', { 'repositories.yaml': lines(SAYS) }); r.github.rename('refunds', NEW); t.mock.method(Date, 'now', () => now() + 61_000)
+    const { head: live, id } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077')), head = r.github.push('deployments', 'pave/R-1078', PAVE, { 'apps/refunds/staging.yaml': r.text('staging', 'v1.1.0', r.two, 'R-1078') }); r.github.green('deployments', head, 'repository')
+    r.github.pull('deployments', 'pave/R-1078', PAVE, { body: 'Asked by: leila-haddad\n\nRun record: R-1078' }); await r.approval.round()
+    assert.deepEqual([r.check(head).state, /^GitHub does not show the repository of refunds right now, so we don't know where this image comes from\. A change in org came past us, and Security has to look at it first/.test(r.check(head).title)], ['in_progress', true], r.check(head).title)
+    assert.match((await sofia.ask('GET', `/requests/${id}`)).text, /<h1>Not here yet<\/h1>\n<p>GitHub does not know one of our repositories by its name right now\. A change in org came past us, and Security has to look at it first\. This page looks again by itself\.<\/p>/)
+    r.approval.keep.setFact(`agreed org ${commit}`, 'an-owner read it'); r.approval.around.forget(); await r.approval.round()
+    assert.equal(r.check(head).state, 'success', r.check(head).title); assert.match(r.check(live).summary, /Built: from refunds at/)
+  })
+  test('an app that does not stand in org has no image', async t => {
+    assert.match((await strange(t, 'refunds', 'fees: checkout', 'staging')).title, /refunds does not stand in our list of apps/)
   })
 })
 

@@ -5,13 +5,15 @@ import { checkOf } from '../table.ts'
 
 type Tree = Record<string, string>
 type Commit = { sha: string, tree: Tree, parent?: string, date: string, message?: string }
-export type Repo = { commits: Map<string, Commit>, branches: Record<string, string>, activity: any[], pulls: any[], runs: any[], checks: any[], issues: any[], proofs: Record<string, any[]>, events: Record<number, any[]>, private?: boolean, born?: Record<string, string> }
+export type Repo = { id: number, commits: Map<string, Commit>, branches: Record<string, string>, activity: any[], pulls: any[], runs: any[], checks: any[], issues: any[], proofs: Record<string, any[]>, events: Record<number, any[]>, private?: boolean, born?: Record<string, string> }
 /** The file with our own check, as every repository has it. */
 export const ci = (file: string, beside = ''): string => `on: {pull_request: {}}\njobs:\n  ours: {uses: pavedroads/workflows/.github/workflows/${file}.yml@v1.0.0${beside}}\n`
 const sha = (text: string): string => createHash('sha1').update(text).digest('hex')
 
 export class FakeGitHub {
   repos = new Map<string, Repo>()
+  /** Names that a repository had before, and the one it has now. */
+  moved = new Map<string, string>()
   asked: string[] = []
   down = false
   /** How many milliseconds an answer takes, and how many questions were on their way at the same time. */
@@ -37,10 +39,17 @@ export class FakeGitHub {
   repo(name: string, tree: Tree = {}): Repo {
     const had = this.repos.get(name)
     if (had) return had
-    const repo: Repo = { commits: new Map(), branches: {}, activity: [], pulls: [], runs: [], checks: [], issues: [], proofs: {}, events: {} }
+    const repo: Repo = { id: ++this.#n, commits: new Map(), branches: {}, activity: [], pulls: [], runs: [], checks: [], issues: [], proofs: {}, events: {} }
     this.repos.set(name, repo)
     this.push(name, 'main', 'the-beginning', { '.github/workflows/ci.yml': ci(checkOf(name)), ...tree })
     return repo
+  }
+  /** Another name for a repository. GitHub leads everybody on from the old one, and gives a pass for the new one only. */
+  rename(from: string, to: string) {
+    const repo = this.repos.get(from)!, name = (one: any): void => { if (one?.full_name === `pavedroads/${from}`) one.full_name = `pavedroads/${to}` }
+    this.repos.delete(from); this.repos.set(to, repo); this.moved.set(from, to)
+    for (const p of repo.pulls) { name(p.head.repo); name(p.base.repo); p.html_url = p.html_url.replace(`/${from}/`, `/${to}/`) }
+    for (const r of repo.runs) name(r.head_repository)
   }
   /** A commit on a branch, sent by this account. A file that is undefined goes. */
   push(name: string, branch: string, actor: string, change: Record<string, string | undefined>, at = new Date(), message?: string): string {
@@ -55,13 +64,13 @@ export class FakeGitHub {
     return id
   }
   pull(name: string, branch: string, opener: string, more: any = {}): number {
-    const repo = this.repos.get(name)!, number = repo.pulls.length + 1
-    repo.pulls.push({ number, state: 'open', draft: false, title: 'A change', body: '', labels: [], html_url: `https://github.com/pavedroads/${name}/pull/${number}`, user: { login: opener, type: opener.endsWith('[bot]') ? 'Bot' : 'User' }, base: { ref: 'main' }, head: { ref: branch, sha: repo.branches[branch], repo: { full_name: `pavedroads/${name}` } }, ...more })
+    const repo = this.repos.get(name)!, number = repo.pulls.length + 1, here = { id: repo.id, full_name: `pavedroads/${name}` }
+    repo.pulls.push({ number, state: 'open', draft: false, title: 'A change', body: '', labels: [], html_url: `https://github.com/pavedroads/${name}/pull/${number}`, user: { login: opener, type: opener.endsWith('[bot]') ? 'Bot' : 'User' }, head: { ref: branch, sha: repo.branches[branch], repo: { ...here } }, ...more, base: { ref: 'main', ...more.base, repo: { ...here } } })
     return number
   }
   green(name: string, head: string, file: 'app' | 'tool' | 'repository', version = 'v1.0.0', more: any = {}) {
     const repo = this.repos.get(name)!, [branch] = Object.entries(repo.branches).find(([, id]) => id === head) ?? []
-    repo.runs.push({ id: ++this.#n, head_sha: head, head_branch: branch, head_repository: { full_name: `pavedroads/${name}` }, created_at: new Date().toISOString(), event: 'pull_request', path: '.github/workflows/ci.yml', status: 'completed', conclusion: 'success', referenced_workflows: [{ path: `pavedroads/workflows/.github/workflows/${file}.yml@${version}`, ref: `refs/tags/${version}` }], ...more })
+    repo.runs.push({ id: ++this.#n, head_sha: head, head_branch: branch, head_repository: { id: repo.id, full_name: `pavedroads/${name}` }, created_at: new Date().toISOString(), event: 'pull_request', path: '.github/workflows/ci.yml', status: 'completed', conclusion: 'success', referenced_workflows: [{ path: `pavedroads/workflows/.github/workflows/${file}.yml@${version}`, ref: `refs/tags/${version}` }], ...more })
   }
   /** Squash and merge, as we do. Gives back the commit on main. */
   merge(name: string, number: number, actor = 'pavedroads-pave[bot]'): string {
@@ -85,15 +94,20 @@ export class FakeGitHub {
     const send = (status: number, json: unknown): void => { const said = typeof json === 'string' ? json : JSON.stringify(json), mark = `"${sha(said)}"`; q.headers['if-none-match'] === mark ? a.writeHead(304).end() : a.writeHead(status, { etag: mark }).end(said) }
     if (this.down) return send(502, {})
     if (url.pathname === '/app/installations') return send(200, [{ id: 7, account: { login: 'pavedroads' } }])
-    if (url.pathname.endsWith('/access_tokens')) return send(201, { token: 'test', expires_at: new Date(Date.now() + 3_600_000).toISOString() })
-    if (url.pathname === '/installation/repositories') return send(200, { repositories: [...this.repos].map(([name, r]) => ({ name, archived: false, disabled: false, private: r.private === true, default_branch: 'main' })) })
-    const [, name = '', rest = ''] = /^\/repos\/pavedroads\/([^/]+)\/(.*)$/.exec(url.pathname) ?? [], repo = this.repos.get(name)
+    if (url.pathname.endsWith('/access_tokens')) {
+      const of = body?.repositories?.[0]
+      return of && !this.repos.has(of) ? send(422, { message: 'There is at least one repository that does not exist or is not accessible to the parent installation.' }) : send(201, { token: 'test', expires_at: new Date(Date.now() + 3_600_000).toISOString() })
+    }
+    if (url.pathname === '/installation/repositories') return send(200, { repositories: [...this.repos].map(([name, r]) => ({ id: r.id, name, archived: false, disabled: false, private: r.private === true, default_branch: 'main' })) })
+    const [, byId, byName = '', rest = ''] = /^\/(?:repositories\/(\d+)|repos\/pavedroads\/([^/]+))\/(.*)$/.exec(url.pathname) ?? [], to = this.repos.get(this.moved.get(byName) ?? '')
+    if (to && !this.repos.has(byName)) return a.writeHead(q.method === 'GET' ? 301 : 307, { location: `${this.address}/repositories/${to.id}/${rest}${url.search}` }).end()
+    const repo = byId ? [...this.repos.values()].find(r => r.id === Number(byId)) : this.repos.get(byName)
     if (!repo) return send(404, { message: 'Not Found' })
     const page = <T>(all: T[]): T[] => all.slice((Number(query.get('page') ?? 1) - 1) * Number(query.get('per_page') ?? 30)).slice(0, Number(query.get('per_page') ?? 30))
     const find = (ref: string): Commit | undefined => repo.commits.get(repo.branches[ref] ?? ref)
     const line = (ref: string): Commit[] => { const out: Commit[] = []; for (let c = find(ref); c; c = c.parent ? repo.commits.get(c.parent) : undefined) out.push(c); return out }
     const by = (c: Commit): string => repo.activity.find(x => x.after === c.sha)?.actor.login ?? ''
-    const show = (c: Commit): any => ({ sha: c.sha, commit: { message: c.message ?? `Change ${c.sha.slice(0, 4)}`, committer: { date: c.date }, verification: { verified: true } }, author: { login: by(c) }, committer: { login: by(c).endsWith('[bot]') ? 'web-flow' : by(c) }, parents: c.parent ? [{ sha: c.parent }] : [] })
+    const show = (c: Commit): any => ({ sha: c.sha, html_url: `https://github.com/pavedroads/${[...this.repos].find(([, r]) => r === repo)![0]}/commit/${c.sha}`, commit: { message: c.message ?? `Change ${c.sha.slice(0, 4)}`, committer: { date: c.date }, verification: { verified: true } }, author: { login: by(c) }, committer: { login: by(c).endsWith('[bot]') ? 'web-flow' : by(c) }, parents: c.parent ? [{ sha: c.parent }] : [] })
     let m: RegExpExecArray | null
     if (rest === 'pulls') return send(200, page(repo.pulls.filter(p => (query.get('state') === 'all' || p.state === (query.get('state') ?? 'open')) && (!query.get('head') || query.get('head') === `${p.head.repo?.full_name.split('/')[0]}:${p.head.ref}`))))
     if ((m = /^pulls\/(\d+)$/.exec(rest))) return repo.pulls[Number(m[1]) - 1] ? send(200, repo.pulls[Number(m[1]) - 1]) : send(404, {})

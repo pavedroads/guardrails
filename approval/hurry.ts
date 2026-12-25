@@ -9,7 +9,7 @@ import type { GitHub, Rights } from './github.ts'
 import { approvers, readers } from './judge.ts'
 import type { Keep } from './keep.ts'
 import { type Passkeys, Refused } from './passkeys.ts'
-import type { Lists, Request } from './requests.ts'
+import { digestsOf, type Lists, type Request } from './requests.ts'
 import { makeSheet, plain, type Sheet } from './sheet.ts'
 import { full, list } from './words.ts'
 import type { Around, World } from './world.ts'
@@ -136,7 +136,7 @@ export class Hurry {
     if (what === 'block') {
       if (!DIGEST.test(about)) return undefined
       const at = (await this.places()).filter(p => p.image === about), app = at[0]?.app, version = at[0]?.version, name = app ? `${app} ${version}` : `the image ${about.slice(7, 19)}`
-      const invented = app !== undefined && company.teams.get(company.repositories.get(app) ?? '')?.invented === true
+      const invented = app !== undefined && company.teams.get(company.apps.get(app)?.team ?? '')?.invented === true
       const refusal = !security ? `No. Only Security blocks an image. ${ask}` : had || world.lists.blocked.includes(about) ? `${name[0]!.toUpperCase()}${name.slice(1)} is blocked already.` : standIn && !invented ? 'No. You are played in a rehearsal, so you can block images of invented teams only.' : undefined
       return {
         what, about, heading: `Block ${name}`, button: `Block ${name}`, why: `Why must ${name} start nowhere?`, more: app ? { app, version: version! } : {}, ...(refusal ? { refusal } : {}),
@@ -215,7 +215,7 @@ export class Hurry {
     this.#after()
     // Their no counts for the request as it stands now too, when its text has changed since the yes.
     const now = !a ? undefined : repository ? (await this.desk.one(repository, Number(number)).catch(() => undefined))?.request : this.desk.open.get(a.request)?.request
-    if (now && now.sheet.digest !== a.digest) no(now.sheet.digest, now.head, now.sheet.text)
+    if (now && !digestsOf(now).includes(a.digest)) no(now.sheet.digest, now.head, now.sheet.text)
     if (repository) await this.desk.one(repository, Number(number)).then(seen => seen && this.desk.settle(seen)).catch(() => { /* the next round does it */ })
     return e
   }
@@ -375,7 +375,7 @@ export class Hurry {
 
   issue(e: Event, company: Company): { repository: string, title: string, body: string, assignees: string[] } {
     const { address, site = 'https://pavedroads.dev' } = this.#o, security = (company.teams.get('security')?.members ?? []).filter(m => !m.away && m.role === 'security').map(m => m.name)
-    const team = e.what === 'block' ? company.repositories.get(e.more.app ?? '') : e.more.team, lead = company.teams.get(team ?? '')?.lead, leads = (e.more.leads ?? []).filter(name => ![...company.teams.values()].some(t => t.members.some(m => m.name === name && m.away)))
+    const blocked = e.what === 'block' ? company.apps.get(e.more.app ?? '') : undefined, team = e.what === 'block' ? blocked?.team : e.more.team, lead = company.teams.get(team ?? '')?.lead, leads = (e.more.leads ?? []).filter(name => ![...company.teams.values()].some(t => t.members.some(m => m.name === name && m.away)))
     // Whoever answers for an agent is called for it, and Security beside them.
     const tell = e.what === 'agent' && leads.length ? [...new Set([...leads, ...security])] : e.what === 'not-me' || !lead ? [...security, ...company.owners] : [lead]
     // A rehearsal calls no real person at night.
@@ -389,7 +389,7 @@ export class Hurry {
       'not-me': ['Alarm: something for Security', 'Somebody says that a yes with their name was not theirs. Please look at once.', 'Call them, by voice. Read what came in with that yes. When you know that it is them again, confirm a passkey of theirs. That ends this.', 'do/that-was-not-me'],
     } as const)[e.what]
     return {
-      repository: { out: 'org', block: e.more.app && company.repositories.has(e.more.app) ? e.more.app : 'guardrails', agent: 'agents', 'not-me': 'guardrails' }[e.what], title: `${title}${e.standIn ? ' (rehearsal)' : ''}`, assignees: real,
+      repository: { out: 'org', block: blocked?.repository ?? 'guardrails', agent: 'agents', 'not-me': 'guardrails' }[e.what], title: `${title}${e.standIn ? ' (rehearsal)' : ''}`, assignees: real,
       body: `${says} Who and why is told behind our sign-in only: ${address}/hurry/${e.n}\n\n**What to do now:** ${now} More: ${site}/${page}/\n\nFor: ${list([...named, ...real.map(a => `@${a}`)], 'and') || 'Security'}. It closes by itself when it is over.\n\n<!-- in a hurry ${e.n} ${e.at} -->`,
     }
   }

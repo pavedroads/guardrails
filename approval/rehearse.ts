@@ -41,9 +41,10 @@ export class Visit {
     if (done.status !== 303) throw new Error(`we were not signed in: ${done.status}`)
   }
 
-  /** The page of a request, and the digest of the text that a key would sign. */
+  /** The page of a request, and the digest of the text that a key would sign. An address with the name from before leads on to the one of today. */
   async page(request: string): Promise<{ status: number, text: string, id: string, digest: string }> {
-    const { status, text } = await this.ask('GET', `/requests/${request}`)
+    const first = await this.ask('GET', `/requests/${request}`), to = first.status === 303 && first.headers.location?.startsWith('/requests/') ? first.headers.location : undefined
+    const { status, text } = to ? await this.ask('GET', to) : first
     return { status, text, id: /data-request="([^"]+)"/.exec(text)?.[1] ?? '', digest: /data-digest="([0-9a-f]{64})"/.exec(text)?.[1] ?? '' }
   }
   async #post(path: string, body: object): Promise<any> {

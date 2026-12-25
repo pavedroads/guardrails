@@ -9,8 +9,8 @@ import { answerLook } from './look-answer.ts'
 import { clock } from './page.ts'
 import { type Key, permitImage, permitSecret } from './permit.ts'
 import { BUILD_RECORD, CannotLook, type Checker, NoProof, PARTS_LIST, READY, type Statement, besideImage, workflow } from './proofs.ts'
-import { type Registry, isDigest } from './registry.ts'
-import { PAVE, type Request } from './requests.ts'
+import { Missing, type Registry, isDigest } from './registry.ts'
+import { type Cell, PAVE, type Request } from './requests.ts'
 import { plain } from './sheet.ts'
 import { PERMIT, pae } from './statement.ts'
 import { type VersionAsk, versionLooks } from './tool.ts'
@@ -57,6 +57,18 @@ export function production({ github, keep, address, store, key, check, organisat
     if (good.size > 500) good.clear()
     good.set(known, said)
     return said
+  }
+
+  /** An image belongs to an app only when our shared build made it from main of this very repository. The name in the file alone says nothing. */
+  async function own({ app, image }: Cell, world: World): Promise<Proof[]> {
+    if (!isDigest(image)) return []
+    const way = `An environment of ${app} takes only what our build made from main of ${app}. Merge the change there, and Pave brings the right image by itself`
+    try {
+      return [fine('Built', `from ${app} at ${(await record(app, image, world, BUILD_RECORD)).commit.slice(0, 7)} on main`)]
+    } catch (error) {
+      if (error instanceof NoProof) return [holds('Built', `${error.message.replace(/\.$/, '')}. ${way}`)]
+      return [holds('Built', error instanceof Missing && error.status === 404 ? `This image is not among the images of ${app} in our store. ${way}` : 'We can\'t read our store right now, so we don\'t know where this image comes from. We look again by ourselves')]
+    }
   }
 
   /** Has everything between the two versions had its yes? */
@@ -151,7 +163,7 @@ export function production({ github, keep, address, store, key, check, organisat
   }
 
   return {
-    look, version: versionLooks({ github, keep, address, store, check, organisation, app }),
+    look, own, version: versionLooks({ github, keep, address, store, check, organisation, app }),
     // Only the version goes back. A door or any other line that is new with it needs its yes like any other release.
     async back(cell) {
       const was = cell.before && (await healthy(cell.path)).find(h => h.image === cell.image)

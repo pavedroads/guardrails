@@ -388,7 +388,7 @@ describe('Only what came through here counts', () => {
     await s.approval.round()
     assert.deepEqual(past(), [{ repository: 'deployments', commit }])
     const amara = await s.visitor('amara-mensah')
-    assert.match((await amara.ask('GET', '/')).text, /in deployments came past us\. Nobody said yes to it here, and the clusters follow it all the same\. Security reads it now, and takes it back when nobody knows it\. <a href="[^"]+\/alarms\/commit-came-past-us\/">What to do now<\/a>/)
+    assert.match((await amara.ask('GET', '/')).text, /in deployments came past us\. Nobody said yes to it here, and the clusters follow it all the same\. Security reads it now, and takes it back when nobody knows it\. <a href="\/requests\/deployments\/[0-9a-f]{40}">Read it here<\/a>\. <a href="[^"]+\/alarms\/commit-came-past-us\/">What to do now<\/a>/)
     assert.equal((await s.approval.around.now()).company.repositories.get('refunds'), 'checkout', 'and everything else goes on')
   })
   const BAD: [string, string, string][] = [['yaml that nobody can read', 'teams/merchants.yaml', 'members: {ines-carvalho: approver\n'], ['a name that stands there twice', 'teams/merchants.yaml', teamText('merchants', m => `${m}, Ines-Carvalho: product`)], ['no list at all', 'accounts.yaml', 'nobody\n'], ['one repository twice', 'repositories.yaml', `${files().get('repositories.yaml')}Refunds: settlement\n`]]

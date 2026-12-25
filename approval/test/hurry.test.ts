@@ -10,16 +10,17 @@ import { files, teamText } from './people.ts'
 const OTHER = `sha256:${'b'.repeat(64)}`
 /** One pave-approval, a Pave that only listens, and an image that the clusters run. */
 async function hour(t: any, org: Record<string, string> = {}) {
-  const heard: any[] = [], permits: string[] = [], it = { silent: false, old: false, records: [] as any[] }
+  const heard: any[] = [], permits: string[] = [], it = { silent: false, old: false, records: [] as any[], went: undefined as undefined | ((paper: any) => object) }
+  let papers = 0
   const pave: Pave = {
     async call(_, path, body) {
       if (it.silent) throw new Error('nobody there')
-      if (path === '/v1/approval/orders') { const paper = JSON.parse((body as any).paper); heard.push(paper); return Response.json({ paper: 'x', ...(paper.to === 'pave' && !it.old ? { record: `R-${2000 + heard.length}`, ...(paper.order === 'not-me' ? { back: 'R-1099' } : {}) } : {}) }, { status: 202 }) }
+      if (path === '/v1/approval/orders') { const paper = JSON.parse((body as any).paper); heard.push(paper); return Response.json({ paper: 'x', ...(paper.to === 'pave' && !it.old ? { record: `R-${2000 + heard.length}`, ...(paper.order === 'not-me' ? { back: 'R-1099' } : {}) } : {}), ...(paper.to === 'people' ? it.went?.(paper) : {}) }, { status: 202 }) }
       if (path === '/v1/approval/asks') return Response.json([])
       if (path.startsWith('/v1/approval/records')) return Response.json([...heard.map((h, i) => ({ record: `R-${2001 + i}`, asked: { person: h.by, at: '2026-12-25T10:00:00Z' } })), { record: 'R-1500', asked: { person: 'another-owner', at: '2026-12-25T10:00:00Z' } }, ...it.records])
       return Response.json({})
     },
-    order: async (name, by, order = 'out') => JSON.stringify({ to: 'people', order, name, by }), hurry: async order => JSON.stringify({ to: 'pave', ...order }),
+    order: async (name, by, order = 'out') => JSON.stringify({ to: 'people', order, name, by, paper: ++papers }), hurry: async order => JSON.stringify({ to: 'pave', ...order }),
   }
   const s = await begin(t, played(org), { pave, production: () => ({ look: async () => [], own: async () => [], back: async () => undefined, permit: async (seen: Seen) => { permits.push(seen.request.cell!.image); return 'a permit' }, answer: async () => ({}), practice: async () => false }) })
   s.github.repo('payments')
@@ -51,6 +52,12 @@ async function owners(s: Awaited<ReturnType<typeof hour>>, names = ['an-owner', 
   s.approval.around.forget()
 }
 const TWO = { 'strong-accounts.yaml': 'github: {platform: an-owner, security: another-owner}\n' }
+/** Pave opens a pull request, and our other checks are green. */
+const pull = (s: Awaited<ReturnType<typeof hour>>, repository: string, tree: Record<string, string>, record: string): { id: string, head: string } => {
+  const head = s.github.push(repository, `pave/${record}`, PAVE, tree)
+  s.github.green(repository, head, repository === 'org' ? 'repository' : 'tool')
+  return { id: `${repository}/${s.github.pull(repository, `pave/${record}`, PAVE, { body: `Run record: ${record}` })}`, head }
+}
 
 describe('Going back and stopping wait for nobody', () => {
   test('That was not me', async t => {
@@ -146,7 +153,7 @@ describe('Going back and stopping wait for nobody', () => {
     assert.match(page, /<button type="button" id="go" class="stop">Put Owen Price out<\/button>/)
     assert.equal((await amara.touch('/hurry/out/owen-price', ' ')).say, 'Say in a few words why. Others have to understand it later.')
     const { status, say, to } = await amara.touch('/hurry/out/owen-price')
-    assert.deepEqual([status, say], [200, 'Owen Price is out.'])
+    assert.deepEqual([status, say], [200, 'Owen Price is out here. The next page says when their sign-in has closed.'])
     // From the same second: no page, no key, no yes, and nobody waits for them.
     assert.deepEqual([(await owen.v.ask('GET', '/')).status, s.approval.passkeys.keysOf('owen-price', true).length], [403, 0])
     await s.approval.round()
@@ -235,19 +242,20 @@ describe('What works while Pave is down', () => {
     const s = await hour(t), amara = await s.person('amara-mensah'), owen = await s.person('owen-price')
     s.it.silent = true; s.github.down = true
     const { say, to } = await amara.touch('/hurry/out/owen-price')
-    assert.equal(say, 'Owen Price is out.')
+    assert.equal(say, 'Owen Price is out here. The next page says when their sign-in has closed.')
     assert.deepEqual([(await owen.v.ask('GET', '/')).status, (await s.approval.around.now()).company.teams.get('checkout')!.members.find(m => m.name === 'owen-price')!.away], [403, true])
     assert.match(await amara.page(to!), /<b>Waits<\/b> Told: /)
     assert.equal((await amara.v.ask('GET', '/hurry/block')).status, 200)
   })
-  test('let in again before Pave is back: nothing goes out late', async t => {
+  test('let in again before Pave is back: nobody is put out late, and an order that may have arrived is followed by the one that opens', async t => {
     const s = await hour(t), amara = await s.person('amara-mensah')
     s.it.silent = true
     const { to } = await amara.touch('/hurry/out/owen-price')
     await amara.touch(to!); await (await s.person('daniel-cho')).touch(to!)
     s.it.silent = false
     await s.later(); await s.later()
-    assert.deepEqual(s.heard, [])
+    assert.deepEqual(s.heard.map(h => [h.to, h.order, h.by]), [['people', 'in', 'amara-mensah and daniel-cho']])
+    assert.match(await amara.page(to!), /Sign-in: It was over before the sign-in had done it/)
   })
   test('GitHub is silent from the first touch until it is over: nobody is called late, and nothing is said that did not happen', async t => {
     const s = await hour(t), amara = await s.person('amara-mensah')
@@ -273,17 +281,115 @@ describe('What works while Pave is down', () => {
   })
 })
 
+describe('The page says how far the sign-in is, and never more than is true', () => {
+  const plain = (html: string): string => html.slice(html.indexOf('<main>')).replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ')
+  const people = (s: Awaited<ReturnType<typeof hour>>): [string, number][] => s.heard.filter(h => h.to === 'people').map(h => [h.order, h.paper])
+  const older = (s: Awaited<ReturnType<typeof hour>>, what: 'since' | 'ends'): void => { s.approval.keep.db.prepare(`UPDATE hurry_orders SET ${what} = ? WHERE went IS NULL OR went = 'refused'`).run(new Date(Date.now() - 90_000).toISOString()) }
+  test('on its way, too slow, and done: the same order until its time is over, and then a new one', async t => {
+    const s = await hour(t), amara = await s.person('amara-mensah')
+    s.it.went = () => ({ state: 'waits' })
+    const { to } = await amara.touch('/hurry/out/owen-price')
+    await s.later(); await s.later()
+    assert.match(plain(await amara.page(to!)), /Owen Price is out here, and their sign-in is still open .*Waits Sign-in: still open\. The order is on its way since \d\d:\d\d UTC/)
+    assert.doesNotMatch(plain(await amara.page(to!)), /Do this now/)
+    assert.match(plain(await amara.page('/hurry')), /Stopped now Owen Price is out here, and their sign-in is still open/)
+    assert.deepEqual([...new Set(people(s).map(String))], ['out,1'], 'the same paper each time')
+    older(s, 'since')
+    assert.match(plain(await amara.page(to!)), /still open\. The order waits since \d\d:\d\d UTC, because the sign-in does not answer .*Do this now Whoever has their laptop can still sign in\. Do not wait: .*main\.ts out owen-price amara-mensah .*In a hurry/)
+    s.it.silent = true; await s.later()
+    assert.match(plain(await amara.page(to!)), /because Pave does not answer/)
+    s.it.silent = false; older(s, 'ends'); await s.later()
+    assert.deepEqual(people(s).at(-1), ['out', 2], 'its time was over, and they are not out yet')
+    s.it.went = () => ({ state: 'done', at: '2026-12-25T05:41:07.000Z' })
+    await s.later()
+    const said = plain(await amara.page(to!)), heard = s.heard.length
+    assert.match(said, /^ ?Owen Price is out 0?\d.*Done Sign-in: closed since 05:41 UTC\. A pass that they still hold ends by itself within ten minutes/)
+    assert.doesNotMatch(said, /Waits|Do this now/)
+    await s.later(); await s.later()
+    assert.equal(s.heard.length, heard, 'what is done is not asked again')
+  })
+  test('each round looks after a door that is still open, however often it was in vain', async t => {
+    const s = await hour(t), amara = await s.person('amara-mensah')
+    s.it.went = () => ({ state: 'waits' })
+    await amara.touch('/hurry/out/owen-price')
+    for (let n = 0; n < 6; n++) await s.later()
+    const { next } = s.approval.keep.db.prepare("SELECT next FROM hurry_steps WHERE step = 'sign-in'").get() as { next: string }
+    assert.ok(Date.parse(next) - Date.now() < 15_000)
+  })
+  test('the sign-in refuses an order: the page says so and what to do, and a minute later a new one goes out', async t => {
+    const s = await hour(t), amara = await s.person('amara-mensah')
+    s.it.went = () => ({ state: 'refused' })
+    const { to } = await amara.touch('/hurry/out/owen-price')
+    await s.later(); await s.later()
+    assert.deepEqual(people(s), [['out', 1]])
+    assert.match(plain(await amara.page(to!)), /Waits Sign-in: still open\. The sign-in refused the order at \d\d:\d\d UTC\. A new one follows .*Do this now/)
+    older(s, 'ends'); await s.later()
+    assert.deepEqual(people(s), [['out', 1], ['out', 2]])
+    s.it.went = () => ({ state: 'nobody' }); older(s, 'ends'); await s.later()
+    assert.match(plain(await amara.page(to!)), /Owen Price is out .*Done Sign-in: they have no account there, so there is nothing to do/)
+  })
+  test('that was not me: the order that lets them come again is written when the other one is done', async t => {
+    const s = await hour(t), sofia = await s.person('sofia-marques')
+    s.it.went = paper => ({ state: paper.order === 'out' ? 'waits' : 'done', at: '2026-12-25T05:43:00.000Z' })
+    const { to } = JSON.parse((await sofia.v.ask('POST', '/not-me/key', {})).text)
+    await s.later()
+    assert.deepEqual([...new Set(people(s).map(p => p[0]))], ['out'])
+    s.it.went = paper => ({ state: paper.order === 'out' ? 'done' : 'waits', at: '2026-12-25T05:42:00.000Z' })
+    await s.later()
+    assert.match(plain(await sofia.page(to)), /Waits Sign-in: every one of theirs ended at 05:42 UTC\. They can't sign in anew yet\. The order is on its way/)
+    s.it.went = () => ({ state: 'done', at: '2026-12-25T05:43:00.000Z' })
+    await s.later()
+    assert.match(plain(await sofia.page(to)), /Done Sign-in: every one of theirs ended at 05:42 UTC\. They can sign in anew/)
+  })
+  test('let in again while the first order still waits: the one that opens comes after it, and opens nothing when Security has put them out once more', async t => {
+    const s = await hour(t), amara = await s.person('amara-mensah'), daniel = await s.person('daniel-cho')
+    s.it.went = () => ({ state: 'waits' })
+    const { to } = await amara.touch('/hurry/out/owen-price')
+    await amara.touch(to!); await daniel.touch(to!); await s.later()
+    assert.deepEqual(people(s).at(-1), ['in', 2])
+    assert.match(plain(await amara.page(to!)), /Owen Price may come in again, and is not in yet .*Waits Sign-in again: still closed\. The order is on its way since/)
+    // The sign-in stays silent, Security puts them out once more, and the time of the first "in" is over.
+    const second = await amara.touch('/hurry/out/owen-price', 'It was them after all')
+    older(s, 'ends'); s.it.went = () => ({ state: 'done' }); await s.later(); await s.later()
+    assert.deepEqual(people(s).at(-1)![0], 'out', 'no new order opens the door')
+    assert.match(plain(await amara.page(to!)), /Owen Price is out once more .*it stays closed, because Security has put them out once more/)
+    assert.match(plain(await amara.page(second.to!)), /Owen Price is out \d/)
+  })
+  test('a real person is in again when their line stands in org again, and not before', async t => {
+    const with_ = { ...TWO, 'accounts.yaml': 'an-owner: 11\nanother-owner: 12\na-reader: 14\n', 'teams/checkout.yaml': teamText('checkout', m => m.replace('leila-haddad: engineer', 'leila-haddad: {role: engineer, playedBy: a-reader}')) }
+    const s = await hour(t, with_)
+    await owners(s)
+    s.it.went = () => ({ state: 'done', at: '2026-12-25T05:41:07.000Z' })
+    const one = await s.person('an-owner'), two = await s.person('another-owner'), { to } = await one.touch('/hurry/out/a-reader'), merge = async (id: string): Promise<void> => { s.github.merge('org', Number(id.split('/')[1])); s.approval.around.forget(); await s.later() }
+    await s.approval.round()
+    const gone = pull(s, 'org', { 'accounts.yaml': 'an-owner: 11\nanother-owner: 12\n', 'teams/checkout.yaml': teamText('checkout') }, 'R-2001')
+    await s.approval.round(); await merge(gone.id)
+    await one.touch(to!)
+    assert.equal((await two.touch(to!)).say, 'It is agreed. The next page says when they are in again.')
+    await s.later(); await s.later()
+    const record = s.approval.hurry.recordOf(1, 'pave again')!, [issue] = s.issues('org')
+    assert.match(await one.page(to!), new RegExp(`<h1>a-reader may come in again, and is not in yet</h1>[\\s\\S]*<b>Done</b> Sign-in again: nothing keeps them out since 05:41 UTC\\. It opens with their line in org[\\s\\S]*<b>Waits</b> Their line: it is not back in org yet, and without it they get in nowhere\\. Pave asks for it, and one from Security reads it: <a href="/requests/${record}">`))
+    assert.match(plain(await one.page(to!)), /They need a new passkey, because theirs are gone\./)
+    assert.equal(issue.state, 'open', 'whoever was called reads that it is over when it is')
+    // Pave brings the lines back. Whoever let them in first counts as the one who asks, so the other one reads it.
+    const back = pull(s, 'org', { 'accounts.yaml': with_['accounts.yaml'], 'teams/checkout.yaml': with_['teams/checkout.yaml'] }, record)
+    await s.approval.round()
+    assert.equal(s.github.check('org', back.head).status, 'in_progress')
+    await assert.rejects(one.yes(back.id))
+    await two.yes(back.id); await s.approval.round()
+    assert.equal(s.github.check('org', back.head).conclusion, 'success')
+    await merge(back.id)
+    assert.match(plain(await one.page(to!)), /^ ?a-reader is in again .*Done Sign-in again: open, with their line in org .*Done Their line: it stands in org/)
+    assert.equal(issue.state, 'closed')
+  })
+})
+
 describe('Pave brings what Security has decided already', () => {
-  const pull = (s: Awaited<ReturnType<typeof hour>>, repository: string, tree: Record<string, string>, record: string): { id: string, head: string } => {
-    const head = s.github.push(repository, `pave/${record}`, PAVE, tree)
-    s.github.green(repository, head, repository === 'org' ? 'repository' : 'tool')
-    return { id: `${repository}/${s.github.pull(repository, `pave/${record}`, PAVE, { body: `Run record: ${record}` })}`, head }
-  }
   const real = { ...TWO, 'accounts.yaml': 'an-owner: 11\nanother-owner: 12\na-reader: 14\n', 'teams/checkout.yaml': teamText('checkout', m => m.replace('leila-haddad: engineer', 'leila-haddad: {role: engineer, playedBy: a-reader}')) }
   test('a real person who is out leaves org with the one touch that put them out', async t => {
     const s = await hour(t, real)
     await owners(s)
-    assert.equal((await (await s.person('an-owner')).touch('/hurry/out/a-reader')).say, 'a-reader is out.')
+    assert.equal((await (await s.person('an-owner')).touch('/hurry/out/a-reader')).say, 'a-reader is out here. The next page says when their sign-in has closed.')
     await s.approval.round()
     const line = { 'accounts.yaml': 'an-owner: 11\nanother-owner: 12\n', 'teams/checkout.yaml': teamText('checkout') }, other = pull(s, 'org', line, 'R-1500')
     await s.approval.round()

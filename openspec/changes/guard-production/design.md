@@ -38,7 +38,7 @@ Security owns this repository, and the code of `pave-approval` in it. That runs 
 | a file in `deployments` while Pave is down | both owners |
 | a new `pave-approval` | one from Security and one from Platform, at its console |
 
-Only these pass without a yes from anybody else, and only when Pave opened them: development and staging, yourself as away, a new app inside the budget, going back, stopping and starting again (`pave/apps`), a package that only opens a partner, the copy of `dependabot.yml`, and names with `practice-`, unless one opens to the outside (`public`, `agents`, a partner), calls a real partner or brings a new image into production. A robot's version lines pass at level 3.
+Only these pass without a yes from anybody else, and only when Pave opened them: development and staging, yourself as away, a new app inside the budget, going back, stopping and starting again (`pave/apps`), a package that only opens a partner, and the copy of `dependabot.yml`. A name with `practice-` also passes when one of us opened it, because people learn there alone. It does not pass when it opens to the outside (`public`, `agents`, a partner), calls a real partner or brings a new image into production. A robot's version lines pass at level 3.
 
 **Permits go into our own store,** because GitHub's registry takes nothing from an App. Only the one for a secret goes to Pave, with the answer. The store only takes additions, so it also keeps the last commits that came through here, and the day when a second real person first counted.
 

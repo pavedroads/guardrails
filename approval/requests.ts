@@ -78,7 +78,7 @@ export async function readRequest(around: Around, repository: string, pull: Pull
   else if (ends && !left && record && around.ended?.(record) === ends) change.ends = true
   if (byPave && repository === 'deployments' && files.length > 1 && !ends) problems.push(`It changes ${files.length} files at once. Pave has to bring one file at a time`)
   if (byPave && files.length === 1 && files[0]!.path === '.github/dependabot.yml') change.copied = isCopy(await github.file('org', 'settings/dependabot.yml', 'main'), await github.file(repository, '.github/dependabot.yml', head))
-  const request = { id: `${repository}/${pull.number}`, repository, number: pull.number, head, start, url: pull.html_url, opener: pull.user.login, theirs: { title: plain(pull.title, 200), text: plain(pull.body ?? '', 600) }, change, ...(cell ? { cell } : {}), ...(record ? { record } : {}) }
+  const request = { id: `${repository}/${pull.number}`, repository, number: pull.number, head, start, url: pull.html_url, opener: pull.user.login, theirs: { title: plain(pull.title, 200), text: plain(pull.body ?? '', 600, true) }, change, ...(cell ? { cell } : {}), ...(record ? { record } : {}) }
   return { ...request, sheet: describe(request, pull, listed, company) }
 }
 

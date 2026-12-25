@@ -5,7 +5,7 @@ import { checkOf } from '../table.ts'
 
 type Tree = Record<string, string>
 type Commit = { sha: string, tree: Tree, parent?: string, date: string }
-export type Repo = { commits: Map<string, Commit>, branches: Record<string, string>, activity: any[], pulls: any[], runs: any[], checks: any[], issues: any[], proofs: Record<string, any[]>, events: Record<number, any[]>, private?: boolean }
+export type Repo = { commits: Map<string, Commit>, branches: Record<string, string>, activity: any[], pulls: any[], runs: any[], checks: any[], issues: any[], proofs: Record<string, any[]>, events: Record<number, any[]>, private?: boolean, born?: Record<string, string> }
 /** The file with our own check, as every repository has it. */
 export const ci = (file: string, beside = ''): string => `on: {pull_request: {}}\njobs:\n  ours: {uses: pavedroads/workflows/.github/workflows/${file}.yml@v1.0.0${beside}}\n`
 const sha = (text: string): string => createHash('sha1').update(text).digest('hex')
@@ -118,6 +118,7 @@ export class FakeGitHub {
     if (rest === 'issues') return send(200, page(repo.issues.filter(i => (query.get('state') === 'all' || i.state === (query.get('state') ?? 'open')) && (query.get('labels') ?? '').split(',').filter(Boolean).every(l => i.labels.some((x: any) => x.name === l)))))
     if ((m = /^issues\/(\d+)\/events$/.exec(rest))) return send(200, page(repo.events[Number(m[1])] ?? []))
     if ((m = /^issues\/(\d+)$/.exec(rest)) && q.method === 'GET') return repo.issues[Number(m[1]) - 1] ? send(200, repo.issues[Number(m[1]) - 1]) : send(404, {})
+    if ((m = /^actions\/workflows\/([\w.-]+)$/.exec(rest))) return repo.born?.[m[1]!] ? send(200, { created_at: repo.born[m[1]!] }) : send(404, {})
     if ((m = /^actions\/workflows\/([\w.-]+)\/runs$/.exec(rest))) { const all = repo.runs.filter(r => r.path === `.github/workflows/${m![1]}`); return all.length ? send(200, { workflow_runs: page(all) }) : send(404, {}) }
     if ((m = /^issues\/(\d+)$/.exec(rest)) && q.method === 'PATCH') return send(200, Object.assign(repo.issues[Number(m[1]) - 1], body))
     if ((m = /^issues\/(\d+)\/comments$/.exec(rest)) && q.method === 'POST') { (repo.issues[Number(m[1]) - 1].said ??= []).push(body.body); return send(201, {}) }

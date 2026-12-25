@@ -1,0 +1,28 @@
+[Unit]
+Description=pave-outside, the look at everything from outside
+After=network-online.target openbao.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=pave-approval
+Group=pave-approval
+ExecStart=/opt/node/bin/node /opt/pave-approval/now/outside.ts
+Environment=HOME=/var/lib/pave-approval NODE_EXTRA_CA_CERTS=/etc/pave-approval/store-ca.crt
+StateDirectory=pave-approval
+StateDirectoryMode=0700
+TimeoutStartSec=170
+MemoryMax=300M
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077

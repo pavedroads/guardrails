@@ -99,6 +99,8 @@ export class FakeGitHub {
     if ((m = /^check-runs\/(\d+)$/.exec(rest)) && q.method === 'PATCH') return send(200, Object.assign(repo.checks[Number(m[1]) - 1], body))
     if (rest === 'issues' && q.method === 'POST') { const issue = { number: repo.issues.length + 1, state: 'open', user: { login: 'pavedroads-pave-approval[bot]', type: 'Bot' }, performed_via_github_app: { id: 6385411 }, assignees: [], ...body, labels: (body.labels ?? []).map((name: string) => ({ name })) }; repo.issues.push(issue); return send(201, issue) }
     if (rest === 'issues') return send(200, page(repo.issues.filter(i => (query.get('state') === 'all' || i.state === (query.get('state') ?? 'open')) && (query.get('labels') ?? '').split(',').filter(Boolean).every(l => i.labels.some((x: any) => x.name === l)))))
+    if ((m = /^issues\/(\d+)$/.exec(rest)) && q.method === 'GET') return repo.issues[Number(m[1]) - 1] ? send(200, repo.issues[Number(m[1]) - 1]) : send(404, {})
+    if ((m = /^actions\/workflows\/([\w.-]+)\/runs$/.exec(rest))) { const all = repo.runs.filter(r => r.path === `.github/workflows/${m![1]}`); return all.length ? send(200, { workflow_runs: page(all) }) : send(404, {}) }
     if ((m = /^issues\/(\d+)$/.exec(rest)) && q.method === 'PATCH') return send(200, Object.assign(repo.issues[Number(m[1]) - 1], body))
     if ((m = /^issues\/(\d+)\/comments$/.exec(rest)) && q.method === 'POST') { (repo.issues[Number(m[1]) - 1].said ??= []).push(body.body); return send(201, {}) }
     send(404, { message: `not played: ${q.method} ${q.url}` })

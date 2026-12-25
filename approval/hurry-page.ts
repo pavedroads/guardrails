@@ -115,9 +115,9 @@ function notMeOne(hurry: Hurry, me: string, which: string): string | undefined {
 <p id="say" role="status" aria-live="polite"></p>
 </section>
 <h2>At once</h2>
-${lines([...(yes ? ['What waited stops, and its image is blocked until Security has read it.'] : []), 'Every yes of yours that nobody has used yet is asked again.', 'Your key does not count until somebody from Security has confirmed it.', 'Security is called.'])}
+${lines([...(yes ? [yes.image ? 'What waited stops, and its image is blocked until Security has read it.' : 'What waited stops.'] : []), 'Every yes of yours that nobody has used yet is asked again.', 'Your key does not count until somebody from Security has confirmed it.', 'Security is called.'])}
 <h2>${hurry.silent() ? 'When Pave is back' : 'Within minutes'}</h2>
-${lines([...(yes ? ['If it is live, every call goes back to the version before.'] : []), 'You are signed out everywhere, and you can sign in again.'])}
+${lines([...(yes?.image ? ['If it is live, every call goes back to the version before.'] : []), 'You are signed out everywhere, and you can sign in again.'])}
 <p class="small"><a href="/not-me">No, another one</a></p>`, me)
 }
 

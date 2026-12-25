@@ -20,7 +20,7 @@ export type More = { accounts?: string[], team?: string, app?: string, version?:
 export type Event = { n: number, what: What, about: string, more: More, by: string, standIn: boolean, reason: string, at: string, record?: string, ended?: string }
 export type Step = { step: string, done?: string, says?: string }
 export type EndYes = { account: string, standIn: boolean, at: string }
-export type Mine = { id: number, heading: string, request: string, at: string, state: 'waits' | 'went on' | 'asked again' }
+export type Mine = { id: number, heading: string, request: string, image: boolean, at: string, state: 'waits' | 'went on' | 'asked again' }
 export type Place = { app: string, environment: string, version: string, image: string }
 /** One thing that somebody can do here: what it says on the page and on the button, and what the passkey signs. */
 export type Choice = { what: What, about: string, heading: string, button: string, why: string, now: string[], later: string[], more: More, refusal?: string }
@@ -143,7 +143,7 @@ export class Hurry {
       return {
         what, about, heading: every ? 'Pause all agents' : `Pause the agent ${about}`, button: every ? 'Pause all agents' : `Pause ${about}`, why: every ? 'Why do all agents have to stop?' : `Why does ${about} have to stop?`, more: { teams },
         now: [had ? 'It is paused already. Your reason stands beside the first one, and both have to be read before it starts again.' : 'It is written down here, with your name and your reason.', `An issue calls ${every ? 'whoever answers for them' : 'whoever answers for it'}.`],
-        later: ['No agent runs anywhere yet. Once one does, Pave gives it no work while this stands.'],
+        later: [`As soon as Pave has heard it, ${every ? 'no agent takes another step' : 'it takes no other step'}.`],
       }
     }
     return undefined
@@ -163,7 +163,7 @@ export class Hurry {
   /** The last yeses with my name. */
   mine(me: string): Mine[] {
     return (this.#db.prepare("SELECT rowid AS id, * FROM answers WHERE account = ? AND answer = 'yes' ORDER BY at DESC, rowid DESC LIMIT 20").all(me) as any[]).map(a => ({
-      id: a.id, heading: String(a.text).split('\n')[0]!, request: a.request, at: a.at, state: a.void ? 'asked again' : this.#used(a) ? 'went on' : 'waits',
+      id: a.id, heading: String(a.text).split('\n')[0]!, request: a.request, image: /^Image: /m.test(a.text), at: a.at, state: a.void ? 'asked again' : this.#used(a) ? 'went on' : 'waits',
     }))
   }
   #used = (a: { request: string, head: string }): boolean => { const [, repository, number] = /^(.+)\/(\d+)$/.exec(a.request) ?? []; return repository ? this.#o.keep.wasLetIn(repository, Number(number), a.head) !== undefined : this.#o.keep.fact(`answered ${a.request}`) === 'passes' }
@@ -295,7 +295,7 @@ export class Hurry {
       return again ? 'Pave has the order that opens it again' : e.what === 'not-me' ? 'Pave has the order that ends every one of theirs. They sign in anew' : 'Pave has the order that ends it'
     }
     const { app, version, image, record = again ? e.record : undefined } = e.more
-    const said = await send(await pave.hurry({ order: again ? `${e.what} again` : e.what, about: e.about, by: e.by, reason: e.reason, n: e.n, at: e.at, ...(e.standIn ? { rehearsal: true } : {}), app, version, image, record }))
+    const said = await send(await pave.hurry({ order: again ? `${e.what} again` : e.what, about: e.about, by: e.by, reason: e.reason, n: e.n, at: e.at, ...(e.standIn ? { rehearsal: true } : {}), app, version, image, record, ...(again ? { people: this.ends(e.n).map(y => y.account) } : {}) }))
     if (!/^R-\d+$/.test(String(said.record))) throw new Error('Pave does not know this order yet')          // it took a paper, and that alone does nothing
     if (!again) this.#db.prepare('UPDATE hurry SET record = ? WHERE n = ?').run(String(said.record), e.n)
     return [`Pave has written it down as ${said.record}`, said.back ? `every call goes back to the version before: ${said.back}` : ''].filter(Boolean).join(', ')

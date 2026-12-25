@@ -5,6 +5,7 @@ const box = document.querySelector('.hurry'), go = document.querySelector('#go')
 go?.addEventListener('click', async () => {
   const { path, key } = box.dataset, reason = document.querySelector('#reason')?.value
   go.disabled = true
+  tell('One moment.')
   try {
     const said = key === 'none' ? await send(path) : await send(`${path}/do`, { reason, key: await own(await send(`${path}/ask`, { reason })) })
     tell(said.say)

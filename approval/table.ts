@@ -55,6 +55,10 @@ export const TABLE: Row[] = [
   { what: 'everything else', repository: /./, path: /./, who: ['reader'] },
 ]
 
+/** A package of rules and cluster parts is no file in a repository, so its row stands here. `only`: all that it changes, when that is one thing. */
+export const forPackage = ({ record, only }: { record: string | null, only?: 'stops' | 'opens a partner' }): string[] =>
+  only === 'stops' ? ['block'] : record === null ? ['two'] : only === 'opens a partner' ? ['nobody'] : ['package']
+
 const read = (text: string | undefined): any => text ? parse(text) ?? {} : {}
 const changed = (before: any, after: any): string[] => [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter(k => JSON.stringify(before?.[k]) !== JSON.stringify(after?.[k]))
 const onlyNewLines = (f: File): boolean => { const now = (f.after ?? '').split('\n'); return (f.before ?? '').split('\n').every(line => now.includes(line)) }

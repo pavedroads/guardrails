@@ -33,6 +33,13 @@ describe("a permit", () => {
   });
   for (const [what, by] of [["one person", "amara"], ["the same person twice", ["amara", "amara"]], ["a list of one", ["amara"]], ["an empty second name", ["amara", ""]]] as [string, any][])
     test(`without a record is not signed for ${what}`, async () => { const n = signed; await assert.rejects(permitPackage(store.registry, key, { name: "clusters", cluster: "production", image: parts, record: null, approvedBy: by }, now), /two people/); assert.equal(signed, n); });
+  test("while Pave is down needs one name for a package that only blocks an image, and says which one", async () => {
+    const blocks = [`sha256:${"0".repeat(64)}`], it = await said("pavedroads/clusters", parts, await permitPackage(store.registry, key, { name: "clusters", cluster: "production", image: parts, blocks, record: null, approvedBy: "daniel-cho" }, now));
+    assert.deepEqual(it, { cluster: "production", image: parts, blocks, record: null, approvedBy: "daniel-cho", timestamp: "2026-12-25T10:00:00.000Z" });
+    assert.equal((await said("pavedroads/clusters", parts, await permitPackage(store.registry, key, { name: "clusters", cluster: "production", image: parts, closes: ["identity-check/refunds"], record: null, approvedBy: "daniel-cho" }, now))).approvedBy, "daniel-cho");
+  });
+  for (const [what, only] of [["blocks nothing", { blocks: [] }], ["blocks a tag", { blocks: ["v1.0.0"] }], ["closes something that is no way to a partner", { closes: ["identity-check"] }]] as [string, object][])
+    test(`without a record is not signed for one person when it ${what}`, async () => { const n = signed; await assert.rejects(permitPackage(store.registry, key, { name: "clusters", cluster: "production", image: parts, ...only, record: null, approvedBy: "daniel-cho" }, now), /two people/); assert.equal(signed, n); });
   test("with a record needs one name, not a list", async () => { const n = signed; await assert.rejects(permitImage(store.registry, key, { ...yes, image, approvedBy: ["amara", "elin"] as any }, now)); assert.equal(signed, n); });
   test("for a look ends after its minutes", async () => {
     const it = await said("pavedroads/look", tool, await permitLook(store.registry, key, tool, { app: "refunds", environment: "production", person: "yuki", approvedBy: "sofia", record: "R-1043", minutes: 30 }, now));

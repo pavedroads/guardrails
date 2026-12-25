@@ -87,6 +87,8 @@ function needFor(word: string, change: Change, team: string, c: Company, facts: 
       return [{ ...reading(c, team, writers, 'guard'), count: 2, from: [...new Set([...readers(c, team), ...security])] }, { ...agree('security', security, writers), can: 'can read it for Security', did: 'read it for Security' }]
     case 'platform':
       return [agree('platform', approvers(c, 'platform', writers), writers)]
+    case 'package':       // rules and cluster parts: an approver of Platform or Security
+      return [agree('package', [...new Set([...approvers(c, 'platform'), ...approvers(c, 'security')])], [])]
     case 'team':          // an approver of the team or of its buddy team who did not ask
       return [agree(`team ${about}`, [...new Set([...there(c.teams.get(about), approves), ...there(buddyOf(c, about), approves)])], writers)]
     case 'each':          // an approver of each team. One of the two may be the one who asks

@@ -14,25 +14,25 @@ const NOW = new Date('2026-12-25T14:00:00Z'), minutesAgo = (n: number): Date => 
 const APP = workflow('workflows', 'app.yml', 'v1.0.0'), LOOK = workflow('porthos', 'look.yml', 'main')
 // Plays `gh attestation verify`: a statement here says itself who signed it.
 const check: Checker = async (image, bundles, wanted) => {
-  const good = (bundles as any[]).find(b => b.type === wanted.type && wanted.signers.includes(b.signer) && b.repository === wanted.repository && b.image === image.digest)
+  const good = (bundles as any[]).find(b => b.type === wanted.type && wanted.signers.includes(b.signer) && b.repository === wanted.repository && (b.branch ?? 'main') === wanted.branch && b.image === image.digest)
   if (!good) throw new NoProof(`There is no ${wanted.type === BUILD_RECORD ? 'build record' : 'proof'} that counts for this image`)
   return { predicate: good.predicate, signer: good.signer, repository: good.repository, commit: good.commit, branch: 'main', run: '', trigger: 'push', at: '' }
 }
 
 /** refunds v1.0.0 runs in production. v1.1.0 was read by Sofia, and has been in staging for 50 minutes. */
-async function release(t: any, change: { image?: string, staging?: number, ready?: Date | null, built?: string | null, unread?: boolean, app?: string } = {}) {
-  const store = await fakeRegistry(true), app = change.app ?? 'refunds', repo = `pavedroads/${app}`
+async function release(t: any, change: { image?: string, staging?: number, ready?: Date | null, built?: string | null, branch?: string, unread?: boolean, app?: string, team?: string } = {}) {
+  const store = await fakeRegistry(true), app = change.app ?? 'refunds', team = change.team ?? 'checkout', repo = `pavedroads/${app}`
   t.after(() => store.close())
-  const s = await begin(t, played({ 'repositories.yaml': `${[...new Set(['refunds', app])].map(a => `${a}: checkout\n`).join('')}deployments: platform\n` }), { production: (github, a) => production({ github, keep: a.keep, address: ADDRESS, store: store.registry, key, check, organisation: 'pavedroads', app: 6385411, now: () => NOW }) })
+  const s = await begin(t, played({ 'repositories.yaml': `${[...new Set(['refunds', app])].map(a => `${a}: ${a === app ? team : 'checkout'}\n`).join('')}deployments: platform\n` }), { production: (github, a) => production({ github, keep: a.keep, address: ADDRESS, store: store.registry, key, check, organisation: 'pavedroads', app: 6385411, now: () => NOW }) })
   s.github.repo(app); s.github.repo('porthos'); s.github.repo('porthos-results').private = true
   const image = (name: string, commit: string, signer: string | null = APP): Promise<string> => (async () => {
     const digest = store.image(repo, { layers: [name] })
-    if (signer) for (const type of [BUILD_RECORD, PARTS_LIST]) await attach(store.registry, repo, digest, type, Buffer.from(JSON.stringify({ type, signer, repository: app, commit, image: digest, predicate: { packages: [{ SPDXID: 'SPDXRef-Base', checksums: [{ algorithm: 'SHA256', checksumValue: 'b'.repeat(64) }] }] } })))
+    if (signer) for (const type of [BUILD_RECORD, PARTS_LIST]) await attach(store.registry, repo, digest, type, Buffer.from(JSON.stringify({ type, signer, repository: app, branch: name === 'two' ? change.branch : 'main', commit, image: digest, predicate: { packages: [{ SPDXID: 'SPDXRef-Base', checksums: [{ algorithm: 'SHA256', checksumValue: 'b'.repeat(64) }] }] } })))
     return digest
   })()
   const first = s.github.repos.get(app)!.branches.main!
   s.github.repos.get(app)!.branches['v1.0.0'] = first
-  const one = await image('one', first), text = (environment: string, version: string, digest: string, record: string, more = {}): string => cell(environment, { app, version, image: `"${digest}"`, record, ...more })
+  const one = await image('one', first), text = (environment: string, version: string, digest: string, record: string, more = {}): string => cell(environment, { app, owner: team, version, image: `"${digest}"`, record, ...more })
   s.github.push('deployments', 'main', PAVE, { [`apps/${app}/production.yaml`]: text('production', 'v1.0.0', one, 'R-1000') }, minutesAgo(9000))
   const work = s.change('an-owner', 'work', { 'src/server.ts': 'better\n' }, app)
   await s.approval.round()
@@ -72,6 +72,7 @@ describe('Any approver of the team puts it live', () => {
     ['only twelve minutes in staging', { staging: 12 }, /It runs in staging only since 13:48 UTC on 25 December, and it has to run there for 30 minutes/],
     ['never in staging', { staging: 0 }, /This image does not run in staging/], ['no build record', { built: null }, /There is no build record that counts for this image/],
     ['built by another workflow', { built: 'https://github.com/pavedroads/refunds/.github/workflows/own.yml@refs/heads/main' }, /There is no build record that counts/],
+    ['built from another branch than main', { branch: 'a-branch' }, /There is no build record that counts/],
     ['A change that nobody else has read', { unread: true }, /Nobody else has read the change [0-9a-f]{7}\. It can still be read at http:\/\/approve\.pavedroads\.localhost:7080\/requests\/refunds\/[0-9a-f]{40}/],
   ]
   for (const [what, change, says] of BAD) test(`no permit is signed: ${what}`, async t => {
@@ -169,6 +170,14 @@ describe('A name with practice-', () => {
     const two = r.put(r.text('production', 'v1.1.0', r.two, 'R-1078'), 'R-1078')
     await r.approval.round()
     assert.deepEqual([r.check(two.head).state, r.check(two.head).title], ['neutral', 'Practice: Leila asked for it. This is a practice app.'])
+  })
+  test('the first image of the one that Platform owns gets its yes from an invented person too', async t => {
+    const r = await release(t, { app: 'practice-tea', team: 'platform' }), { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077'))
+    await r.approval.round()
+    await assert.rejects((await r.visitor('priya-nair')).yes('R-1077', r.key('priya-nair')), /No\. You /)
+    await (await r.visitor('tom-okafor')).yes('R-1077', r.key('tom-okafor'))
+    assert.deepEqual([r.check(head).state, r.check(head).title], ['neutral', 'Rehearsal: Leila asked for it. Tom is an approver, and said yes.'])
+    assert.deepEqual((await r.permits(r.two)).map(p => [p.app, p.approvedBy, p.rehearsal]), [['practice-tea', 'tom-okafor', true]])
   })
   test('a signature of somebody else beside the image is no permit', async t => {
     const r = await release(t, { app: 'practice-tea' }), other = generateKeyPairSync('ec', { namedCurve: 'P-256' })

@@ -1,0 +1,6 @@
+rule: SEC-07
+cases:
+  - {what: A program that runs as a normal user and can write only to /tmp, given: {user: 65532, readOnly: true, powers: none}, answer: passes}
+  - {what: A program that runs as root, given: {user: 0, readOnly: true, powers: none}, answer: refused, says: This program wants to run as root.}
+  - {what: A program that asks for more powers, given: {user: 65532, readOnly: true, powers: NET_ADMIN}, answer: refused, says: This program asks for extra powers.}
+  - {what: A program that may write over itself, given: {user: 65532, readOnly: false, powers: none}, answer: refused, says: This program can write over its own files.}

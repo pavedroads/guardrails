@@ -1,0 +1,7 @@
+rule: SEC-03
+cases:
+  - {what: Leila wrote it and Sofia read it and put it live, given: {wrote: [leila-haddad], read: [sofia-marques], live: sofia-marques}, answer: passes}
+  - {what: An approver puts their own change live after an engineer read it, given: {wrote: [sofia-marques], read: [leila-haddad], live: sofia-marques}, answer: passes}
+  - {what: An approver puts a change live that nobody else has read, given: {wrote: [sofia-marques], read: [], live: sofia-marques}, answer: refused, says: Nobody else has read it yet.}
+  - {what: An engineer puts it live, given: {wrote: [leila-haddad], read: [sofia-marques], live: leila-haddad}, answer: refused, says: You are an engineer.}
+  - {what: The writer reads their own change, given: {wrote: [leila-haddad], read: [leila-haddad], live: sofia-marques}, answer: refused, says: Nobody else has read it yet.}

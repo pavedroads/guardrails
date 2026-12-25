@@ -1,0 +1,12 @@
+apiVersion: pavedroads.dev/v1
+kind: Rule
+name: sec-04
+owner: security
+purpose: Customers' money does not run on a flaw that has had a fix for weeks
+says: No serious flaw past its limit
+version: 1
+limits: {attacked: 0 days, serious: 14 days}
+checked: [staging, release, every-day]
+helpsWith: [PCI DSS 6.3.3, PCI DSS 11.3.1]
+blocksFrom: 2026-12-25
+test: tests/sec-04.yaml

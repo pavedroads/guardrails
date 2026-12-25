@@ -1,0 +1,5 @@
+rule: SEC-05
+cases:
+  - {what: An app in production calls an app in production, given: {from: production, to: production}, answer: passes}
+  - {what: An app in staging calls an app in production, given: {from: staging, to: production}, answer: refused, says: Production is kept apart.}
+  - {what: The yes for staging is used in production, given: {permit: staging, runsIn: production}, answer: refused, says: Nobody has said yes to this image in production.}

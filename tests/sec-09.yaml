@@ -1,0 +1,7 @@
+rule: SEC-09
+cases:
+  - {what: A look into an app for 60 minutes, given: {access: look, lasts: 60 minutes}, answer: passes}
+  - {what: A look into an app for 61 minutes, given: {access: look, lasts: 61 minutes}, answer: refused, says: 60 minutes at most.}
+  - {what: An exception for 30 days, given: {access: exception, lasts: 30 days}, answer: passes}
+  - {what: An exception for 31 days, given: {access: exception, lasts: 31 days}, answer: refused, says: 30 days at most.}
+  - {what: A guest whose last day was yesterday, given: {access: guest, lasts: until yesterday}, answer: refused, says: This access has ended.}

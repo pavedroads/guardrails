@@ -1,0 +1,5 @@
+rule: SEC-08
+cases:
+  - {what: One more entry at the end of a run record, given: {record: R-1077, change: one more entry}, answer: passes}
+  - {what: An entry of a run record that reads differently today, given: {record: R-1077, change: an old entry}, answer: refused, says: This run record was changed.}
+  - {what: A release without a run record, given: {record: none, pave: up}, answer: refused, says: There is no run record for this.}

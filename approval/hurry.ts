@@ -122,7 +122,7 @@ export class Hurry {
       return {
         what, about, heading: `Put ${name} out`, button: `Put ${name} out`, why: `Why does ${name} have to go?`, more: { ...(row.team === 'real accounts' ? {} : { team: row.team }), accounts, name }, ...(refusal ? { refusal } : {}),
         now: ['This page lets them in no more, and their passkeys are gone.', 'Every yes of theirs that nobody has used yet is asked again.'],
-        later: ['Their sign-in ends. A pass that they still hold ends by itself within ten minutes.', standIn ? 'Their line in org stays, because this is a rehearsal.' : 'Their line leaves org.'],
+        later: ['Their sign-in ends. A pass that they still hold ends by itself within ten minutes.', standIn ? 'This is a rehearsal, so their line in org stays.' : 'Their line leaves org.'],
       }
     }
     if (what === 'block') {
@@ -133,7 +133,7 @@ export class Hurry {
       return {
         what, about, heading: `Block ${name}`, button: `Block ${name}`, why: `Why must ${name} start nowhere?`, more: app ? { app, version: version! } : {}, ...(refusal ? { refusal } : {}),
         now: ['It gets no permit any more, and nobody can say yes to a release with it.'],
-        later: [`Within five minutes no cluster starts it.${standIn ? ' A real person of Security has to say yes to that line first, because this is a rehearsal.' : ''}`, ...(at.length ? [`What runs already goes on: ${list(at.map(p => p.environment), 'and')}. To stop it too, pause ${app}.`] : [])],
+        later: [standIn ? 'This is a rehearsal, so the clusters do not hear of it.' : 'Within five minutes no cluster starts it.', ...(at.length ? [`What runs already goes on: ${list(at.map(p => p.environment), 'and')}. To stop it too, pause ${app}.`] : [])],
       }
     }
     if (what === 'agent') {
@@ -295,7 +295,7 @@ export class Hurry {
       return again ? 'Pave has the order that opens it again' : e.what === 'not-me' ? 'Pave has the order that ends every one of theirs. They sign in anew' : 'Pave has the order that ends it'
     }
     const { app, version, image, record = again ? e.record : undefined } = e.more
-    const said = await send(await pave.hurry({ order: again ? `${e.what} again` : e.what, about: e.about, by: e.by, reason: e.reason, n: e.n, ...(e.standIn ? { rehearsal: true } : {}), app, version, image, record }))
+    const said = await send(await pave.hurry({ order: again ? `${e.what} again` : e.what, about: e.about, by: e.by, reason: e.reason, n: e.n, at: e.at, ...(e.standIn ? { rehearsal: true } : {}), app, version, image, record }))
     if (!/^R-\d+$/.test(String(said.record))) throw new Error('Pave does not know this order yet')          // it took a paper, and that alone does nothing
     if (!again) this.#db.prepare('UPDATE hurry SET record = ? WHERE n = ?').run(String(said.record), e.n)
     return [`Pave has written it down as ${said.record}`, said.back ? `every call goes back to the version before: ${said.back}` : ''].filter(Boolean).join(', ')

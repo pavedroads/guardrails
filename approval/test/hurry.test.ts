@@ -189,7 +189,7 @@ describe('Going back and stopping wait for nobody', () => {
     const { say, to } = await leila.touch('/hurry/agent/upkeep', 'It changes the wrong lines')
     assert.equal(say, 'upkeep is paused.')
     await s.approval.round()
-    assert.deepEqual(s.heard.map(h => [h.order, h.about, h.by]), [['agent', 'upkeep', 'leila-haddad']])
+    assert.deepEqual(s.heard.map(h => [h.order, h.about, h.by, h.n, Number.isNaN(Date.parse(h.at))]), [['agent', 'upkeep', 'leila-haddad', 1, false]])
     assert.equal((await leila.touch(to!)).say, 'Your yes is kept. One more has to say it.')
     // Another reason stands beside the first one, and each has to be agreed away by itself.
     const second = await (await s.person('sofia-marques')).touch('/hurry/agent/upkeep', 'It works at night')

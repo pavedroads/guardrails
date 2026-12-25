@@ -94,6 +94,19 @@ describe('The first yes of an owner', () => {
     await me.yes(s.id, s.key('an-owner'))
     assert.equal(s.github.check('org', s.head).conclusion, 'neutral')
   })
+  test('they merge before the yes: the page tells them, and a yes to the commit on main puts it right', async t => {
+    const s = await begun(t, where('org')); await withKeys(s, 'an-owner')
+    s.approval.keep.setFact('first key', 'today'); await s.approval.round()
+    const commit = s.github.merge('org', Number(s.id.split('/')[1])), me = await s.visitor('an-owner'), past = (): unknown => JSON.parse(s.approval.keep.fact('came past us')!)
+    s.approval.around.forget(); await s.approval.round()
+    assert.deepEqual(past(), [{ repository: 'org', commit }])
+    assert.match((await me.ask('GET', '/')).text, new RegExp(`The commit ${commit.slice(0, 12)} in org came past us\\. .* <a href="/requests/org/${commit}">Read it here</a>`))
+    assert.match(plainly((await me.page(`org/${commit}`)).text), /everywhereBut: \[org, specs\] → \[org\]/)
+    assert.equal(await me.yes(`org/${commit}`, s.key('an-owner')), 'Yes. It goes on now, and you can close this page.')
+    s.approval.around.forget(); await s.approval.round()
+    assert.deepEqual(past(), [])
+    assert.doesNotMatch((await me.ask('GET', '/')).text, /came past us/)
+  })
 })
 
 describe('One touch is for one change', () => {

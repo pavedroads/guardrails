@@ -25,8 +25,8 @@ export async function byHand(address: string, now: Date): Promise<Trouble[]> {
   return usesOf(await answer.json() as Said, now)
 }
 
-/** One line for whoever of Security reads our page. `page`: what to do. */
-export type News = { says: string, page?: string }
+/** One line for whoever of Security reads our page. `page`: what to do. `read`: where the thing itself is read, and gets its yes. */
+export type News = { says: string, page?: string, read?: string }
 /** The same for whoever of Security reads our page: who, what and when. The public issue says only where to look. */
 export async function keyNews(address: string | undefined, now = new Date()): Promise<News[]> {
   if (!address) return []
@@ -35,7 +35,7 @@ export async function keyNews(address: string | undefined, now = new Date()): Pr
 /** A commit that nobody said yes to here. Our lists wait for that yes. What stands in deployments runs already. */
 export const cameNews = ({ repository, commit }: { repository: string, commit: string }, site: string): News => ({
   says: `The commit ${commit.slice(0, 12)} in ${repository} came past us. ${repository === 'deployments' ? 'Nobody said yes to it here, and the clusters follow it all the same. Security reads it now, and takes it back when nobody knows it.' : 'Until Security has looked at it, the files before it count.'}`,
-  page: `${site}/alarms/commit-came-past-us/`,
+  page: `${site}/alarms/commit-came-past-us/`, read: `/requests/${repository}/${commit}`,
 })
 /** The alarms that ring for Security now, with the name of the program and the cluster. Their public issue names nothing and sends Security to our page. */
 export async function alarmNews(address: string | undefined, site: string): Promise<News[]> {

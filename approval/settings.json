@@ -9,6 +9,7 @@
   "keyService": "http://127.0.0.1:8200",
   "data": "/var/lib/pave-approval",
   "secrets": "/etc/pave-approval",
+  "counter": "/run/pave-counter.sock",
   "site": "https://pavedroads.github.io/handbook",
   "everywhere": false,
   "tries": { "rbac-test-public": "checkout" }

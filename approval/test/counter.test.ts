@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+import { answer, ask } from '../counter.ts'
+import { GitHub } from '../github.ts'
+import { FakeGitHub } from './fake-github.ts'
+
+/** The counter as systemd plays it: one connection, one question, one answer. */
+async function counter(t: any) {
+  const folder = await mkdtemp(join(tmpdir(), 'counter-')), address = join(folder, 'sock'), asked: unknown[] = []
+  const parts = { token: async (repository: string, rights: object) => { asked.push([repository, rights]); return { token: `for ${repository}`, expires_at: '2026-12-28T11:00:00Z', more: 'kept' } }, past: () => [{ repository: 'org', commit: 'abc' }] }
+  const server = createServer({ allowHalfOpen: true }, line => { let text = ''; line.on('data', part => { text += part }); line.on('end', async () => line.end(text === 'silence' ? '' : JSON.stringify(await answer(text, parts)))) })
+  await new Promise<void>(done => server.listen(address, done))
+  t.after(async () => { server.close(); await rm(folder, { recursive: true }) })
+  return { ask: (question: string) => ask(address, question), asked }
+}
+
+describe('The counter for the check from outside', () => {
+  test('gives a token that reads files and writes issues in one repository, and nothing else with it', async t => {
+    const c = await counter(t)
+    assert.deepEqual(await c.ask('token refunds'), { token: 'for refunds', expires_at: '2026-12-28T11:00:00Z' })
+    assert.deepEqual(c.asked, [['refunds', { contents: 'read', issues: 'write' }]])
+    assert.deepEqual(await c.ask('past'), [{ repository: 'org', commit: 'abc' }])
+  })
+  test('gives nothing for what Porthos found, for a list, or for any other question', async t => {
+    const c = await counter(t)
+    for (const question of ['token porthos-results', 'token Porthos-Results', 'token', 'token a b', 'token a","b', 'token ../org', 'sign this', '']) await assert.rejects(c.ask(question), /Nothing else/, question)
+    assert.deepEqual(c.asked, [])
+    await assert.rejects(c.ask('silence'), /no answer/)
+  })
+  test('a program without the pass of the App asks GitHub with what it was given', async t => {
+    const github = await new FakeGitHub().start(t), given: string[] = []
+    github.repo('org', { 'rota.yaml': 'x' })
+    const mine = new GitHub({ address: github.address, organisation: 'pavedroads', give: async repository => { given.push(repository); return { token: 'given', expires_at: new Date(Date.now() + 3_600_000).toISOString() } } })
+    assert.equal(await mine.file('org', 'rota.yaml', 'main'), 'x')
+    await mine.file('org', 'rota.yaml', 'main')
+    assert.deepEqual(given, ['org'], 'once for an hour')
+    assert.ok(!github.asked.some(x => /installations/.test(x)))
+    await assert.rejects(mine.make('org', { checks: 'write' }), /no pass of the App/)
+  })
+})

@@ -10,4 +10,4 @@ openTo:
   merchant-app:
     sends: [name, address, company-number]
     ends: 2027-12-24
-    record: P-17
+    record: P-101

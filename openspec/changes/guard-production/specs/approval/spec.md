@@ -41,7 +41,7 @@ A pull request into `main` SHALL pass only when everybody who wrote in it has so
 - **THEN** `approval` waits again, and shows Sofia what is new
 
 ### Requirement: Our own check comes first
-`approval` SHALL let a change in only when our own checks on the same commit are green too: `repository.yml`, or `app.yml` or `tool.yml` where something is built (`workflows/app-build`), and what a repository runs beside it. One that is missing, skipped or made by another workflow SHALL count as red. So GitHub has to ask for `approval` only, in every repository.
+`approval` SHALL let a change in only when the whole run that calls our shared file is green on the same commit, a repository's own checks included. The run SHALL call it by a version in `build-versions.yaml`, never by a branch. Whether it is `app.yml`, `tool.yml` or `repository.yml` (`workflows/app-build`) follows from two lists in `specs/release`, never from the change. A run that is missing, skipped or made by another workflow SHALL count as red. So GitHub has to ask for `approval` only.
 
 #### Scenario: Read, but not clean
 - **WHEN** Tom says yes to Mateo's change in `clusters`, and `repository.yml` is red, because it holds a private address
@@ -148,7 +148,7 @@ People SHALL be counted from `org/accounts.yaml`: two accounts of one person as 
 - **THEN** `approval` waits until a real person has said yes
 
 ### Requirement: One real person alone is not held up
-Real people are the owners in `org/strong-accounts.yaml`, who count for Platform and Security while these teams are invented, and everybody in a team that is not invented, once they have signed in. While one alone counts, `approval` SHALL wait for no second one. One touch of theirs is enough, also for their own change, and it ends as neutral with the note "no second person". This SHALL end for good when a second one counts. A change that lowers their number SHALL need the yes of two of them.
+Real people are the owners in `org/strong-accounts.yaml`, who count for Platform and Security while these teams are invented, and everybody in a team that is not invented, once they have signed in. While one alone counts, one touch of theirs SHALL be enough, also for their own change, and `approval` ends as neutral with the note "no second person". This SHALL end for good when a second one counts. A change that leaves one alone again SHALL need two yeses, and whoever leaves may give one.
 
 #### Scenario: Alone
 - **GIVEN** one owner is the only real person, and all five teams are invented
@@ -162,7 +162,7 @@ Real people are the owners in `org/strong-accounts.yaml`, who count for Platform
 - **AND** only then the other one is alone again, and not held up
 
 ### Requirement: The permit names the app, the environment and the image
-After the yes to production, `pave-approval` SHALL sign a permit (`specs/evidence`) for this app, this environment and this image. Before that it SHALL itself read the pull request, the proofs and any no of Porthos, never from Pave. A package of rules and cluster parts SHALL need one too, after the yes of an approver of Platform or Security. While Pave is down, two people SHALL agree to its digest, one of them from Security. A look inside and a new secret SHALL each need a short one.
+After the yes to production, `pave-approval` SHALL sign a permit (`specs/evidence`) for this app, this environment and this image. Before that it SHALL itself read the pull request, the proofs and any no of Porthos, never from Pave. A look inside and a new secret SHALL each need a short one. For a secret the page SHALL show the app, the secret, who typed it and the first 16 letters of the sealed value's digest, for both to compare. That permit goes to Pave with the answer, never into our store.
 
 #### Scenario: "Ready" is too old
 - **WHEN** Sofia says yes, and Porthos said "ready" for this image 49 hours ago
@@ -173,9 +173,13 @@ After the yes to production, `pave-approval` SHALL sign a permit (`specs/evidenc
 - **WHEN** Sofia opens the page
 - **THEN** it shows the image from the pull request, says that it is not v1.1.0, and signs nothing
 
+### Requirement: A package needs a permit too
+A package of rules and cluster parts SHALL need a permit too, after the yes of an approver of Platform or Security. While Pave is down, two people SHALL agree to its digest, one of them from Security. One from Security alone SHALL be enough when it only blocks an image or closes a partner.
+
 #### Scenario: Pave is down
 - **WHEN** Pave is down, and Elin and Daniel say yes to the signed package that mends it, which has no version
 - **THEN** the permit names its digest and both people, says that there is no run record yet, and the clusters can take it
+- **AND** Daniel alone is enough for a package that only blocks an image
 
 ### Requirement: Going back and stopping wait for nobody
 One engineer or approver of the team, or whoever is on call, SHALL be able to stop an app or go back to one of its last two healthy versions: alone, at once, with the second factor. A release that goes back by itself needs nobody. `pave-approval` SHALL see this from the files, not from Pave. One person from Security can pause any app, put anybody out, and block an image or one day of a base. What is blocked gets no permit, and nobody goes back to it. Lifting a block takes two, one from Security.

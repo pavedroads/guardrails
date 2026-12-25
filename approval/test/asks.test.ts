@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { generateKeyPairSync, sign as ecdsa, verify } from 'node:crypto'
 import { describe, test } from 'node:test'
 import type { Pave } from '../calls.ts'
-import { production } from '../production.ts'
+import { production, readPermits } from '../production.ts'
 import { pae } from '../statement.ts'
 import { ADDRESS, PAVE, begin, cell, played, withKeys } from './begin.ts'
 import { fakeRegistry } from './fake-registry.ts'
@@ -149,11 +149,28 @@ describe('Asks that are no pull request', () => {
     await s.approval.letters()
     assert.deepEqual(s.it.answers.map(a => [a.record, a.answer, a.by[0]]), [['R-1103', 'yes', 'chloe-dubois'], ['R-1077', 'yes', 'yuki-tanaka'], ['R-1110', 'yes', 'sofia-marques']])
   })
-  test('a look gets its permit beside the tool, for its minutes', async t => {
-    const s = await pave(t, [asks.look])
+  test('Yuki looks for stuck refunds: the permit lies beside the tool, for its minutes, and Pave gets a copy', async t => {
+    const s = await pave(t, [asks.look]), page = await (await s.visitor('sofia-marques')).page('R-1094')
+    assert.match(page.text, /How long<\/dt><dd>60 minutes from the yes on/); assert.match(page.text, /No shell, and no way into the database, so its password stays as it is/)
+    await assert.rejects((await s.visitor('owen-price')).yes('R-1094', s.key('owen-price')), /No\. You asked for it/)
+    assert.equal((await readPermits(s.store.registry, key, 'pavedroads/look', s.tool)).length, 0)
     await (await s.visitor('sofia-marques')).yes('R-1094', s.key('sofia-marques'))
-    const { readPermits } = await import('../production.ts'), [permit] = await readPermits(s.store.registry, key, 'pavedroads/look', s.tool)
+    const [permit] = await readPermits(s.store.registry, key, 'pavedroads/look', s.tool)
     assert.deepEqual([permit.app, permit.environment, permit.person, permit.approvedBy, Date.parse(permit.end) - Date.parse(permit.timestamp)], ['refunds', 'production', 'owen-price', 'sofia-marques', 3_600_000])
+    await s.approval.letters()
+    const [answer] = s.it.answers, { dsseEnvelope: e } = answer.permit, payload = Buffer.from(e.payload, 'base64')
+    assert.deepEqual([answer.record, answer.answer, answer.by], ['R-1094', 'yes', ['sofia-marques']])
+    assert.ok(verify('sha256', pae(e.payloadType, payload), pem, Buffer.from(e.signatures[0].sig, 'base64')))
+    assert.deepEqual(JSON.parse(payload.toString()).predicate, permit)
+  })
+  test('in staging a look needs nobody else, and its permit opens staging only', async t => {
+    const s = await pave(t, [{ ...asks.look, environment: 'staging' }])
+    await s.approval.letters()
+    const [permit] = await readPermits(s.store.registry, key, 'pavedroads/look', s.tool)
+    assert.deepEqual([permit.environment, permit.person, permit.approvedBy], ['staging', 'owen-price', 'owen-price'])
+    assert.deepEqual([s.it.answers.length, s.it.answers[0].answer, s.it.answers[0].by, typeof s.it.answers[0].permit], [1, 'yes', [], 'object'])
+    await s.approval.round(); await s.approval.letters()
+    assert.equal((await readPermits(s.store.registry, key, 'pavedroads/look', s.tool)).length, 1, 'one ask, one permit')
   })
   test('a no goes to Pave with its reason, and what Pave invents opens nothing', async t => {
     const s = await pave(t, [asks.retire, { ...asks.look, minutes: 600 }, { record: 'R-9', kind: 'everything', app: 'refunds', person: 'owen-price', text: '' }, { ...asks.secret, record: 'R-1108', sealed: 'sha256:short' }])

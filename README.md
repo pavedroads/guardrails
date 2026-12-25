@@ -30,12 +30,15 @@ This repository belongs to Security. It is one of several that make up [Paved Ro
 | `judge.ts`, `table.ts`, `app-file.ts`, `cell-file.ts`, `company.ts` | who has to say yes to what, and why. They only think: no network, no clock |
 | `requests.ts`, `world.ts`, `github.ts` | what GitHub knows about a pull request, about our people and about our lists |
 | `desk.ts` | the rounds: look, ask the judge, set the check, tell Pave |
-| `production.ts`, `proofs.ts`, `permit.ts`, `statement.ts` | what we look at before production, and the signed permit |
-| `asks.ts`, `calls.ts` | asks that are no pull request, and the calls to Pave |
+| `production.ts`, `tool.ts`, `proofs.ts`, `permit.ts`, `statement.ts` | what we look at before production, or before a new version of one of our tools, and the signed permit |
+| `asks.ts`, `look-answer.ts`, `calls.ts` | asks that are no pull request, and the calls to Pave |
+| `hurry.ts`, `hurry-page.ts`, `hurry.js`, `hurry.css` | a bad hour: "that was not me", put somebody out, block an image, pause an agent |
 | `server.ts`, `page.ts`, `page.js`, `page.css`, `sheet.ts` | the page |
 | `clock.ts` | no permit is signed while our clock and GitHub's stand two minutes apart |
 | `visitors.ts`, `passkeys.ts`, `first-key.ts`, `stand-in-key.ts`, `rehearse.ts` | sign-in, passkeys, and the played yes of an invented person |
 | `outside.ts` | once a minute: does everything open, which alarms ring, do figures and heartbeat arrive. What is not well is one issue. It closes by itself when it is over, with the time it took |
+| `from-outside.ts` | tells Security and Platform when somebody used the emergency key, or tried one that is none |
+| `nobody-looks.ts` | runs on GitHub, on a timer: an alarm when `outside.ts` itself has stopped |
 | `counter.ts` | where `outside.ts` asks for its token of GitHub. It runs as a user of its own without a password, and gets a token for the issues of one repository, and nothing else |
 | `key-service/` | OpenBao on that machine. It signs with three keys and gives none away |
 | `up`, `send` | bring it onto its machine |
@@ -54,7 +57,26 @@ sudo -u pave-approval /opt/node/bin/node /opt/pave-approval/now/first-key.ts /va
 The first day, in this order:
 1. Write `"everywhere": true` into `approval/settings.json`, and run `approval/send`. Each change in each repository gets its check now, and nothing asks for it yet.
 2. Make the first real passkey, and confirm it as above. From then on, what is on main in `org` and `guardrails` counts only when it came through here.
-3. Add `approval` in `settings/rules/where.yaml` of `org`. Now GitHub merges nothing without it.
+3. In `settings/rules/where.yaml` of `org`, take `org`, `guardrails` and our tools out of the list at `approval`. Now GitHub merges nothing without it.
+
+## See a block work, once
+
+With the practice image, which no app uses. It takes ten minutes, and it is best done on the first day. You need your passkey, and the computer of the demo.
+
+1. Open <http://approve.pavedroads.localhost:7080/hurry/block>. Below "Another one", put in this line and press "Look at it":
+   `sha256:908e2a377fdd1503c794961f165a3327c3b59116766dd42c7727846284754df1`
+2. Say why, for example "A try". Press the button and touch your key. The next page shows line by line what is done. Pave brings the line into `blocked.yaml`, and nobody is asked a second time.
+3. Ask each cluster whether it would start this image. It only asks, and starts nothing:
+   ```sh
+   cd ~/pavedroads/machine
+   ./machine ssh clusters 'PATH=/srv/tools:$PATH; for c in platform nonprod production; do kubectl --context k3d-$c -n flux-system run would-it-start --dry-run=server --image=ghcr.io/pavedroads/practice-blocked@sha256:908e2a377fdd1503c794961f165a3327c3b59116766dd42c7727846284754df1 2>&1 | tail -1; done'
+   ```
+   Before the block each one says `created (server dry run)`. Five minutes after it at the latest, each one says `SEC-01: Security blocked this image`.
+4. On the page of the block, press "Take the block from the image 908e2a377fdd". Two people do that. While there is only one real person, one is enough.
+5. When that page says "the line is off the list", take it back in the clusters too, and ask them again as in 3:
+   ```sh
+   ./machine ssh clusters /srv/clusters/blocked/lift sha256:908e2a377fdd1503c794961f165a3327c3b59116766dd42c7727846284754df1
+   ```
 
 ## Try it in five minutes
 

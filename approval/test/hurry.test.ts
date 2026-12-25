@@ -46,8 +46,8 @@ async function hour(t: any, org: Record<string, string> = {}) {
   return { ...s, it, later, heard, permits, release, person: as, issues, papers: (to: string) => heard.filter(h => h.to === to).map(h => h.order), check: (id: string, head: string) => s.github.check(id.split('/')[0]!, head) }
 }
 /** Two owners with passkeys of their own, as real people. */
-async function owners(s: Awaited<ReturnType<typeof hour>>): Promise<void> {
-  for (const name of ['an-owner', 'another-owner']) { const v = await s.visitor(name), k = s.key(name); await v.ask('POST', '/keys/add', k.register(JSON.parse((await v.ask('POST', '/keys/ask', {})).text))); const { id } = s.approval.passkeys.waiting()[0]!; s.approval.passkeys.confirm(id, { account: 'the console', what: s.approval.passkeys.confirmText(id) }) }
+async function owners(s: Awaited<ReturnType<typeof hour>>, names = ['an-owner', 'another-owner']): Promise<void> {
+  for (const name of names) { const v = await s.visitor(name), k = s.key(name); await v.ask('POST', '/keys/add', k.register(JSON.parse((await v.ask('POST', '/keys/ask', {})).text))); const { id } = s.approval.passkeys.waiting()[0]!; s.approval.passkeys.confirm(id, { account: 'the console', what: s.approval.passkeys.confirmText(id) }) }
   s.approval.around.forget()
 }
 const TWO = { 'strong-accounts.yaml': 'github: {platform: an-owner, security: another-owner}\n' }
@@ -275,6 +275,20 @@ describe('Pave brings what Security has decided already', () => {
     const more = pull(s, 'org', { 'accounts.yaml': 'an-owner: 11\nanother-owner: 12\nevil: 66\n', 'teams/checkout.yaml': teamText('checkout') }, 'R-2001')
     await s.approval.round()
     assert.equal(s.github.check('org', more.head).status, 'in_progress')
+  })
+  test('one real person alone: the page says that one is enough, when the clusters follow, and what is left to do there', async t => {
+    const s = await hour(t), about = `/hurry/block/${'b'.repeat(64)}`
+    await owners(s, ['an-owner'])
+    const me = await s.person('an-owner'), plainly = async (path: string): Promise<string> => (await me.page(path)).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+    assert.match(await plainly(about), /Ending it takes two people\. While there is no second real person, you are enough\./)
+    await me.touch(about)
+    assert.match(await plainly('/hurry/1'), /Waits Clusters: the line is on its way to the list that they follow/)
+    s.github.push('guardrails', 'main', PAVE, { 'blocked.yaml': `# nothing yet\n- ${OTHER} # R-2001\n` }); s.approval.around.forget()
+    assert.match(await plainly('/hurry/1'), /Done Clusters: the line stands on the list that they read every minute .*There is no second real person yet, so you are enough\./)
+    assert.equal((await me.touch('/hurry/1')).say, 'It is over here. The clusters need one more step, by hand.')
+    assert.match(await plainly('/hurry/1'), /Waits Clusters: the line still stands on the list that they follow/)
+    s.github.push('guardrails', 'main', PAVE, { 'blocked.yaml': '# nothing yet\n' }); s.approval.around.forget()
+    assert.match(await plainly('/hurry/1'), new RegExp(`Done Clusters: the line is off the list that they follow The clusters go on refusing it until somebody from Platform takes it back on their machine: blocked/lift ${OTHER}`))
   })
   test('the line of a blocked image: the touch of a real person counts for it, a played one does not', async t => {
     const line = `# nothing yet\n- ${OTHER} # R-2001\n`

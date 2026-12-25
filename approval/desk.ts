@@ -73,10 +73,9 @@ export class Desk {
     }
     for (const [id, had] of this.open) if (had.request.ask && !seen.has(id)) this.open.delete(id)
   }
-  async askAgain(id: string): Promise<Seen | undefined> {
-    const had = this.open.get(id)
-    if (!had?.request.ask) return undefined
-    const world = await this.#o.around.now(), request = askRequest(had.request.ask, world.company)
+  /** One of them, as it stands this second. */
+  async ask(raw: unknown): Promise<Seen | undefined> {
+    const world = await this.#o.around.now(), request = askRequest(raw, world.company)
     return request && this.judged(request, world, await this.#version(request, world, true))
   }
   /** What we see ourselves of a new version of a tool. The other asks have nothing that one could look at. */
@@ -120,6 +119,19 @@ export class Desk {
     const { status, json } = await this.#o.github.get(repository, `pulls/${number}`, { missing: true })
     if (status === 404 || json.state !== 'open' || json.base.ref !== 'main') return undefined
     return this.see(repository, json)
+  }
+  /** The pull request of a run record that no round has met yet. Pave names its branch after the record. */
+  async byRecord(record: string, app?: string): Promise<Seen | 'merged' | undefined> {
+    const { github, organisation } = this.#o, all = await this.repositories()
+    let merged = false
+    for (const repository of new Set(['deployments', 'org', 'guardrails', app ?? ''])) {
+      if (!all.includes(repository)) continue
+      for (const pull of (await github.get(repository, `pulls?state=all&base=main&head=${organisation}:pave/${record}&per_page=5`)).json) {
+        if (pull.state === 'open') return this.see(repository, pull as Pull)
+        merged ||= Boolean(pull.merged_at)
+      }
+    }
+    return merged ? 'merged' : undefined
   }
   /** A change that is on main and never had its yes. */
   async afterwards(repository: string, commit: string): Promise<Seen | undefined> {

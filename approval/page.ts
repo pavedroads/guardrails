@@ -7,12 +7,13 @@ import { full, team as teamName } from './words.ts'
 
 export const safe = (text: unknown): string => String(text ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 
-export function shell(title: string, body: string, me?: string): string {
+/** `next`: the address that the page goes to by itself after five seconds. */
+export function shell(title: string, body: string, me?: string, next?: string): string {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">${next ? `\n<meta http-equiv="refresh" content="5;url=${safe(next)}">` : ''}
 <title>${safe(title)}</title>
 <link rel="stylesheet" href="/page.css">
 <script type="module" src="/page.js"></script>
@@ -28,8 +29,8 @@ ${body}
 }
 
 /** A page with one message: an error, or something that is over. */
-export const wordPage = (title: string, text: string, me?: string, link?: { to: string, says: string }): string =>
-  shell(title, `<h1>${safe(title)}</h1>\n<p>${safe(text)}</p>${link ? `\n<p><a href="${safe(link.to)}">${safe(link.says)}</a></p>` : ''}`, me)
+export const wordPage = (title: string, text: string, me?: string, link?: { to: string, says: string }, next?: string): string =>
+  shell(title, `<h1>${safe(title)}</h1>\n<p>${safe(text)}</p>${link ? `\n<p><a href="${safe(link.to)}">${safe(link.says)}</a></p>` : ''}`, me, next)
 
 /** The names of things that a program compares. They stand below what a person decides. */
 const EXACT = ['Image', 'File', 'Run record', 'Pull request', 'Commit', 'Sealed value']

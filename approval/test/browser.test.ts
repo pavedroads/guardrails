@@ -1,5 +1,5 @@
 // A real Chromium makes a passkey on our page and answers with it: page.js, the cookies and the headers have no other test.
-// It runs where CHROME names a browser: on GitHub, and by hand in a container. It never takes the browser of whoever sits here.
+// It runs on GitHub, and by hand in a container where CHROME names a browser. It never takes the browser of whoever sits here.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -9,6 +9,8 @@ import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { ADDRESS, begin, played } from './begin.ts'
 
+const CHROME = process.env.CHROME ?? (process.env.GITHUB_ACTIONS ? 'google-chrome' : undefined)
+
 const again = async <T>(what: string, ask: () => Promise<T | undefined | false | ''>): Promise<T> => {
   for (let n = 0; n < 60; n++) { const found = await ask().catch(() => undefined); if (found) return found; await wait(150) }
   throw new Error(`this never came: ${what}`)
@@ -17,7 +19,7 @@ const again = async <T>(what: string, ask: () => Promise<T | undefined | false |
 /** Chromium, driven through its own port for programs. It has a passkey like the one in a laptop, and takes our address for the test's own server. */
 async function browser(t: any, at: string) {
   const home = mkdtempSync(join(tmpdir(), 'browser-')), port = 20_000 + Math.floor(Math.random() * 20_000)
-  const chrome = spawn(process.env.CHROME!, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', `--remote-debugging-port=${port}`, `--user-data-dir=${home}`, `--host-resolver-rules=MAP ${new URL(ADDRESS).host} ${new URL(at).host}`, 'about:blank'], { stdio: 'ignore' })
+  const chrome = spawn(CHROME!, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', `--remote-debugging-port=${port}`, `--user-data-dir=${home}`, `--host-resolver-rules=MAP ${new URL(ADDRESS).host} ${new URL(at).host}`, 'about:blank'], { stdio: 'ignore' })
   t.after(async () => { chrome.kill(); await wait(300); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
   const { webSocketDebuggerUrl } = await again('the browser', async () => (await fetch(`http://127.0.0.1:${port}/json/version`)).json() as Promise<any>)
   const line = new WebSocket(webSocketDebuggerUrl), waiting = new Map<number, (said: any) => void>(), trouble: string[] = []
@@ -46,7 +48,7 @@ async function browser(t: any, at: string) {
   return { run, go, trouble, said: () => again('what the page says', () => run('document.querySelector("#say").textContent')) as Promise<string> }
 }
 
-test('a real browser makes a passkey without a certificate, and says yes and no with it', { skip: !process.env.CHROME && 'CHROME names no browser' }, async t => {
+test('a real browser makes a passkey without a certificate, and says yes and no with it', { skip: !CHROME && 'CHROME names no browser' }, async t => {
   const s = await begin(t, played()), page = await browser(t, s.at)
   await page.go(`${ADDRESS}/sign-in?to=/keys`, '/realms/pavedroads/')
   await page.go(await s.as('an-owner')(await page.run('location.href')), '/keys')

@@ -1,24 +1,17 @@
+# The check for every tool of ours: nothing private, no open workflow, our tests in a clean place. After a yes it makes and signs a version.
 name: ci
 on:
   pull_request:
   push: {branches: [main]}
+  repository_dispatch: {types: [release]}      # Pave starts the build after the yes
+  workflow_dispatch:                           # by hand, for a day without Pave
 permissions: {}
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  own:
-    name: rules and approval
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions: {contents: read}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: {node-version: 26.15.1}
-      - run: npm ci --ignore-scripts
-      - run: npm run check
-      - run: npm run types
-      - run: npm test
-        env: {CHROME: google-chrome}      # a real browser makes a passkey and says yes with it
+  tool:
+    uses: pavedroads/workflows/.github/workflows/tool.yml@v1.0.0
+    permissions:
+      contents: write        # the draft release
+      packages: write        # the images
+      id-token: write        # the signature
+      attestations: write    # the proof
+      artifact-metadata: write

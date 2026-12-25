@@ -5,8 +5,9 @@ import { isBack } from './cell-file.ts'
 import type { Production, Proof, Seen } from './desk.ts'
 import { type GitHub, Said } from './github.ts'
 import type { Keep } from './keep.ts'
+import { answerLook } from './look-answer.ts'
 import { clock } from './page.ts'
-import { type Key, permitImage, permitLook, permitSecret } from './permit.ts'
+import { type Key, permitImage, permitSecret } from './permit.ts'
 import { BUILD_RECORD, CannotLook, type Checker, NoProof, PARTS_LIST, READY, type Statement, besideImage, workflow } from './proofs.ts'
 import { type Registry, isDigest } from './registry.ts'
 import { PAVE, type Request } from './requests.ts'
@@ -165,12 +166,9 @@ export function production({ github, keep, address, store, key, check, organisat
     },
     async answer({ request, verdict }: Seen) {
       const ask = request.ask!, by = verdict.needs.flatMap(n => n.by)[0]
+      if (ask.kind === 'look') return answerLook({ store, key, tool: lookTool, repository: repo('look'), now: now() }, ask, by)
       if (!by) throw new Error('nobody said yes')
       if (ask.kind === 'secret') return { permit: await permitSecret(key, { app: ask.app, environment: ask.environment!, secret: ask.secret!, sealed: ask.sealed!, record: ask.record, approvedBy: by }, now()) }
-      if (ask.kind === 'look') {
-        if (!lookTool) throw new Error('the tool for a look is not built yet, so there is nothing that a permit could open')
-        await permitLook(store, key, lookTool, { app: ask.app, environment: ask.environment!, person: ask.person, approvedBy: by, record: ask.record, minutes: Number(ask.minutes) }, now())
-      }
       return {}
     },
     // The nightly practice puts the same image live again and again. A person said yes to it once.

@@ -15,7 +15,7 @@ const FAIL = { state: 'firing', activeAt: '2026-12-28T09:58:00.477107104Z', labe
 async function begin(t: any, org: Record<string, string> = {}) {
   const github = await new FakeGitHub().start(t), said: string[] = [], down = new Set<string>()
   let now = new Date('2026-12-28T10:00:00Z')                                              // a Monday, with Yuki on call
-  const it = { alerts: [...arrive] as any[], late: '', past: [] as { repository: string, commit: string }[], broken: false }
+  const it = { alerts: [...arrive] as any[], late: '', never: false, past: [] as { repository: string, commit: string }[], broken: false }
   for (const name of ['clusters', 'guardrails', 'refunds', 'org', 'porthos']) github.repo(name)
   github.push('org', 'main', 'x', Object.fromEntries(files(org)))
   github.repo('deployments', { 'apps/refunds/production.yaml': cell('production', { components: '{api: {type: api 3.1.0, openTo: {public: [read]}}}' }), 'apps/payouts/production.yaml': cell('production', { app: 'payouts' }) })
@@ -25,7 +25,7 @@ async function begin(t: any, org: Record<string, string> = {}) {
     const [, name = '', rest = ''] = /^\/([^/]+)(.*)$/.exec(q.url!) ?? []
     if (down.has(name)) return a.writeHead(502).end()
     if (rest === '/api/v1/alerts') return a.end(JSON.stringify({ status: 'success', data: { alerts: it.alerts } }))
-    if (rest === '/v1/heartbeat') return a.end(JSON.stringify({ api: now.toISOString(), clock: it.late || now.toISOString() }))
+    if (rest === '/v1/heartbeat') return a.end(JSON.stringify({ api: now.toISOString(), clock: it.late || now.toISOString(), outside: it.never ? null : now.toISOString() }))
     a.end('{"ok":true}')
   })
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
@@ -172,6 +172,18 @@ describe('The check from outside', () => {
     for (const name of ['portal', 'login', 'mine', 'refunds.production']) s.down.add(name)
     assert.deepEqual((await s.minutes(2)).sort(), ['platform openriti-control-plane/backstage', 'platform sign-in/keycloak', 'production refunds-api', 'the file of payouts', 'the page for a yes'])
   })
+  test('the store of files is silent: somebody hears it, because no copy of a database leaves any more', async t => {
+    const s = await begin(t)
+    s.down.add('files')
+    assert.deepEqual(await s.minutes(1), [], 'one bad minute calls nobody')
+    assert.deepEqual(await s.minutes(1), ['the store of files'])
+    const alarm = s.issues('clusters').find(i => i.labels[0].name === 'alarm')
+    assert.equal(alarm.title, 'Alarm: Seen from outside, the store of files does not open: it answers 502')
+    assert.match(alarm.body, /https:\/\/pavedroads\.dev\/alarms\/page-does-not-open\//)
+    s.down.clear()
+    assert.deepEqual(await s.minutes(6), [])
+    assert.equal(alarm.state, 'closed')
+  })
   test('while GitHub does not name the apps, our own pages are looked at all the same', async t => {
     const s = await begin(t)
     s.down.add('login'); s.github.repos.delete('deployments')
@@ -215,6 +227,16 @@ describe('The check from outside', () => {
     s.it.alerts.push({ state: 'firing', activeAt: '', labels: { alertname: 'PartNotReady', alarm: 'no-copy-ready', cluster: 'platform', part: 'pave/pave-api', tier: 'standard' }, annotations: { says: 'pave/pave-api: no copy is ready.' } })
     await s.minutes(2)
     assert.equal(s.issues('clusters').length, 4)
+  })
+  test('a part of Pave that never did its work since the start is silent too, after five minutes', async t => {
+    const s = await begin(t)
+    s.it.never = true
+    assert.deepEqual(await s.minutes(5), [], 'Pave has only just started')
+    assert.deepEqual(await s.minutes(4), ['platform pave/pave-api'])
+    assert.equal(s.issues('clusters')[0].title, 'Alarm: A part of Pave stands still: outside')
+    s.it.never = false
+    assert.deepEqual(await s.minutes(6), [])
+    assert.equal(s.issues('clusters')[0].state, 'closed')
   })
   test('a page that does not open is an alarm the second time', async t => {
     const s = await begin(t)

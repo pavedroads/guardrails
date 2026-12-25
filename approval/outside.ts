@@ -116,6 +116,8 @@ export class Outside {
       ['the portal', look.at('portal'), open, 'clusters', 'standard', part('platform', PART.portal)], ['the sign-in', `${look.at('login')}/realms/pavedroads/.well-known/openid-configuration`, open, 'clusters', 'critical', part('platform', PART.signIn)],
       ['the page for a yes', `${look.mine}/health`, (s, t) => s === 200 && t.includes('"ok":true'), 'guardrails', 'critical', 'the page for a yes'],
       ['our store of images', `${look.store}/v2/`, s => s === 200 || s === 401, 'clusters', 'critical', 'our store of images'],
+      // The copies of every database lie there, those of the run records, and the files of the apps.
+      ['the store of files', `${look.at('files')}/healthz`, open, 'clusters', 'critical', 'the store of files'],
     ])
   }
   async #apps(company?: Company): Promise<Trouble[]> {
@@ -187,7 +189,8 @@ export class Outside {
       if (!answer.ok) return silent(`Pave does not say that it is alive: it answers ${answer.status}.`)
       said = await answer.json() as Record<string, string>
     } catch { return silent('Pave does not answer.') }
-    const late = Object.entries(said).filter(([, at]) => typeof at === 'string' && this.#o.now().getTime() - Date.parse(at) > SILENT).map(([name]) => name)
+    // "null" means not since the start. For a minute that is right, and after five it stands still too: Pave started, and this part of it never did its work.
+    const late = Object.entries(said).filter(([name, at]) => this.#o.now().getTime() - Date.parse(this.#since(`heartbeat ${name}`, at === null) ?? at ?? this.#o.now().toISOString()) > SILENT).map(([name]) => name)
     if (late.length) return silent(`A part of Pave stands still: ${late.join(', ')}.`)
     this.#since('heartbeat', false)
     return []

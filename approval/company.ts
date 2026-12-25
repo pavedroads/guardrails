@@ -27,7 +27,7 @@ export function readable(path: string, text: string): boolean {
   try {
     const file = parse(text)
     if (/^teams\//.test(path)) return readTeam(text) !== undefined
-    return file === null || (typeof file === 'object' && once(file) !== undefined)
+    return file === null || (typeof file === 'object' && Array.isArray(file) === (path === 'blocked.yaml') && once(file) !== undefined)
   } catch { return false }
 }
 /** Names that stand twice in a list or a team file of `org`. */

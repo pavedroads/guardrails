@@ -234,6 +234,26 @@ describe('Only what came through here counts', () => {
     await (await s.visitor('another-owner')).yes(`org/${past}`, s.key('another-owner'))
     assert.equal((await s.approval.around.now()).company.repositories.get('fees'), 'settlement')
   })
+  const BAD: [string, string, string][] = [['yaml that nobody can read', 'teams/merchants.yaml', 'members: {ines-carvalho: approver\n'], ['a name that stands there twice', 'teams/merchants.yaml', teamText('merchants', m => `${m}, Ines-Carvalho: product`)], ['no list at all', 'accounts.yaml', 'nobody\n'], ['one repository twice', 'repositories.yaml', `${files().get('repositories.yaml')}Refunds: settlement\n`]]
+  for (const [what, path, text] of BAD) test(`one list that can't be read stops only itself: ${what}`, async t => {
+    const s = await begin(t, played()), { number, head } = s.change('an-owner'), before = (await s.approval.around.now()).company
+    s.github.push('org', 'main', 'an-owner', { [path]: text }); s.approval.around.forget()
+    await s.approval.round()
+    const { company, unreadable } = await s.approval.around.now()
+    assert.deepEqual(unreadable, [{ repository: 'org', path }])
+    assert.deepEqual([company.teams.get('merchants')!.members, company.accounts, company.repositories], [before.teams.get('merchants')!.members, before.accounts, before.repositories], 'the last one without a mistake counts')
+    const sofia = await s.visitor('sofia-marques')
+    assert.ok((await sofia.ask('GET', '/')).text.includes(`${path} in org can&#39;t be read, or it names somebody twice`), (await sofia.ask('GET', '/')).text)
+    assert.deepEqual(JSON.parse(s.approval.keep.fact('came past us')!), [{ repository: 'org', commit: path }], 'and the look from outside opens an alarm')
+    await sofia.yes(`refunds/${number}`, s.key('sofia-marques'))
+    assert.equal(s.github.check('refunds', head).conclusion, 'neutral')
+  })
+  test('a list of blocked images that can\'t be read lets no blocked image go', async t => {
+    const s = await begin(t, played()), other = `sha256:${'d'.repeat(64)}`
+    s.github.push('guardrails', 'main', 'x', { 'blocked.yaml': `- ${IMAGE}  # R-1\n` })
+    s.github.push('guardrails', 'main', 'x', { 'blocked.yaml': `${other}: R-2\n` }); s.approval.around.forget()
+    assert.deepEqual((await s.approval.around.now()).lists.blocked, [IMAGE])
+  })
   test('from the first real passkey on, each change of org and guardrails gets its check, whoever opened it', async t => {
     const s = await begin(t, played()), one = s.change('an-owner', 'one', { 'README.md': 'two\n' }, 'org')
     await s.approval.round()

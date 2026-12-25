@@ -27,7 +27,7 @@ This repository belongs to Security. It is one of several that make up [Paved Ro
 
 | File in `approval/` | What it does |
 |---|---|
-| `judge.ts`, `table.ts`, `app-file.ts`, `company.ts` | who has to say yes to what, and why. They only think: no network, no clock |
+| `judge.ts`, `table.ts`, `app-file.ts`, `cell-file.ts`, `company.ts` | who has to say yes to what, and why. They only think: no network, no clock |
 | `requests.ts`, `world.ts`, `github.ts` | what GitHub knows about a pull request, about our people and about our lists |
 | `desk.ts` | the rounds: look, ask the judge, set the check, tell Pave |
 | `production.ts`, `proofs.ts`, `permit.ts`, `statement.ts` | what we look at before production, and the signed permit |
@@ -43,10 +43,17 @@ This repository belongs to Security. It is one of several that make up [Paved Ro
 On that machine:
 
 ```sh
-approval/send ./machine ssh approval                    # packs this folder and installs it there
-journalctl -u pave-approval                             # what it did
-node /opt/pave-approval/now/first-key.ts FILE ACCOUNT   # confirms the very first passkey of all, with two people present
+approval/send ./machine ssh approval   # from your own computer: packs this folder and installs it there
+journalctl -u pave-approval            # what it did
+# The very first passkey of all, with two people present: the first line shows its number, the second one confirms it
+sudo -u pave-approval /opt/node/bin/node /opt/pave-approval/now/first-key.ts /var/lib/pave-approval/approval.db ACCOUNT
+sudo -u pave-approval /opt/node/bin/node /opt/pave-approval/now/first-key.ts /var/lib/pave-approval/approval.db ACCOUNT NUMBER
 ```
+
+The first day, in this order:
+1. Write `"everywhere": true` into `approval/settings.json`, and run `approval/send`. Each change in each repository gets its check now, and nothing asks for it yet.
+2. Make the first real passkey, and confirm it as above. From then on, what is on main in `org` and `guardrails` counts only when it came through here.
+3. Add `approval` in `settings/rules/where.yaml` of `org`. Now GitHub merges nothing without it.
 
 ## Try it in five minutes
 

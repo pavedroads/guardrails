@@ -153,6 +153,39 @@ describe('The check from outside', () => {
     await s.minutes(6)
     assert.deepEqual([s.issues('refunds')[0].state, ...s.issues('clusters').map((i: any) => i.state)], ['closed', 'closed', 'closed'])
   })
+  test('a part of the look that sees nothing is a trouble of its own the second time', async t => {
+    const s = await begin(t)
+    s.it.broken = true
+    assert.deepEqual(await s.minutes(1), [])
+    assert.deepEqual(await s.minutes(1), ['look at what came past us'])
+    assert.equal(s.issues('guardrails')[0].title, 'Alarm: Nobody can see what came past us from outside. The journal of pave-outside on the approval machine says why')
+    s.it.broken = false
+    await s.minutes(6)
+    assert.equal(s.issues('guardrails')[0].state, 'closed')
+  })
+  const BROKEN = { 'apps/payouts/production.yaml': 'a: 1\na: 2\n' }
+  test('one file that can\'t be read hides one app, and no other page', async t => {
+    const s = await begin(t)
+    s.github.push('deployments', 'main', 'x', BROKEN)
+    for (const name of ['portal', 'login', 'mine', 'refunds.production']) s.down.add(name)
+    assert.deepEqual((await s.minutes(2)).sort(), ['platform openriti-control-plane/backstage', 'platform sign-in/keycloak', 'production refunds-api', 'the file of payouts', 'the page for a yes'])
+  })
+  test('while GitHub does not name the apps, our own pages are looked at all the same', async t => {
+    const s = await begin(t)
+    s.down.add('login'); s.github.repos.delete('deployments')
+    assert.deepEqual((await s.minutes(2)).sort(), ['look at the pages of the apps', 'platform sign-in/keycloak'])
+  })
+  test('the alarm of an app stays open while its file can\'t be read', async t => {
+    const s = await begin(t), whole = cell('production', { components: '{api: {type: api 3.1.0, openTo: {public: [read]}}}' })
+    s.down.add('refunds.production')
+    await s.minutes(2)
+    s.down.clear(); s.github.push('deployments', 'main', 'x', { 'apps/refunds/production.yaml': 'a: 1\na: 2\n' })
+    await s.minutes(20)
+    assert.equal(s.issues('refunds')[0].state, 'open')
+    s.github.push('deployments', 'main', 'x', { 'apps/refunds/production.yaml': whole })
+    await s.minutes(2)
+    assert.equal(s.issues('refunds')[0].state, 'closed')
+  })
   test('after this machine forgot everything there is still one issue, and one of somebody else is none', async t => {
     const s = await begin(t)
     s.it.alerts.push(FAIL)

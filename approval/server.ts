@@ -67,8 +67,9 @@ export class Approval {
   }
 
   async round(quick = false): Promise<void> {
-    const { company, real, strangers } = await this.around.now()
-    this.keep.setFact('came past us', JSON.stringify(strangers))
+    const { company, real, strangers, unreadable } = await this.around.now()
+    // Our check lets in no list that can't be read. So one like that came past us too.
+    this.keep.setFact('came past us', JSON.stringify([...strangers, ...unreadable.map(({ repository, path }) => ({ repository, commit: path }))]))
     if (real.length && !this.keep.fact('first key')) this.keep.setFact('first key', new Date().toISOString())
     await this.standIns(company)
     await this.fromPave().catch(() => { /* Pave does not answer. What it asked before still stands here */ })
@@ -142,7 +143,7 @@ export class Approval {
     const standIn = this.passkeys.keysOf(me).some(k => k.stand_in === 1), world = await this.around.now()
     if (path === '/') {
       const open = [...this.desk.open.values()].filter(s => s.state === 'waits'), mine = open.filter(s => !this.desk.mayNot(s, me, standIn))
-      return homePage(me, mine, open.filter(s => !mine.includes(s)), world.strangers.map(s => `The commit ${s.commit.slice(0, 12)} in ${s.repository} came past us. Until Security has looked at it, the files before it count.`))
+      return homePage(me, mine, open.filter(s => !mine.includes(s)), [...world.strangers.map(s => `The commit ${s.commit.slice(0, 12)} in ${s.repository} came past us. Until Security has looked at it, the files before it count.`), ...world.unreadable.map(u => `${u.path} in ${u.repository} can't be read, or it names somebody twice. The last one without a mistake counts until somebody mends it.`)])
     }
     if (path === '/keys') {
       const row = (k: any) => ({ id: k.id, account: k.account, made: k.made, confirmed: k.confirmed !== null, standIn: k.stand_in === 1 })

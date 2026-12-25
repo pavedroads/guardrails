@@ -36,6 +36,8 @@ export class Passkeys {
     return this.#db.prepare(`SELECT * FROM keys WHERE account = ? ${alsoWaiting ? '' : 'AND confirmed IS NOT NULL'}`).all(account) as any
   }
 
+  one(id: string): Key | undefined { return this.#db.prepare('SELECT * FROM keys WHERE id = ?').get(id) as any }
+
   waiting(): Key[] { return this.#db.prepare('SELECT * FROM keys WHERE confirmed IS NULL ORDER BY made').all() as any }
 
   // The challenge is made of 32 random bytes and the exact text that the page shows. So the passkey signs this very request,
@@ -68,7 +70,7 @@ export class Passkeys {
   }
 
   async yes(account: string, response: AuthenticationResponseJSON) {
-    const question = this.#take(account, 'yes', response.response.clientDataJSON)
+    const question = this.#take(account, 'yes', response?.response?.clientDataJSON ?? '')
     const key = this.keysOf(account).find(k => k.id === response.id)
     if (!key) throw new Refused('This passkey is not yours, or nobody has confirmed it yet.')
     const { verified, authenticationInfo } = await verifyAuthenticationResponse({
@@ -93,7 +95,7 @@ export class Passkeys {
 
   // The new key waits. It counts from confirm() on.
   async addKey(account: string, response: RegistrationResponseJSON, standIn = false): Promise<string> {
-    const question = this.#take(account, 'key', response.response.clientDataJSON)
+    const question = this.#take(account, 'key', response?.response?.clientDataJSON ?? '')
     const { verified, registrationInfo } = await verifyRegistrationResponse({
       response, expectedChallenge: question.challenge, expectedOrigin: this.#origin, expectedRPID: this.#rpID, requireUserVerification: true,
     }).catch(error => { throw new Refused(`The new passkey did not fit: ${error.message}`) })
@@ -114,6 +116,15 @@ export class Passkeys {
     if (yes.what !== this.confirmText(id)) throw new Refused('This yes was for something else.')
     this.#db.prepare('UPDATE keys SET confirmed = ? WHERE id = ?').run(`${new Date().toISOString()} by ${yes.account}`, id)
   }
+
+  // Somebody takes a passkey of their own away: the old one after a new one counts, or one that nobody has confirmed.
+  awayText(id: string): string {
+    const key = this.one(id)
+    if (!key) throw new Refused('No passkey has this number.')
+    return `Take the passkey ${id} of ${key.account} away. It was made at ${key.made}.`
+  }
+
+  away(id: string) { this.#db.prepare('DELETE FROM keys WHERE id = ?').run(id) }
 
   // "That was not me": their keys wait again, until somebody from Security has confirmed one.
   suspend(account: string) {

@@ -437,6 +437,60 @@ describe('A practice app', () => {
   })
 })
 
+describe('A new passkey', () => {
+  /** A person at the page, and a passkey of code that a test makes for them. */
+  const make = async (s: Awaited<ReturnType<typeof begin>>, name: string, seed = SEED) => {
+    const v = await s.visitor(name), key = s.key(name, seed), before = new Set(s.approval.passkeys.waiting().map(k => k.id))
+    await v.ask('POST', '/keys/add', key.register(JSON.parse((await v.ask('POST', '/keys/ask', {})).text)))
+    await s.approval.newKeys.round()
+    return { v, key, id: s.approval.passkeys.waiting().find(k => !before.has(k.id))!.id }
+  }
+  const issues = (s: Awaited<ReturnType<typeof begin>>): any[] => s.github.repos.get('guardrails')!.issues
+
+  test('its owner is told at once, and the issue closes when it counts', async t => {
+    const s = await begin(t), one = await make(s, 'an-owner'), [issue, ...more] = issues(s)
+    assert.deepEqual([more.length, issue.title, issue.assignees, issue.state], [0, 'A new passkey waits for its yes', ['an-owner'], 'open'])
+    assert.match(issue.body, new RegExp(`signed in as @an-owner made a new passkey .* begins with \`${one.id.slice(0, 12)}\`\\. It counts for nothing yet\\.`))
+    assert.match(issue.body, /not you\?\*\* Then somebody else has your sign-in\. Press the button here at once: http:\/\/approve\.pavedroads\.localhost:7080\/not-me\/key/)
+    await s.approval.round()
+    assert.equal(issues(s).length, 1, 'once')
+    s.approval.passkeys.confirm(one.id, { account: 'the console', what: s.approval.passkeys.confirmText(one.id) })
+    await s.approval.round(); await s.approval.round()
+    assert.deepEqual([issues(s)[0].state, issues(s)[0].said], ['closed', ['Somebody confirmed it at the console of the approval machine. The passkey counts now.']])
+  })
+  test('GitHub is silent for a while: its owner is told as soon as it answers', async t => {
+    const s = await begin(t)
+    await s.approval.round()
+    s.github.down = true
+    const one = await make(s, 'an-owner')
+    assert.equal(issues(s).length, 0)
+    s.github.down = false
+    await s.approval.newKeys.round()
+    assert.match(issues(s)[0].body, new RegExp(one.id.slice(0, 12)))
+  })
+  test('the old one goes when the new one counts, and never the last one', async t => {
+    const s = await begin(t), one = await make(s, 'an-owner'), { v } = one, { passkeys } = s.approval
+    const page = async (): Promise<number> => ((await v.ask('GET', '/keys')).text.match(/class="quiet away"/g) ?? []).length
+    assert.equal(await page(), 1, 'one that nobody has confirmed can go')
+    passkeys.confirm(one.id, { account: 'the console', what: passkeys.confirmText(one.id) })
+    assert.equal(await page(), 0)
+    assert.match((await v.ask('POST', `/keys/${one.id}/away`, {})).text, /your only passkey that counts/)
+    const two = await make(s, 'an-owner', 'a new laptop')
+    passkeys.confirm(two.id, { account: 'an-owner', what: passkeys.confirmText(two.id) })
+    assert.equal(await page(), 2)
+    const asked = JSON.parse((await v.ask('POST', `/keys/${one.id}/away-ask`, {})).text)
+    assert.notEqual((await v.ask('POST', `/keys/${one.id}/away`, {})).status, 200, 'one that counts goes with a touch only')
+    assert.match((await v.ask('POST', `/keys/${one.id}/away`, two.key.answer(asked))).text, /This passkey is gone/)
+    assert.deepEqual(passkeys.keysOf('an-owner', true).map(k => k.id), [two.id])
+    const other = await s.visitor('sofia-marques')
+    assert.equal((await other.ask('POST', `/keys/${two.id}/away`, {})).status, 404, 'nobody takes away the passkey of somebody else')
+    const three = await make(s, 'an-owner', 'a thief')
+    assert.match((await v.ask('POST', `/keys/${three.id}/away`, {})).text, /This passkey is gone/)
+    await s.approval.newKeys.round()
+    assert.deepEqual(issues(s).at(-1).said, ['This passkey is gone. Nobody can say yes with it.'])
+  })
+})
+
 describe('The first two minutes after a start', () => {
   test('the page says that it is still looking, and not that nothing waits', async t => {
     const s = await begin(t, played()), { number } = s.change('an-owner'), sofia = await s.visitor('sofia-marques')

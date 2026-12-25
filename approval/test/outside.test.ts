@@ -82,13 +82,17 @@ describe('The check from outside', () => {
     assert.match(s.issues('refunds')[0].body, /On call: @an-owner, then Elin Berg/)
     assert.deepEqual(s.issues('refunds')[0].assignees, ['an-owner'])
   })
-  test('the issue says since when, and what went out last', async t => {
-    const s = await begin(t)
-    s.it.alerts.push(FAIL)
-    await s.minutes(3)
-    const { body } = s.issues('refunds')[0]
-    assert.match(body, /Since 09:58 UTC on 28 December\./)
-    assert.match(body, /Last release: v1\.1\.0, at \d\d:\d\d UTC on /)
+  test('the issue says since when, and what went out last. A pause is no release', async t => {
+    const change = (s: Awaited<ReturnType<typeof begin>>, title: string, time: string) => s.github.push('deployments', 'main', 'pave', { 'apps/refunds/production.yaml': `${cell('production', { app: 'refunds' })}# ${title}\n` }, new Date(`2026-12-28T${time}:00Z`), `${title} (#98)\n\nRun record: R-1200`)
+    const lines = async (...changes: [string, string][]): Promise<string> => {
+      const s = await begin(t)
+      for (const [title, time] of changes) change(s, title, time)
+      s.it.alerts.push(FAIL); await s.minutes(3)
+      return /(Since .*?)What to do/s.exec(s.issues('refunds')[0].body)![1]!
+    }
+    assert.equal(await lines(['Release refunds v1.0.0 to production', '08:00'], ['Release refunds v1.1.0 to production', '09:50']), 'Since 09:58 UTC on 28 December.\nLast release: v1.1.0, at 09:50 UTC on 28 December.\n')
+    assert.equal(await lines(['Release refunds v1.1.0 to production', '08:00'], ['Pause refunds/sender in production', '09:50']), 'Since 09:58 UTC on 28 December.\nLast change: Pause refunds/sender in production, at 09:50 UTC on 28 December.\nLast release: v1.1.0, at 08:00 UTC on 28 December.\n')
+    assert.equal(await lines(['Release refunds v1.2.0 to production', '08:00'], ['Go back to refunds v1.1.0 in production', '09:50']), 'Since 09:58 UTC on 28 December.\nLast release: v1.1.0, at 09:50 UTC on 28 December.\n')
   })
   test('one that a person closed opens again while the trouble goes on', async t => {
     const s = await begin(t)

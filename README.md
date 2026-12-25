@@ -57,7 +57,7 @@ sudo -u pave-approval /opt/node/bin/node /opt/pave-approval/now/first-key.ts /va
 
 The first day, in this order:
 1. Write `"everywhere": true` into `approval/settings.json`, and run `approval/send`. Each change in each repository gets its check now, and nothing asks for it yet.
-2. Make the first real passkey, and confirm it as above. From then on, what is on main in `org` and `guardrails` counts only when it came through here.
+2. Make the first real passkey on <http://approve.pavedroads.localhost:7080/keys>, and confirm it with the two lines above. Each of them says what comes next. From then on, what is on main in `org` and `guardrails` counts only when it came through here.
 3. In `settings/rules/where.yaml` of `org`, take `org`, `guardrails` and our tools out of the list at `approval`. Now GitHub merges nothing without it.
 
 ## See a block work, once

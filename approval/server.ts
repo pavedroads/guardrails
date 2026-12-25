@@ -19,7 +19,7 @@ import { pageHeaders, Visitors } from './visitors.ts'
 import { Around } from './world.ts'
 
 export type Settings = {
-  organisation: string, app: number, address: string, issuer: string, listen: string, api: string, store: string, keyService: string
+  organisation: string, app: number, address: string, issuer: string, listen: string, api: string, site?: string, store: string, keyService: string
   data: string, secrets: string, everywhere?: boolean, tries?: Record<string, string>, lookTool?: string, github?: string
 }
 class Stop extends Error { readonly status: number; constructor(status: number, say: string) { super(say); this.status = status } }
@@ -67,7 +67,8 @@ export class Approval {
   }
 
   async round(quick = false): Promise<void> {
-    const { company, real } = await this.around.now()
+    const { company, real, strangers } = await this.around.now()
+    this.keep.setFact('came past us', JSON.stringify(strangers))
     if (real.length && !this.keep.fact('first key')) this.keep.setFact('first key', new Date().toISOString())
     await this.standIns(company)
     await this.fromPave().catch(() => { /* Pave does not answer. What it asked before still stands here */ })

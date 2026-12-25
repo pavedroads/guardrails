@@ -9,6 +9,7 @@
   "keyService": "http://127.0.0.1:8200",
   "data": "/var/lib/pave-approval",
   "secrets": "/etc/pave-approval",
+  "site": "https://pavedroads.dev",
   "everywhere": false,
   "tries": { "rbac-test-public": "checkout" }
 }

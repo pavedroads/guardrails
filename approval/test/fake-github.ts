@@ -60,6 +60,12 @@ export class FakeGitHub {
     p.state = 'closed'; p.merged_at = new Date().toISOString(); p.merge_commit_sha = this.push(name, 'main', actor, change)
     return p.merge_commit_sha
   }
+  /** GitHub takes the branch away after a merge, when the repository is set like ours. */
+  drop(name: string, branch: string, actor: string) {
+    const repo = this.repos.get(name)!, head = repo.branches[branch]!
+    delete repo.branches[branch]
+    repo.activity.unshift({ activity_type: 'branch_deletion', actor: { login: actor }, before: head, after: '0'.repeat(40), ref: `refs/heads/${branch}`, timestamp: new Date().toISOString() })
+  }
   check(name: string, head: string): any { return this.repos.get(name)!.checks.filter(c => c.head_sha === head && c.name === 'approval').at(-1) }
 
   async #answer(q: any, a: any): Promise<void> {
@@ -76,7 +82,8 @@ export class FakeGitHub {
     const page = <T>(all: T[]): T[] => all.slice((Number(query.get('page') ?? 1) - 1) * Number(query.get('per_page') ?? 30)).slice(0, Number(query.get('per_page') ?? 30))
     const find = (ref: string): Commit | undefined => repo.commits.get(repo.branches[ref] ?? ref)
     const line = (ref: string): Commit[] => { const out: Commit[] = []; for (let c = find(ref); c; c = c.parent ? repo.commits.get(c.parent) : undefined) out.push(c); return out }
-    const show = (c: Commit): any => ({ sha: c.sha, commit: { message: `Change ${c.sha.slice(0, 4)}`, committer: { date: c.date }, verification: { verified: true } }, author: { login: repo.activity.find(x => x.after === c.sha)?.actor.login } })
+    const by = (c: Commit): string => repo.activity.find(x => x.after === c.sha)?.actor.login ?? ''
+    const show = (c: Commit): any => ({ sha: c.sha, commit: { message: `Change ${c.sha.slice(0, 4)}`, committer: { date: c.date }, verification: { verified: true } }, author: { login: by(c) }, committer: { login: by(c).endsWith('[bot]') ? 'web-flow' : by(c) }, parents: c.parent ? [{ sha: c.parent }] : [] })
     let m: RegExpExecArray | null
     if (rest === 'pulls') return send(200, page(repo.pulls.filter(p => (query.get('state') === 'all' || p.state === (query.get('state') ?? 'open')) && (!query.get('head') || query.get('head') === `${p.head.repo?.full_name.split('/')[0]}:${p.head.ref}`))))
     if ((m = /^pulls\/(\d+)$/.exec(rest))) return repo.pulls[Number(m[1]) - 1] ? send(200, repo.pulls[Number(m[1]) - 1]) : send(404, {})
@@ -102,7 +109,7 @@ export class FakeGitHub {
       const c = find(m[1]!), before = c?.parent ? repo.commits.get(c.parent)!.tree : {}
       if (!c) return send(404, {})
       const paths = [...new Set([...Object.keys(before), ...Object.keys(c.tree)])].filter(k => before[k] !== c.tree[k])
-      return send(200, { ...show(c), parents: c.parent ? [{ sha: c.parent }] : [], files: paths.map(filename => ({ filename, status: before[filename] === undefined ? 'added' : c.tree[filename] === undefined ? 'removed' : 'modified', additions: 1, deletions: 0 })) })
+      return send(200, { ...show(c), files: paths.map(filename => ({ filename, status: before[filename] === undefined ? 'added' : c.tree[filename] === undefined ? 'removed' : 'modified', additions: 1, deletions: 0 })) })
     }
     if (rest === 'check-runs' && q.method === 'POST') { const check = { id: repo.checks.length + 1, app: { id: 6385411 }, ...body }; repo.checks.push(check); return send(201, check) }
     if ((m = /^check-runs\/(\d+)$/.exec(rest)) && q.method === 'PATCH') return send(200, Object.assign(repo.checks[Number(m[1]) - 1], body))

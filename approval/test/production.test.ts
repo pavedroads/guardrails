@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, sign as ecdsa } from 'node:crypto'
 import { describe, test } from 'node:test'
+import { parse, stringify } from 'yaml'
 import { production, readPermits } from '../production.ts'
 import { BUILD_RECORD, type Checker, NoProof, PARTS_LIST, READY, workflow } from '../proofs.ts'
 import { attach } from '../statement.ts'
@@ -47,6 +48,45 @@ async function release(t: any, change: { image?: string, staging?: number, ready
   }
   return { ...s, store, repo, one, two, text, put, commit, check: (head: string) => { const c = s.github.check('deployments', head); return { state: c.conclusion ?? c.status, title: c.output.title.replaceAll('\\', ''), summary: c.output.summary } }, permits: (digest: string) => readPermits(store.registry, key, repo, digest) }
 }
+
+/** An app that `pave app create` made a moment ago: GitHub's own first commit, then the starter code from Pave. Nothing of it runs in production yet. */
+async function created(t: any, change: { first?: string, second?: string, later?: string } = {}) {
+  const store = await fakeRegistry(true), app = 'fees', repo = `pavedroads/${app}`
+  t.after(() => store.close())
+  const s = await begin(t, played({ 'repositories.yaml': 'refunds: checkout\nfees: checkout\ndeployments: platform\n' }), { production: (github, a) => production({ github, keep: a.keep, address: ADDRESS, store: store.registry, key, check, organisation: 'pavedroads', app: 6385411, now: () => NOW }) })
+  for (const name of [app, 'porthos', 'porthos-results']) s.github.repo(name)
+  const r = s.github.repos.get(app)!
+  r.activity.find(a => a.after === r.branches.main).actor.login = change.first ?? 'pavedroads-org-admin[bot]'
+  let commit = s.github.push(app, 'main', change.second ?? PAVE, { 'app.yaml': 'name: fees\n', 'src/server.ts': 'one\n' })
+  if (change.later) commit = s.github.push(app, 'main', change.later, { 'src/server.ts': 'two\n' })
+  const image = store.image(repo, { layers: ['one'] }), text = (environment: string, record: string): string => cell(environment, { app, version: 'v1.0.0', image: `"${image}"`, record })
+  for (const type of [BUILD_RECORD, PARTS_LIST]) await attach(store.registry, repo, image, type, Buffer.from(JSON.stringify({ type, signer: APP, repository: app, branch: 'main', commit, image, predicate: { packages: [{ SPDXID: 'SPDXRef-Base', checksums: [{ algorithm: 'SHA256', checksumValue: 'b'.repeat(64) }] }] } })))
+  s.github.push('deployments', 'main', PAVE, { [`apps/${app}/staging.yaml`]: text('staging', 'R-1005') }, minutesAgo(50))
+  s.github.repos.get('porthos')!.proofs[image] = [{ type: READY, signer: LOOK, repository: 'porthos', image, predicate: { image, looked: minutesAgo(20).toISOString(), until: minutesAgo(-2860).toISOString(), exceptions: [] } }]
+  const head = s.github.push('deployments', 'pave/R-1006', PAVE, { [`apps/${app}/production.yaml`]: text('production', 'R-1006') })
+  s.github.green('deployments', head, 'repository')
+  s.github.pull('deployments', 'pave/R-1006', PAVE, { body: 'Asked by: leila-haddad\n\nRun record: R-1006' })
+  await s.approval.round()
+  return { ...s, head, says: async () => (await s.visitor('sofia-marques')).yes('R-1006', s.key('sofia-marques')).catch((e: Error) => e.message), permits: async () => (await readPermits(store.registry, key, repo, image)).length }
+}
+
+describe('The first version of an app', () => {
+  test('goes out with one yes: nobody has to read what Pave put there', async t => {
+    const r = await created(t), page = (await (await r.visitor('sofia-marques')).page('R-1006')).text
+    assert.match(page, /<h1>Put fees live for the first time<\/h1>/)
+    assert.match(page, /Changes: only the first files, which Pave put there/)
+    assert.deepEqual([await r.says(), await r.permits(), r.github.check('deployments', r.head).conclusion], ['Yes. It goes on now, and you can close this page.', 1, 'neutral'])
+  })
+  const BAD: [string, Parameters<typeof created>[1]][] = [
+    ['a line that somebody added after the first files', { later: 'an-owner' }], ['a second commit of Pave', { later: PAVE }], ['first files from a person', { second: 'an-owner' }],
+    ['a repository that no App of ours made', { first: 'an-owner' }], ['one that Dependabot began', { first: 'dependabot[bot]' }],
+  ]
+  for (const [what, change] of BAD) test(`waits for a reader: ${what}`, async t => {
+    const r = await created(t, change)
+    assert.match(await r.says(), /^No\. Nobody else has read/)
+    assert.equal(await r.permits(), 0)
+  })
+})
 
 describe('Any approver of the team puts it live', () => {
   test('from the ask to the permit, in this order', async t => {
@@ -138,6 +178,53 @@ describe('Any approver of the team puts it live', () => {
   })
 })
 
+/** `back` of pave/api/release.ts at commit bc21bdd, word for word: what Pave writes when somebody goes back. */
+const back = (now: any, old: any): any => ({
+  ...old, paused: now.paused, owner: now.owner, tier: now.tier, data: now.data,
+  components: Object.fromEntries(Object.entries<any>(old.components).map(([name, part]) => {
+    const here = now.components[name] ?? { ...part, paused: undefined }
+    return [name, { ...part, openTo: here.openTo, objectives: here.objectives, copies: here.copies, size: here.size, paused: here.paused }]
+  })),
+  ...(now.resources ?? old.resources ? { resources: { ...old.resources, ...now.resources } } : {}),
+})
+
+describe('Stopping and starting again wait for nobody', () => {
+  const PATH = 'apps/refunds/production.yaml', RUNS = { components: '{api: {type: api 3.1.0, copies: 3}, night: {type: job 1.3.0}}' }, NIGHT = { components: '{api: {type: api 3.1.0, copies: 3}, night: {type: job 1.3.0, paused: R-1101}}' }
+  const runs = async (t: any, change: Parameters<typeof release>[1] = {}, more = {}) => {
+    const r = await release(t, change)
+    r.github.push('deployments', 'main', PAVE, { [PATH]: r.text('production', 'v1.1.0', r.two, 'R-1077', { ...RUNS, ...more }) }, minutesAgo(4000))
+    return r
+  }
+  const holds = (r: Awaited<ReturnType<typeof runs>>): void => void r.github.repos.get('porthos-results')!.issues.push({ number: 1, user: { login: 'pavedroads-porthos[bot]' }, state: 'open', labels: [{ name: 'holds' }], body: `Image: ${r.two}` })
+  const block = (r: Awaited<ReturnType<typeof runs>>): void => void r.github.push('guardrails', 'main', 'x', { 'blocked.yaml': `- ${r.two}  # R-1100\n` })
+  const WHEN: [string, Parameters<typeof release>[1], (r: Awaited<ReturnType<typeof runs>>) => unknown][] = [
+    ['all is well', {}, () => {}], ['Porthos said "ready" long ago', { ready: minutesAgo(600) }, () => {}], ['Porthos has found something', {}, holds], ['our store does not answer', {}, r => r.store.close()],
+  ]
+  for (const [when, change, make] of WHEN) for (const [what, before, after, says] of [['stop', {}, { paused: 'R-1101' }, 'only stops'], ['stop one job', {}, NIGHT, 'only stops'], ['start again', { ...NIGHT, paused: 'R-1100' }, RUNS, 'only starts again']] as const) test(`${what}, when ${when}`, async t => {
+    const r = await runs(t, change, before), { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1103', { ...RUNS, ...after }), 'R-1103')
+    await make(r)
+    await r.approval.round()
+    assert.deepEqual([r.check(head).state, r.check(head).title], ['success', `Leila asked for it. It ${says}. No yes is needed.`])
+    assert.deepEqual(r.approval.keep.untold().map(l => JSON.parse(l.body).answer), ['yes'])
+  })
+  test('a blocked image can be stopped, and nobody starts it again', async t => {
+    const r = await runs(t); block(r); r.approval.around.forget()
+    const stop = r.put(r.text('production', 'v1.1.0', r.two, 'R-1103', { ...RUNS, paused: 'R-1103' }), 'R-1103')
+    await r.approval.round()
+    assert.equal(r.check(stop.head).state, 'success')
+    r.github.push('deployments', 'main', PAVE, { [PATH]: r.text('production', 'v1.1.0', r.two, 'R-1103', { ...RUNS, paused: 'R-1103' }) })
+    const start = r.put(r.text('production', 'v1.1.0', r.two, 'R-1104', RUNS), 'R-1104')
+    await r.approval.round()
+    assert.match(r.check(start.head).title, /^Security has blocked this image/)
+  })
+  const MORE: [string, object][] = [['another number of copies', { components: '{api: {type: api 3.1.0, copies: 9}, night: {type: job 1.3.0}}', paused: 'R-1101' }], ['another image', { image: `"sha256:${'d'.repeat(64)}"`, paused: 'R-1101' }], ['no number of a record', { ...RUNS, paused: 'none' }], ['a new door', { components: '{api: {type: api 3.1.0, copies: 3, openTo: {public: [pay]}}, night: {type: job 1.3.0}}', paused: 'R-1101' }]]
+  for (const [what, more] of MORE) test(`one that also brings something waits: ${what}`, async t => {
+    const r = await runs(t), { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1101', more), 'R-1101')
+    await r.approval.round()
+    assert.equal(r.check(head).state, 'in_progress')
+  })
+})
+
 describe('Going back and stopping wait for nobody', () => {
   const later = async (t: any) => {
     const r = await release(t), image = (n: string) => r.store.image(r.repo, { layers: [n] })
@@ -151,6 +238,33 @@ describe('Going back and stopping wait for nobody', () => {
     await r.approval.round()
     assert.deepEqual([r.check(head).state, r.check(head).title], ['success', 'Leila asked for it. Back to v1.1.0, which ran healthy here. No yes is needed.'])
     assert.deepEqual(await r.permits(r.two), [], 'the permit of v1.1.0 still counts, and there is no new one')
+  })
+  const SINCE: [string, object][] = [
+    ['nothing', {}], ['more copies', { components: '{api: {type: api 3.1.0, copies: 5, size: medium}}' }], ['a higher tier, and other goals', { tier: 'critical', components: '{api: {type: api 3.1.0, copies: 3, objectives: {within: 300 ms}}}' }],
+    ['a stop', { paused: 'R-1101' }], ['a new component, and a new database', { components: '{api: {type: api 3.1.0, copies: 3}, web: {type: web 3.1.0, openTo: {public: [see]}, copies: 2}}', resources: '{db: {type: database 1.6.2, size: small}}' }],
+  ]
+  for (const [what, more] of SINCE) for (const silent of [false, true]) test(`back as Pave writes it, after this changed: ${what}${silent ? ', while our store does not answer' : ''}`, async t => {
+    const r = await later(t), now = r.text('production', 'v1.2.0', r.three, 'R-1095', more), old = r.text('production', 'v1.1.0', r.two, 'R-1077')
+    r.github.push('deployments', 'main', PAVE, { 'apps/refunds/production.yaml': now }, minutesAgo(15))
+    const { head } = r.put(stringify({ ...back(parse(now), parse(old)), record: 'R-1077' }), 'R-1096')
+    if (silent) await r.store.close()
+    await r.approval.round()
+    assert.deepEqual([r.check(head).state, r.check(head).title], ['success', 'Leila asked for it. Back to v1.1.0, which ran healthy here. No yes is needed.'])
+    assert.match((await (await r.visitor('sofia-marques')).page('R-1096')).text, /<h1>Take refunds back to v1\.1\.0<\/h1>/)
+  })
+  test('a guard that went up since does not come down with it', async t => {
+    const r = await later(t)
+    r.github.push('deployments', 'main', PAVE, { 'apps/refunds/production.yaml': r.text('production', 'v1.1.0', r.two, 'R-1088', { tier: 'low' }) }, minutesAgo(18))
+    r.github.push('deployments', 'main', PAVE, { 'apps/refunds/production.yaml': r.text('production', 'v1.2.0', r.three, 'R-1090') }, minutesAgo(16))
+    const { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1091', { tier: 'low' }), 'R-1091')
+    await r.approval.round()
+    assert.equal(r.check(head).state, 'in_progress')
+  })
+  test('one that Security has blocked waits', async t => {
+    const r = await later(t), { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1091'), 'R-1091')
+    r.github.push('guardrails', 'main', 'x', { 'blocked.yaml': `- ${r.two}  # R-1089\n` }); r.approval.around.forget()
+    await r.approval.round()
+    assert.match(r.check(head).title, /^Security has blocked this image/)
   })
   test('one that also opens a door waits', async t => {
     const r = await later(t), { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1091', { components: '{api: {type: api 3.1.0, copies: 3, openTo: {public: [read]}}}' }), 'R-1091')
@@ -185,12 +299,57 @@ describe('A name with practice-', () => {
     assert.deepEqual([r.check(head).state, r.check(head).title], ['neutral', 'Rehearsal: Leila asked for it. Tom is an approver, and said yes.'])
     assert.deepEqual((await r.permits(r.two)).map(p => [p.app, p.approvedBy, p.rehearsal]), [['practice-tea', 'tom-okafor', true]])
   })
+  for (const [what, part, says] of [['a door to the public', 'openTo: {public: [read]}', 'opens api to public (read)'], ['a door to an agent', 'openTo: {agents: [read]}', 'opens api to agents (read)'], ['a call to a real partner', 'calls: [partner/bank]', 'lets api call partner/bank']] as const) test(`does not pass alone in production with ${what}`, async t => {
+    const r = await release(t, { app: 'practice-tea' }), one = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077'))
+    await r.approval.round()
+    await (await r.visitor('sofia-marques')).yes('R-1077', r.key('sofia-marques'))
+    r.github.merge('deployments', Number(one.id.split('/')[1]))
+    const components = `{api: {type: api 3.1.0, copies: 3, ${part}}}`, two = r.put(r.text('production', 'v1.1.0', r.two, 'R-1078', { components }), 'R-1078')
+    await r.approval.round()
+    assert.deepEqual([r.check(two.head).state, r.check(two.head).title], ['in_progress', `Leila asked for it. Sofia and Yuki are asked. Amara or Daniel can read the line that ${says}.`])
+    await (await r.visitor('sofia-marques')).yes('R-1078', r.key('sofia-marques'))
+    assert.equal(r.check(two.head).state, 'in_progress', 'the approver alone is not enough')
+    await (await r.visitor('daniel-cho')).yes('R-1078', r.key('daniel-cho'))
+    assert.equal(r.check(two.head).state, 'neutral')
+    // Once it is on main, the same door in the next file is no news.
+    r.github.merge('deployments', Number(two.id.split('/')[1]))
+    const three = r.put(r.text('production', 'v1.1.0', r.two, 'R-1079', { components: components.replace('copies: 3', 'copies: 4') }), 'R-1079')
+    await r.approval.round()
+    assert.equal(r.check(three.head).state, 'neutral')
+  })
   test('a signature of somebody else beside the image is no permit', async t => {
     const r = await release(t, { app: 'practice-tea' }), other = generateKeyPairSync('ec', { namedCurve: 'P-256' })
     const { permitImage } = await import('../permit.ts')
     await permitImage(r.store.registry, { sign: async b => ecdsa('sha256', b, other.privateKey), publicKey: async () => other.publicKey.export({ type: 'spki', format: 'pem' }) as string }, { app: 'practice-tea', environment: 'production', image: r.two, record: 'R-1', approvedBy: 'evil' })
     const { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077'))
     await r.approval.round()
+    assert.equal(r.check(head).state, 'in_progress')
+  })
+})
+
+describe('A broken Pave gets nobody a yes', () => {
+  const two = async (t: any, more: Record<string, string | undefined>) => {
+    const r = await release(t), files = { 'apps/refunds/production.yaml': r.text('production', 'v6.6.6', `sha256:${'e'.repeat(64)}`, 'R-1077'), ...more }
+    r.github.push('deployments', 'main', PAVE, { 'apps/merchant-app/production.yaml': cell('production', { app: 'merchant-app', owner: 'merchants' }) }, minutesAgo(9000))
+    const head = r.github.push('deployments', 'pave/R-1077', PAVE, files), number = (r.github.green('deployments', head, 'repository'), r.github.pull('deployments', 'pave/R-1077', PAVE, { body: 'Asked by: leila-haddad\n\nRun record: R-1077' }))
+    await r.approval.round()
+    return { ...r, head, number }
+  }
+  const BESIDE: [string, Record<string, string | undefined>][] = [
+    ['the production of another team', { 'apps/merchant-app/production.yaml': cell('production', { app: 'merchant-app', owner: 'merchants', components: '{api: {type: api 3.1.0, copies: 3, openTo: {public: [pay]}}}' }) }],
+    ['its own staging', { 'apps/refunds/staging.yaml': cell('staging') }], ['a file that is no cell', { 'README.md': 'Anybody writes here\n' }], ['a file that goes', { 'apps/merchant-app/production.yaml': undefined }],
+  ]
+  for (const [what, more] of BESIDE) test(`production comes alone, never beside ${what}`, async t => {
+    const r = await two(t, more)
+    for (const name of ['sofia-marques', 'ines-carvalho', 'amara-mensah']) await assert.rejects((await r.visitor(name)).yes(`deployments/${r.number}`, r.key(name)), /No\. It changes 2 files at once\. Pave has to bring one file at a time/)
+    assert.equal(r.check(r.head).state, 'in_progress')
+  })
+  for (const name of ['image', 'version', 'record']) test(`a component with the name ${name} hides nothing from the page`, async t => {
+    const r = await release(t), { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077', { components: `{${name}: {type: api 3.1.0, copies: 9, openTo: {public: [pay]}}}` }))
+    await r.approval.round()
+    const page = (await (await r.visitor('sofia-marques')).page('R-1077')).text
+    assert.ok(page.includes(`<li>${name}: copies: none → 9</li>`) && page.includes(`<li>${name}: openTo public: none → [pay]</li>`), page)
+    assert.equal(page.match(/<li>(version|image|record): (v|sha256|R-)/g), null, 'these three stand at the top already')
     assert.equal(r.check(head).state, 'in_progress')
   })
 })

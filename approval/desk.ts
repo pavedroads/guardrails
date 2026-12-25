@@ -4,7 +4,8 @@ import type { GitHub, Rights } from './github.ts'
 import { type Verdict, isRehearsal, judge, mayNot } from './judge.ts'
 import type { Answer, Keep } from './keep.ts'
 import { askRequest } from './asks.ts'
-import { type Request, type Pull, isPractice, readCommit, readRequest, PAVE } from './requests.ts'
+import { type Cell, type Request, type Pull, isPractice, readCommit, readRequest, PAVE } from './requests.ts'
+import { toOutside } from './app-file.ts'
 import { plain } from './sheet.ts'
 import { checkOf } from './table.ts'
 import { shortName, speaksFor } from './company.ts'
@@ -13,7 +14,7 @@ import { list } from './words.ts'
 export type Seen = { request: Request, verdict: Verdict, answers: Answer[], world: World, proofs: Proof[], state: 'waits' | 'passes' | 'no', title: string, at: number }
 /** One thing we looked at ourselves, and what we found. `holds`: nothing goes on before it is right, and `says` is a whole sentence. */
 export type Proof = { what: string, says: string, holds: boolean, missing?: true }          // missing: two people can stand in for it
-export type Production = { look: (request: Request, world: World) => Promise<Proof[]>, back: (request: Request) => Promise<string | undefined>, permit: (seen: Seen) => Promise<string>, answer: (seen: Seen) => Promise<object>, practice: (request: Request) => Promise<boolean> }
+export type Production = { look: (request: Request, world: World) => Promise<Proof[]>, back: (cell: Cell) => Promise<string | undefined>, permit: (seen: Seen) => Promise<string>, answer: (seen: Seen) => Promise<object>, practice: (request: Request) => Promise<boolean> }
 type Options = {
   github: GitHub, keep: Keep, around: Around, organisation: string, app: number, address: string
   asker?: (record: string) => string | undefined
@@ -56,7 +57,8 @@ export class Desk {
       try { await this.settle(await this.see(repository, pull)) } catch (error) { (this.#o.log ?? console.log)(`${repository}/${pull.number}: ${(error as Error).message}`) }
     }
   }
-  #ours = (repository: string, pull: Pull): boolean => this.#o.everywhere === true || repository === 'deployments' || checkOf(repository) === 'app' || pull.user.login === PAVE
+  // From the first real passkey on, only what came through here counts in these two. So each change there gets its check, whoever opened it.
+  #ours = (repository: string, pull: Pull): boolean => this.#o.everywhere === true || repository === 'deployments' || checkOf(repository) === 'app' || pull.user.login === PAVE || (['org', 'guardrails'].includes(repository) && this.#o.keep.fact('first key') !== undefined)
 
   /** The asks of Pave that are no pull request. One that Pave no longer lists is over. */
   async asks(all: unknown[]): Promise<void> {
@@ -78,16 +80,16 @@ export class Desk {
 
   /** Everything about one pull request, asked anew. */
   async see(repository: string, pull: Pull): Promise<Seen> {
-    const { github, organisation, production, asker, tries } = this.#o, world = await this.#o.around.now()
-    const request = await readRequest({ github, organisation, company: world.company, lists: world.lists, ...(asker ? { asker } : {}), ...(tries?.[repository] ? { try: true as const } : {}) }, repository, pull)
-    const live = request.cell?.environment === 'production', proofs: Proof[] = []
-    if (live && production) {
-      const back = await production.back(request)
-      if (back) request.change.goesBack = back
-      else if (isPractice(request.change, request.cell) && await production.practice(request)) request.change.practice = true
+    const { github, organisation, keep, production, asker, tries } = this.#o, world = await this.#o.around.now()
+    const request = await readRequest({ github, organisation, company: world.company, lists: world.lists, ended: record => keep.fact(`ends ${record}`), ...(asker ? { asker } : {}), ...(production ? { back: production.back } : {}), ...(tries?.[repository] ? { try: true as const } : {}) }, repository, pull)
+    const { change } = request, live = request.cell?.environment === 'production', proofs: Proof[] = []
+    if (change.goesBack) proofs.push({ what: 'Going back', says: `${request.cell!.version} ran healthy here before`, holds: false })
+    // Going back, stopping and starting again bring nothing that main has not named already. So they wait for no proof, and for no store.
+    else if (live && !change.pause && production) {
+      if (isPractice(change, request.cell) && !toOutside(change.files[0]!.before, change.files[0]!.after).length && await production.practice(request)) change.practice = true
       proofs.push(...await production.look(request, world))
-      request.change.problems!.push(...proofs.filter(p => p.holds).map(p => p.says))
-    } else if (live) request.change.problems!.push('Nobody here can check the proofs yet')
+      change.problems!.push(...proofs.filter(p => p.holds).map(p => p.says))
+    } else if (live && !change.pause) change.problems!.push('Nobody here can check the proofs yet')
     if (repository === 'org' && world.real.length > 1) request.change.leavesOneAlone = this.#o.around.realAfter(world, request.change.files) < 2
     return this.judged(request, world, proofs)
   }
@@ -126,7 +128,7 @@ export class Desk {
   /** May this person say yes here? Undefined: yes, they may. */
   mayNot(seen: Seen, account: string, standIn: boolean): string | undefined {
     if (seen.state === 'no' && !seen.answers.some(a => a.account === account && a.answer === 'no')) return `${seen.title}. A new commit asks everybody again.`
-    if (seen.request.cell?.environment === 'production' && seen.verdict.problems.length) return `No. ${seen.verdict.problems.join('. ')}.`
+    if (seen.request.repository === 'deployments' && seen.verdict.problems.length) return `No. ${seen.verdict.problems.join('. ')}.`
     return mayNot(seen.request.change, seen.world.company, this.facts(seen.world, seen.answers), { account, standIn })
   }
   /** Whoever could give a yes can also say no, and so can everybody of the team that is asked. */
@@ -143,15 +145,15 @@ export class Desk {
       if (seen.state === 'waits' || keep.fact(`answered ${request.id}`)) return
       const more = seen.state === 'passes' && production ? await production.answer(seen) : {}
       this.#tell(seen, more)
+      if (seen.state === 'passes' && request.ask.kind === 'retire') keep.setFact(`ends ${request.id}`, request.ask.app)       // Pave now takes its files out, and marks its line. Nobody is asked again
       keep.setFact(`answered ${request.id}`, seen.state)
       ;(this.#o.log ?? console.log)(`${request.id}: ${seen.title}`)
       return
     }
-    if (seen.state === 'passes' && request.cell?.environment === 'production' && production && !keep.permit(request.id, request.sheet.digest) && !request.change.goesBack && !request.change.practice)
+    if (seen.state === 'passes' && request.cell?.environment === 'production' && production && !keep.permit(request.id, request.sheet.digest) && !request.change.goesBack && !request.change.pause && !request.change.practice)
       keep.setPermit(request.id, request.sheet.digest, await production.permit(seen))
     const conclusion = seen.state === 'no' ? 'failure' : seen.state === 'waits' ? undefined : verdict.note ? 'neutral' : 'success'
-    await this.#check(request, conclusion, seen.title, this.#summary(seen))
-    if (seen.state === 'waits') return
+    if (!await this.#check(request, conclusion, seen.title, this.#summary(seen)) || seen.state === 'waits') return
     if (seen.state === 'passes') keep.letIn(request.repository, request.number, request.head, seen.title)
     this.#tell(seen)
   }
@@ -169,20 +171,30 @@ export class Desk {
     return [`The yes is given on [our own page](${this.#o.address}/requests/${request.id}), with a passkey. "Approve" here on GitHub counts as a comment.`, '', ...lines.map(l => `- ${quiet(l)}`)].join('\n')
   }
 
-  async #check(request: Request, conclusion: string | undefined, title: string, summary: string): Promise<void> {
+  /** False: too late, it has gone in already. */
+  async #check(request: Request, conclusion: string | undefined, title: string, summary: string): Promise<boolean> {
     const { github, keep, address } = this.#o, { repository, head } = request
     const body = { name: 'approval', head_sha: head, details_url: `${address}/requests/${request.id}`, ...(conclusion ? { status: 'completed', conclusion } : { status: 'in_progress' }), output: { title: flat(title).slice(0, 250), summary } }
     const said = JSON.stringify(body), had = keep.check(repository, head)
-    if (had?.said === said) return
+    if (had?.said === said) return true
+    // What was let in is asked again only while the pull request is open. After the merge its branch is gone, and with it everything that we would judge by.
+    if (had && letIn(had.said) && !letIn(said)) {
+      const { json } = await github.get(repository, `pulls/${request.number}`, { missing: true })
+      if (json?.state !== 'open') return false
+      keep.stop(repository, request.number, head)
+    }
     // A check that has ended is not opened again: a new one takes its place.
     const again = had && !had.said.includes('"status":"completed"')
     const { id } = again ? await github.send('PATCH', repository, `check-runs/${had.id}`, body, WRITE) : await github.send('POST', repository, 'check-runs', body, WRITE)
     keep.setCheck(repository, head, id, said)
     ;(this.#o.log ?? console.log)(`${request.id} ${head.slice(0, 7)}: ${conclusion ?? 'waits'}. ${title}`)
+    return true
   }
 
   rehearsal = (seen: Seen): boolean => isRehearsal(seen.request.change, seen.world.company)
 }
+
+const letIn = (check: string): boolean => /"conclusion":"(success|neutral)"/.test(check)
 
 /** A title on GitHub is plain text. No name rings a bell there. */
 export const flat = (text: string): string => plain(text, 2000).replace(/@/g, '(at)')

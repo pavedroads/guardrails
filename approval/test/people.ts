@@ -25,10 +25,11 @@ export function files(more: Record<string, string> = {}): Map<string, string> {
 }
 export const company = (more: Record<string, string> = {}): Company => readCompany(files(more), new Date('2026-12-25T10:00:00Z'))
 /** Everybody in the example as real people, as at work: the scenarios of the spec say so. */
-export const atWork = (more: Record<string, string> = {}): Company => company({
+export const workFiles = (more: Record<string, string> = {}): Record<string, string> => ({
   ...Object.fromEntries(Object.keys(TEAMS).map(name => [`teams/${name}.yaml`, teamText(name as keyof typeof TEAMS, m => m, false)])),
   'accounts.yaml': Object.values(TEAMS).flatMap(([, m]) => m.split(', ')).map((m, n) => `${m.split(':')[0]}: ${n + 100}\n`).join('') + 'leilas-second: {number: 99, person: leila-haddad}\n',
   'strong-accounts.yaml': 'github: {platform: tom-okafor, security: amara-mensah}\n', ...more,
 })
+export const atWork = (more: Record<string, string> = {}): Company => company(workFiles(more))
 export const everybody = Object.values(TEAMS).flatMap(([, m]) => m.split(', ').map(x => x.split(':')[0]!.trim()))
 export const code = (more: Partial<Change> = {}): Change => ({ repository: 'refunds', writers: ['leila-haddad'], files: [{ path: 'src/server.ts' }], ...more })

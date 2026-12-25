@@ -41,6 +41,18 @@ test('Each answer of GitHub brings the time, and a wrong clock is seen from outs
   await s.approval.round()
   assert.ok(Math.abs(s.approval.github.clock.apart()!) < 5000)
   assert.equal((await health()).ok, true)
-  s.approval.github.clock.hear(new Date(Date.now() - 10 * MINUTE).toUTCString())
+  s.approval.github.clock.hear(new Date(Date.now() + 10 * MINUTE).toUTCString())
   assert.equal((await health()).ok, false)
+})
+
+test('An answer out of GitHub\'s cache tells an old time: our clock is right, and nobody is stopped', () => {
+  let now = 0
+  const clock = new Clock(() => THEIRS + now, () => 5000 + now), hear = (late: number): void => clock.hear(new Date(THEIRS + now - late).toUTCString())
+  hear(0); now += 1000; hear(167_000)
+  assert.equal(clock.wrong(), undefined, 'as seen on 25 December, 04:42')
+  for (let minute = 0; minute < 60; minute++) { now += MINUTE; hear(minute % 5 ? 167_000 : 0); assert.equal(clock.wrong(), undefined, `minute ${minute}`) }
+  hear(-10 * MINUTE)
+  assert.match(clock.wrong()!, /10 minutes behind/, 'a time that is too new stops us')
+  for (let minute = 0; minute < 25; minute++) { now += MINUTE; hear(0) }
+  assert.equal(clock.wrong(), undefined, 'and it is forgotten')
 })

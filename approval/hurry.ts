@@ -295,7 +295,7 @@ export class Hurry {
       return again ? 'Pave has the order that opens it again' : e.what === 'not-me' ? 'Pave has the order that ends every one of theirs. They sign in anew' : 'Pave has the order that ends it'
     }
     const { app, version, image, record = again ? e.record : undefined } = e.more
-    const said = await send(await pave.hurry({ order: again ? `${e.what} again` : e.what, about: e.about, by: e.by, reason: e.reason, n: e.n, at: e.at, ...(e.standIn ? { rehearsal: true } : {}), app, version, image, record }))
+    const said = await send(await pave.hurry({ order: again ? `${e.what} again` : e.what, about: e.about, by: e.by, reason: e.reason, n: e.n, at: e.at, ...(e.standIn ? { rehearsal: true } : {}), app, version, image, record, ...(again ? { people: this.ends(e.n).map(y => y.account) } : {}) }))
     if (!/^R-\d+$/.test(String(said.record))) throw new Error('Pave does not know this order yet')          // it took a paper, and that alone does nothing
     if (!again) this.#db.prepare('UPDATE hurry SET record = ? WHERE n = ?').run(String(said.record), e.n)
     return [`Pave has written it down as ${said.record}`, said.back ? `every call goes back to the version before: ${said.back}` : ''].filter(Boolean).join(', ')

@@ -1,0 +1,32 @@
+// What Security has to hear at once and nobody else would see: somebody used the emergency key, or tried a key that is not one.
+// The program `by-hand` in production says it to everybody who asks. It names no secret, and it can't be asked to forget.
+import type { Trouble } from './outside.ts'
+import { clock } from './page.ts'
+import { plain } from './sheet.ts'
+
+type Use = { app: string, do: string, who: string, at: string, state: string, over?: string }
+type Said = { uses: Use[], refused: { at: string, why: string }[] }
+const DAY = 86_400_000, NAME = /^[a-z0-9][a-z0-9-]{0,62}$/
+
+/** One trouble for each use, and one for all refused tries together. Each stands for a day, so that nobody has to be awake in the same hour. */
+export function usesOf(said: Said, now: Date): Trouble[] {
+  const fresh = (at: string): boolean => now.getTime() - Date.parse(at) < DAY, base = { word: 'strong-account-used', repository: 'clusters', tier: 'critical' as const, security: true as const }
+  const tries = (said.refused ?? []).filter(r => fresh(r.at)).sort((a, b) => a.at < b.at ? -1 : 1)
+  return [
+    ...(said.uses ?? []).filter(u => NAME.test(u.app) && fresh(u.at)).map(u => ({ ...base, key: `emergency-key ${u.app} ${new Date(u.at).toISOString()}`, says: `${plain(u.who, 60)} used the emergency key on ${u.app}: ${plain(u.do, 60)}.`, since: new Date(u.at).toISOString() })),
+    ...(tries.length ? [{ ...base, key: 'emergency-key refused', says: `The emergency key was tried ${tries.length} ${tries.length === 1 ? 'time' : 'times'} and refused.`, since: new Date(tries[0]!.at).toISOString() }] : []),
+  ]
+}
+
+/** Throws when nobody answers there: whoever could not look can't say that all is well. */
+export async function byHand(address: string, now: Date): Promise<Trouble[]> {
+  const answer = await fetch(`${address}/v1/uses`, { redirect: 'manual', signal: AbortSignal.timeout(10_000), headers: { 'user-agent': 'pavedroads' } })
+  if (!answer.ok) throw new Error(`by-hand answers ${answer.status}`)
+  return usesOf(await answer.json() as Said, now)
+}
+
+/** The same for whoever of Security reads our page: who, what and when. The public issue says only where to look. */
+export async function keyNews(address: string | undefined, now = new Date()): Promise<string[]> {
+  if (!address) return []
+  try { return (await byHand(address, now)).map(t => `${t.says} That was at ${clock(t.since)}. Call them: was it really them?`) } catch { return ['Nobody can see now whether the emergency key was used: by-hand does not answer.'] }
+}

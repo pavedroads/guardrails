@@ -4,12 +4,14 @@
 //   node outside.ts          looks, and opens or ends alarms
 //   node outside.ts dry      looks, and only prints what it would do
 // It runs as a user of its own, without a password: what it may do at GitHub it asks for at a counter (counter.ts).
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { parse } from 'yaml'
 import { type Company, readCompany } from './company.ts'
 import { ask } from './counter.ts'
 import { flat, quiet } from './desk.ts'
+import { byHand } from './from-outside.ts'
 import { GitHub, type Rights } from './github.ts'
 import { clock } from './page.ts'
 import { full, list } from './words.ts'
@@ -63,6 +65,7 @@ export class Outside {
     const parts: { what: string, word: string, look: () => Promise<Trouble[]> }[] = [
       { what: 'our own pages', word: 'page-does-not-open', look: () => this.#own() }, { what: 'the pages of the apps', word: 'page-does-not-open', look: () => this.#apps(company) }, { what: 'the alarms that ring', word: 'no-figures', look: () => this.#alerts(company) },
       { what: "Pave's heartbeat", word: 'pave-is-silent', look: () => this.#heartbeat() }, { what: 'the timed runs', word: 'timed-run-missing', look: () => this.#timed() }, { what: 'what came past us', word: 'commit-came-past-us', look: () => this.#past() },
+      { what: 'the emergency key', word: 'strong-account-used', look: () => byHand(this.#o.look.at('by-hand.production'), this.#o.now()) },
     ]
     for (const { what, word, look } of parts) {
       let bad = false
@@ -276,7 +279,7 @@ export class Outside {
     }
   }
 }
-const mark = (trouble: Trouble): string => `<!-- pave-outside ${trouble.security ? `security ${trouble.word}` : trouble.key.replace(/[^\w ./-]/g, '')} -->`
+const mark = (trouble: Trouble): string => `<!-- pave-outside ${trouble.security ? `security ${trouble.word} ${createHash('sha256').update(trouble.key).digest('hex').slice(0, 12)}` : trouble.key.replace(/[^\w ./-]/g, '')} -->`
 
 /** The runs that nobody starts by hand, and how often they are due. */
 export const TIMED: Timed[] = [{ repository: 'org', file: 'people.yml', hours: 1 }, { repository: 'org', file: 'settings.yml', hours: 1 }, { repository: 'porthos', file: 'look.yml', hours: 24 }]

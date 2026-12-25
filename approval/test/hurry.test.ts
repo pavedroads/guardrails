@@ -195,6 +195,8 @@ describe('Going back and stopping wait for nobody', () => {
     const second = await (await s.person('sofia-marques')).touch('/hurry/agent/upkeep', 'It works at night')
     assert.match((await (await s.person('marta-nowak')).touch(to!)).say, /It is over/)
     assert.deepEqual(s.approval.hurry.open('agent').map(e => e.reason), ['It works at night'])
+    await s.approval.round()
+    assert.deepEqual(s.heard.at(-1).people, ['leila-haddad', 'marta-nowak'], 'Pave hears who agreed')
     assert.notEqual(second.to, to)
     assert.equal((await leila.touch('/hurry/agent/all', 'Nobody knows which one it is')).say, 'All agents are paused.')
     assert.match((await leila.touch('/hurry/agent/nobody')).say, /Nobody and nothing here has this name/)

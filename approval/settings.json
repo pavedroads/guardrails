@@ -10,6 +10,7 @@
   "data": "/var/lib/pave-approval",
   "secrets": "/etc/pave-approval",
   "counter": "/run/pave-counter.sock",
+  "byHand": "http://by-hand.production.pavedroads.localhost:7080",
   "site": "https://pavedroads.github.io/handbook",
   "lookTool": "sha256:f44e6e5402abec2e06ad1d485e6e0f904e70c8e3eff79d0d1c28e17cf4c877c3",
   "lookTool": "sha256:f44e6e5402abec2e06ad1d485e6e0f904e70c8e3eff79d0d1c28e17cf4c877c3",

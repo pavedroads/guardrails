@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { openPave, type Pave } from './calls.ts'
 import { isSecurity, known, type Company } from './company.ts'
 import { Desk, type Production, type Seen } from './desk.ts'
+import { keyNews } from './from-outside.ts'
 import { appJwt, GitHub } from './github.ts'
 import { Hurry } from './hurry.ts'
 import { hurryAnswer, hurryPage } from './hurry-page.ts'
@@ -22,7 +23,7 @@ import { Around } from './world.ts'
 
 export type Settings = {
   organisation: string, app: number, address: string, issuer: string, listen: string, api: string, site?: string, store: string, keyService: string
-  data: string, secrets: string, everywhere?: boolean, tries?: Record<string, string>, lookTool?: string, github?: string
+  data: string, secrets: string, everywhere?: boolean, tries?: Record<string, string>, lookTool?: string, github?: string, byHand?: string
 }
 class Stop extends Error { readonly status: number; constructor(status: number, say: string) { super(say); this.status = status } }
 const here = new URL('.', import.meta.url)
@@ -151,7 +152,7 @@ export class Approval {
     const standIn = this.passkeys.keysOf(me, true).some(k => k.stand_in === 1), world = await this.around.now()
     if (path === '/') {
       const open = [...this.desk.open.values()].filter(s => s.state === 'waits'), mine = open.filter(s => !this.desk.mayNot(s, me, standIn))
-      return homePage(me, mine, open.filter(s => !mine.includes(s)), [...world.strangers.map(s => `The commit ${s.commit.slice(0, 12)} in ${s.repository} came past us. Until Security has looked at it, the files before it count.`), ...world.unreadable.map(u => `${u.path} in ${u.repository} can't be read, or it names somebody twice. The last one without a mistake counts until somebody mends it.`)])
+      return homePage(me, mine, open.filter(s => !mine.includes(s)), [...world.strangers.map(s => `The commit ${s.commit.slice(0, 12)} in ${s.repository} came past us. Until Security has looked at it, the files before it count.`), ...(this.#security(me, standIn, world.company) ? await keyNews(this.settings.byHand) : []), ...world.unreadable.map(u => `${u.path} in ${u.repository} can't be read, or it names somebody twice. The last one without a mistake counts until somebody mends it.`)])
     }
     if (path === '/keys') {
       const row = (k: any) => ({ id: k.id, account: k.account, made: k.made, confirmed: k.confirmed !== null, standIn: k.stand_in === 1 })

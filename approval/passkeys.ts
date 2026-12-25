@@ -62,7 +62,7 @@ export class Passkeys {
   // what: the text of the request as the page shows it, with repository, number, commit or digest, target and size.
   async askYes(account: string, what: string) {
     const keys = this.keysOf(account)
-    if (!keys.length) throw new Refused('You have no confirmed passkey here yet.')
+    if (!keys.length) throw new Refused(this.keysOf(account, true).length ? 'Your passkey waits until somebody has confirmed it. "My passkeys" says who can.' : 'You have no passkey here yet. Make one under "My passkeys".')
     return generateAuthenticationOptions({
       rpID: this.#rpID, challenge: this.#question(account, 'yes', what), timeout: 120_000, userVerification: 'required',
       allowCredentials: keys.map(k => ({ id: k.id, transports: JSON.parse(k.transports) })),
@@ -72,12 +72,12 @@ export class Passkeys {
   async yes(account: string, response: AuthenticationResponseJSON) {
     const question = this.#take(account, 'yes', response?.response?.clientDataJSON ?? '')
     const key = this.keysOf(account).find(k => k.id === response.id)
-    if (!key) throw new Refused('This passkey is not yours, or nobody has confirmed it yet.')
+    if (!key) throw new Refused('This passkey does not count here. "My passkeys" shows which of yours do.')
     const { verified, authenticationInfo } = await verifyAuthenticationResponse({
       response, expectedChallenge: question.challenge, expectedOrigin: this.#origin, expectedRPID: this.#rpID, requireUserVerification: true,
       credential: { id: key.id, publicKey: Uint8Array.from(key.key), counter: key.counter, transports: JSON.parse(key.transports) },
     }).catch(error => { throw new Refused(`The passkey did not fit: ${error.message}`) })
-    if (!verified) throw new Refused('The passkey did not fit.')
+    if (!verified) throw new Refused('The passkey did not fit, so nothing happened. Try it once more.')
     this.#db.prepare('UPDATE keys SET counter = ? WHERE id = ?').run(authenticationInfo.newCounter, key.id)
     const { clientDataJSON, authenticatorData, signature } = response.response
     return { account, what: question.what, standIn: key.stand_in === 1, proof: { nonce: question.nonce, key: key.id, publicKey: text(key.key), clientDataJSON, authenticatorData, signature } }
@@ -108,7 +108,7 @@ export class Passkeys {
   // by: the yes of the person's old key, or of one person from Security, to the text confirmText(). The caller has checked their team line.
   confirmText(id: string): string {
     const key = this.#db.prepare('SELECT * FROM keys WHERE id = ? AND confirmed IS NULL').get(id) as Key | undefined
-    if (!key) throw new Refused('No passkey waits under this number.')
+    if (!key) throw new Refused('No passkey waits under this number. Somebody has confirmed it already, or it is gone.')
     return `Let the passkey ${id} say yes for ${key.account}. It was made at ${key.made}.`
   }
 

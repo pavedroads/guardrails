@@ -22,7 +22,7 @@ async function ready() {
 
 test('a new key waits until somebody else has said yes to exactly this key', async () => {
   const { passkeys, id } = await ready()
-  await assert.rejects(passkeys.askYes('sofia-marques', what), /no confirmed passkey/)
+  await assert.rejects(passkeys.askYes('sofia-marques', what), /Your passkey waits until somebody has confirmed it/)
   assert.throws(() => passkeys.confirm(id, { account: 'amara-mensah', what: 'something else' }), Refused)
   passkeys.confirm(id, { account: 'amara-mensah', what: passkeys.confirmText(id) })
   assert.equal(passkeys.keysOf('sofia-marques').length, 1)
@@ -55,7 +55,7 @@ test('somebody else, another address or two minutes later: no', async t => {
   passkeys.confirm(id, { account: 'amara-mensah', what: passkeys.confirmText(id) })
   const first = await passkeys.askYes('sofia-marques', what)
   await assert.rejects(passkeys.yes('amara-mensah', amara.answer(first)), /answered already/)
-  await assert.rejects(passkeys.yes('sofia-marques', amara.answer(first)), /not yours/)
+  await assert.rejects(passkeys.yes('sofia-marques', amara.answer(first)), /does not count here/)
   const elsewhere = new StandInKey('seed', 'sofia-marques', 'http://refunds.development.pavedroads.localhost:7080')
   await assert.rejects(passkeys.yes('sofia-marques', elsewhere.answer(await passkeys.askYes('sofia-marques', what))), /did not fit/)
   const late = await passkeys.askYes('sofia-marques', what)

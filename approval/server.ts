@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { openPave, type Pave } from './calls.ts'
 import { inTime } from './clock.ts'
-import { isSecurity, known, type Company } from './company.ts'
+import { isSecurity, known, shortName, type Company } from './company.ts'
 import { Desk, type Production, type Seen } from './desk.ts'
 import { keyNews } from './from-outside.ts'
 import { appJwt, GitHub } from './github.ts'
@@ -21,6 +21,7 @@ import { StandInKey } from './stand-in-key.ts'
 import { openBao } from './statement.ts'
 import { plain } from './sheet.ts'
 import { pageHeaders, Visitors } from './visitors.ts'
+import { list } from './words.ts'
 import { Around } from './world.ts'
 
 export type Settings = {
@@ -155,7 +156,7 @@ export class Approval {
       if (!me) { if (wantsPage) return go(`/sign-in?to=${encodeURIComponent(url.pathname)}`); throw new Stop(401, 'Sign in first.') }
       const { company } = await this.around.now()
       if (this.hurry.isOut(me)) throw new Stop(403, 'Security has put you out. Call them: two people can let you in again.')
-      if (!known(company, me)) throw new Stop(403, 'You are signed in, but you stand in no team file and in no list of accounts.')
+      if (!known(company, me)) throw new Stop(403, 'You are signed in, but you stand in no team file and in no list of accounts. The lead of your team writes your line into org.')
       if (wantsPage) return send(200, 'text/html', await this.#page(url.pathname, me))
       if (q.method !== 'POST') throw new Stop(405, 'This page is read, or answered.')
       if (!this.visitors.fromOurPage(q.headers as any)) throw new Stop(403, 'This did not come from our own page.')
@@ -192,14 +193,15 @@ export class Approval {
     if (path === '/keys') {
       const row = (k: any) => ({ id: k.id, account: k.account, made: k.made, confirmed: k.confirmed !== null, standIn: k.stand_in === 1 })
       const waiting = this.#security(me, standIn, world.company) ? this.passkeys.waiting().filter(k => k.account !== me) : []
-      return keysPage(me, this.passkeys.keysOf(me, true).map(row), waiting.map(row), world.company.accounts.has(me) || !standIn)
+      return keysPage(me, this.passkeys.keysOf(me, true).map(row), waiting.map(row), world.company.accounts.has(me) || !standIn, { alone: world.alone, security: this.#whoOfSecurity(world.company, me) })
     }
     const hurry = await hurryPage(this.hurry, path, me, standIn, world)
     if (hurry) return hurry
-    const seen = await this.#seen(path), before = this.keep.earlier(seen.request.id, seen.request.sheet.digest).find(e => e.account === me), refusal = this.desk.mayNot(seen, me, standIn)
-    return requestPage(seen, { me, mayNo: this.desk.maySayNo(seen, me, standIn), waitsForPave: false, ...(refusal ? { refusal } : {}), ...(before ? { before } : {}) })
+    const seen = await this.#seen(path), before = this.keep.earlier(seen.request.id, seen.request.sheet.digest).find(e => e.account === me), refusal = this.desk.mayNot(seen, me, standIn), keys = this.passkeys.keysOf(me, true)
+    return requestPage(seen, { me, ...(keys.some(k => k.confirmed) ? {} : { noKey: keys.length ? 'waits' : 'none' }), mayNo: this.desk.maySayNo(seen, me, standIn), waitsForPave: false, ...(refusal ? { refusal } : {}), ...(before ? { before } : {}) })
   }
 
+  #whoOfSecurity = (company: Company, me: string): string => list((company.teams.get('security')?.members ?? []).filter(m => m.role === 'security' && !m.away && m.name !== me).map(m => shortName(company, m.name)), 'or') || 'nobody of them is there'
   #security = (me: string, standIn: boolean, company: Company): boolean => isSecurity(company, me, standIn)
 
   async #answer(path: string, me: string, said: any): Promise<object> {

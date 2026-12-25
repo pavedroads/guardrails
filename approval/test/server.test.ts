@@ -432,6 +432,25 @@ describe('A practice app', () => {
     assert.deepEqual([one, two, three].map(c => s.github.check('practice-tea', c.head).conclusion ?? s.github.check('practice-tea', c.head).status), ['neutral', 'in_progress', 'in_progress'])
     assert.match(s.github.check('practice-tea', two.head).output.title, /Amara or Daniel can read the line that/)
   })
+  test('what an agent wrote is no practice: two of us read it, here as in every other app', async t => {
+    const s = await begin(t, { 'repositories.yaml': 'practice-tea: checkout\nrefunds: checkout\n' }), says = (app: string, head: string) => s.github.check(app, head).output.title
+    s.github.repo('practice-tea', { 'app.yaml': 'name: practice-tea\n' })
+    const put = (app: string, branch: string, body: string) => { const head = s.github.push(app, branch, PAVE, { 'tests/a.test.ts': `${branch}\n` }); s.github.green(app, head, 'app'); return { app, head, id: `${app}/${s.github.pull(app, branch, PAVE, { body })}` } }
+    const line = 'An agent wrote this: upkeep. Elin Berg answers for it, and Checkout decides.\n\n**Why.** The checks fail on a pull request of Dependabot.'
+    const both = [put('practice-tea', 'pave/R-7', line), put('refunds', 'pave/R-8', line)], bare = put('practice-tea', 'pave/R-9', 'A small change')
+    await s.approval.round()
+    const sofia = await s.visitor('sofia-marques'), yuki = await s.visitor('yuki-tanaka')
+    for (const { app, head, id } of both) {
+      assert.equal(says(app, head), 'The agent upkeep wrote it. 2 of Sofia, Yuki, Leila, Owen, Marta, Ravi and Chloe can read it.')
+      await sofia.yes(id, s.key('sofia-marques'))
+      assert.deepEqual([s.github.check(app, head).status, says(app, head)], ['in_progress', 'The agent upkeep wrote it. Yuki, Leila, Owen, Marta, Ravi or Chloe can read it.'])
+      await assert.rejects(sofia.yes(id, s.key('sofia-marques')), /You have said yes already/)
+      await yuki.yes(id, s.key('yuki-tanaka'))
+      assert.deepEqual([s.github.check(app, head).conclusion, says(app, head)], ['neutral', 'Rehearsal: The agent upkeep wrote it, Sofia and Yuki read it.'])
+    }
+    // Whoever takes that line out of the request wins nothing.
+    assert.deepEqual([s.github.check('practice-tea', bare.head).status, says('practice-tea', bare.head).startsWith('Pave has not told us yet who asked for it.')], ['in_progress', true])
+  })
   test('the copy of dependabot.yml passes only when it is the one that org has', async t => {
     const s = await begin(t)
     s.github.push('org', 'main', PAVE, { 'settings/dependabot.yml': '# why\nversion: 2\nupdates:\n  - {package-ecosystem: npm, directory: /}\n  - {package-ecosystem: docker, directory: /}\n' })

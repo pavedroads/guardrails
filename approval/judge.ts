@@ -56,8 +56,8 @@ export function needsOf(change: Change, c: Company, facts: Pick<Facts, 'people' 
   if (change.without?.length && words.includes('live')) words.push(`without:${change.without.join(', and ')}`)
   if (change.robot) words.push('two readers')
   const needs = [...new Set(words)].filter(w => w !== 'nobody').flatMap(word => needFor(word, change, team, c, facts))
-  // Two of ours read what a stranger wrote, whatever else has to be agreed.
-  if (change.strangers && needs.length) needs.push({ ...reading(c, team, [], 'strangers'), count: 2, not: writers })
+  // Two of ours read what a stranger wrote, or an agent that nobody had asked, whatever else has to be agreed.
+  if ((change.strangers || change.agent) && needs.length) needs.push({ ...reading(c, team, [], 'strangers'), count: 2, not: writers })
   // When only lines for Security changed, "read it" is about the rest.
   const line = needs.some(n => n.id.startsWith('line'))
   return [...new Map(needs.map(n => [n.id, line && n.did === 'read it' ? { ...n, did: 'read the rest', can: 'can read the rest' } : n])).values()]
@@ -144,8 +144,8 @@ export function judge(change: Change, company: Company, facts: Facts): Verdict {
     needs = [{ id: 'alone', count: 1, from: facts.real.length ? facts.real : company.owners, not: [], can: 'can say yes', did: 'said yes', word: 'or' }]
     note = 'no second person'
   }
-  // Whoever asked for it is not the one who agrees. As long as nobody knows who that was, nobody can.
-  if (change.unasked && needs.some(n => !['live', 'alone'].includes(n.id))) problems.push('Pave has not told us yet who asked for it')
+  // Whoever asked for it is not the one who agrees. As long as nobody knows who that was, nobody can. For an agent it is known: nobody asked.
+  if (change.unasked && !change.agent && needs.some(n => !['live', 'alone'].includes(n.id))) problems.push('Pave has not told us yet who asked for it')
   const yeses = rehearsal ? facts.yeses : facts.yeses.filter(y => !y.standIn)
   const seen = needs.map(need => ({ ...need, by: answeredBy(need, c, yeses) })), open = seen.filter(n => n.by.length < n.count)
   const state = open.length || problems.length ? 'waits' : 'passes'
@@ -155,6 +155,7 @@ export function judge(change: Change, company: Company, facts: Facts): Verdict {
 export function wrote(change: Change, c: Company): string {
   const names = [...new Set(change.writers.map(w => shortName(c, nameIn(c, ownerOf(change, c), w))))]
   if (change.robot) return `${change.robot} wrote it`
+  if (change.agent) return `The agent ${change.agent} wrote it`
   if (change.strangers) return names.length ? `${list(names, 'and')} and somebody from outside wrote it` : 'Somebody from outside wrote it'
   return `${list(names, 'and') || (change.byPave || change.asks ? 'Pave' : 'Nobody we know')} ${change.byPave || change.asks ? 'asked for it' : 'wrote it'}`
 }

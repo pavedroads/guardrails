@@ -56,9 +56,11 @@ export async function readRequest(around: Around, repository: string, pull: Pull
   // Pave writes the last line. What stands above it may hold somebody's own words.
   const record = byPave ? /(?:^|\n)Run record: ((?:R|P|E)-\d+)\s*$/.exec(pull.body ?? '')?.[1] : undefined
   const asked = byPave ? ((record && around.asker?.(record)) || /^Asked by: ([a-z0-9-]+)$/m.exec(pull.body ?? '')?.[1])?.toLowerCase() : undefined
+  // Pave writes in its first line which agent did it, and names nobody who asked. Only Pave's own requests are read this way.
+  const agent = byPave && !asked && !record ? /^An agent wrote this: ([a-z][a-z0-9-]*)\. /.exec(pull.body ?? '')?.[1] : undefined
   const people = sent.filter(s => company.accounts.has(s.toLowerCase())).map(s => s.toLowerCase())
   const change: Change = {
-    repository, files, problems, byPave,
+    repository, files, problems, byPave, ...(agent ? { agent } : {}),
     writers: byPave ? (asked ? [asked] : []) : robot ? [] : people,
     ...(robot ? { robot } : {}), ...(byPave && !asked ? { unasked: true } : {}),
     ...(!byPave && !robot && (people.length < sent.length || !sent.length) ? { strangers: true } : {}),
@@ -72,7 +74,8 @@ export async function readRequest(around: Around, repository: string, pull: Pull
     problems.push(...looksRight(cell, change, company, around.lists))
   }
   // An app for practice needs nobody, but it opens no door to outsiders and calls no real partner without Security. The desk looks at its production.
-  if (isPractice(change, cell) && !change.strangers && cell?.environment !== 'production' && files.every(f => f.path !== 'app.yaml' || (!appChange(f.before, f.after).security.length && !toOutside(f.before, f.after).length))) change.practice = true
+  // Practice is what one of us does there. What an agent wrote unasked has two readers in every app, or nobody would see whether it does its work well.
+  if (isPractice(change, cell) && !change.strangers && (cell || !change.unasked) && cell?.environment !== 'production' && files.every(f => f.path !== 'app.yaml' || (!appChange(f.before, f.after).security.length && !toOutside(f.before, f.after).length))) change.practice = true
   const ends = byPave ? appThatEnds(change) : undefined, left = ends && repository === 'deployments' ? (await github.get(repository, `git/trees/${head}?recursive=1`)).json.tree.some((t: any) => t.type === 'blob' && String(t.path).startsWith(`apps/${ends}/`)) : false
   if (ends && !left && ends.startsWith('practice-')) change.practice = true
   else if (ends && !left && record && around.ended?.(record) === ends) change.ends = true

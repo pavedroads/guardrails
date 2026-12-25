@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { Visit } from '../rehearse.ts'
 import { cameThrough } from '../world.ts'
-import { ADDRESS, IMAGE, PAVE, begin, cell, played } from './begin.ts'
+import { StandInKey } from '../stand-in-key.ts'
+import { ADDRESS, IMAGE, PAVE, SEED, begin, cell, played, withKeys } from './begin.ts'
 import { ci, type FakeGitHub } from './fake-github.ts'
-import { files, teamText } from './people.ts'
+import { files, teamText, workFiles } from './people.ts'
 
 describe('Every yes is given on our own page with the second factor', () => {
   test('a rehearsal from the pull request to the check', async t => {
@@ -17,6 +18,24 @@ describe('Every yes is given on our own page with the second factor', () => {
     assert.match((await sofia.page(`refunds/${number}`)).text, /You are asked\. Your passkey signs the lines above/)
     assert.equal(await sofia.yes(`refunds/${number}`, s.key('sofia-marques')), 'Yes. It goes on now, and you can close this page.')
     assert.deepEqual([s.github.check('refunds', head).conclusion, s.github.check('refunds', head).output.title], ['neutral', 'Rehearsal: Leila wrote it, Sofia read it.'])
+  })
+  test('An agent clicks for its person', async t => {
+    const s = await begin(t, played()), { number, head } = s.change('an-owner'), id = `refunds/${number}`
+    s.github.repos.get('refunds')!.events[number] = [{ event: 'reviewed', state: 'approved', user: { login: 'yuki-tanaka' } }]     // "Approve" at GitHub
+    await s.approval.round()
+    const yuki = await s.visitor('yuki-tanaka'), { digest } = await yuki.page(id)                                                  // and with Yuki's sign-in here, but without Yuki
+    const question = JSON.parse((await yuki.ask('POST', `/requests/${id}/ask`, { digest })).text), untouched = s.key('yuki-tanaka').answer(question, { checked: false })
+    for (const answer of [{}, untouched]) assert.notEqual((await yuki.ask('POST', `/requests/${id}/yes`, answer)).status, 200)
+    await s.approval.round()
+    assert.equal(s.github.check('refunds', head).status, 'in_progress')
+  })
+  test('A trick in a test copy', async t => {
+    const s = await begin(t, played()), { number, head } = s.change('an-owner'), id = `refunds/${number}`
+    await s.approval.round()
+    const sofia = await s.visitor('sofia-marques')
+    for (const copy of ['http://pr-7.refunds.development.pavedroads.localhost:7080', 'http://approve.pavedroads.localhost.refunds.example:7080']) await assert.rejects(sofia.yes(id, new StandInKey(SEED, 'sofia-marques', copy)), /did not fit/)
+    await s.approval.round()
+    assert.equal(s.github.check('refunds', head).status, 'in_progress')
   })
   test("Somebody else's key", async t => {
     const s = await begin(t, played()), { number, head } = s.change('an-owner')
@@ -63,6 +82,18 @@ describe('One touch is for one change', () => {
 })
 
 describe('Somebody else reads the last version of every change', () => {
+  test('Read, but not clean', async t => {
+    const s = await begin(t, workFiles())
+    await withKeys(s, 'tom-okafor')
+    s.github.repo('clusters', { 'sites/store.yaml': 'one\n' })
+    const head = s.github.push('clusters', 'an-address', 'mateo-ruiz', { 'sites/store.yaml': 'two\n' }), number = (s.github.green('clusters', head, 'tool', 'v1.0.0', { conclusion: 'failure' }), s.github.pull('clusters', 'an-address', 'mateo-ruiz'))
+    const tom = await s.visitor('tom-okafor')
+    await tom.yes(`clusters/${number}`, s.key('tom-okafor'))
+    const seen = (await s.approval.desk.one('clusters', number))!
+    assert.deepEqual([seen.state, seen.answers.map(a => `${a.account} ${a.answer}`)], ['waits', ['tom-okafor yes']])
+    assert.match(seen.title, /^Our own check is red: it failed/)
+    assert.equal(s.github.check('clusters', head).status, 'in_progress')
+  })
   test('A new commit after the yes', async t => {
     const s = await begin(t, played()), { number, head } = s.change('an-owner')
     await s.approval.round()

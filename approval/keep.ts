@@ -42,9 +42,14 @@ export class Keep {
     const all = this.db.prepare("SELECT * FROM answers WHERE request = ? AND answer = 'yes' ORDER BY at, rowid").all(request) as any[], now = new Set(this.answers(request, digest).map(a => a.account))
     return [...new Map(all.filter(a => !now.has(a.account)).map(a => [a.account, { account: a.account, head: a.head, at: a.at, text: a.text, taken: a.void !== null } as Earlier])).values()]
   }
-  /** "That was not me", or Security puts somebody out: what nobody has used yet is asked again. */
+  /** "That was not me", or Security puts somebody out: every yes of theirs that nobody has used yet is asked again. A no of theirs stands: nobody lets something in because the one who stopped it has gone. */
   takeBack(account: string, why: string): number {
-    return Number(this.db.prepare('UPDATE answers SET void = ? WHERE account = ? AND void IS NULL AND request NOT IN (SELECT repository || \'/\' || number FROM let_in)').run(`${now()} ${why}`, account).changes)
+    return Number(this.db.prepare(`UPDATE answers SET void = ? WHERE account = ? AND answer = 'yes' AND void IS NULL AND request NOT IN (SELECT repository || '/' || number FROM let_in) AND 'answered ' || request NOT IN (SELECT name FROM facts)`).run(`${now()} ${why}`, account).changes)
+  }
+  /** All of it, or nothing: also when this machine stops in the middle. */
+  together<T>(all: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE')
+    try { const out = all(); this.db.exec('COMMIT'); return out } catch (error) { this.db.exec('ROLLBACK'); throw error }
   }
 
   letIn(repository: string, number: number, head: string, title: string) { this.db.prepare('INSERT OR IGNORE INTO let_in VALUES (?, ?, ?, ?, ?)').run(repository, number, head, title, now()) }

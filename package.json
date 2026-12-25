@@ -10,7 +10,7 @@
   },
   "scripts": {
     "check": "node check/check.ts",
-    "test": "node --test 'check/**/*.test.ts' 'approval/**/*.test.ts'",
+    "test": "node check/check.ts && node --test 'check/**/*.test.ts' 'approval/**/*.test.ts'",
     "types": "tsc --noEmit"
   },
   "dependencies": {

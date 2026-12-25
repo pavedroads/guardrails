@@ -216,7 +216,7 @@ describe('Development and staging take only an image of this very app', () => {
   }
   const BAD: [string, Parameters<typeof release>[1], (r: Awaited<ReturnType<typeof release>>) => string | Promise<string>, RegExp][] = [
     ['the image of another app, copied to the images of this one', {}, foreign, /^There is no build record that counts for this image\. An environment of refunds takes only what our build made from main of refunds\. Merge the change there/],
-    ['the image of another app, only by its number', {}, r => r.store.image('pavedroads/fees', { layers: ['fees'] }), /^This image is not among the images of refunds in our store\. An environment of refunds takes only/],
+    ['the image of another app, only by its number', {}, r => r.store.image('pavedroads/fees', { layers: ['fees'] }), /^Our store has no such image of refunds yet\. The minutes after a build it is still on its way, and we look again by ourselves\. If it never comes, it was not made from main of refunds: merge the change there/],
     ['an image that nobody signed', { built: null }, r => r.two, /^There is no build record that counts/],
     ['built from another branch than main', { branch: 'a-branch' }, r => r.two, /^There is no build record that counts/],
     ['built by a workflow of their own', { built: 'https://github.com/pavedroads/refunds/.github/workflows/own.yml@refs/heads/main' }, r => r.two, /^There is no build record that counts/],

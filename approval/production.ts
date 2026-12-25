@@ -67,7 +67,7 @@ export function production({ github, keep, address, store, key, check, organisat
       return [fine('Built', `from ${app} at ${(await record(app, image, world, BUILD_RECORD)).commit.slice(0, 7)} on main`)]
     } catch (error) {
       if (error instanceof NoProof) return [holds('Built', `${error.message.replace(/\.$/, '')}. ${way}`)]
-      return [holds('Built', error instanceof Missing && error.status === 404 ? `This image is not among the images of ${app} in our store. ${way}` : 'We can\'t read our store right now, so we don\'t know where this image comes from. We look again by ourselves')]
+      return [holds('Built', error instanceof Missing && error.status === 404 ? `Our store has no such image of ${app} yet. The minutes after a build it is still on its way, and we look again by ourselves. If it never comes, it was not made from main of ${app}: merge the change there, and Pave brings the right image by itself` : 'We can\'t read our store right now, so we don\'t know where this image comes from. We look again by ourselves')]
     }
   }
 

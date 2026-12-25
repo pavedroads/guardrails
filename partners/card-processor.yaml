@@ -14,5 +14,5 @@ openTo:
   refunds:
     sends: [amount, token]
     ends: 2027-12-24
-    record: P-4
+    record: P-102
 calls: [refunds]

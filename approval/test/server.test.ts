@@ -316,6 +316,25 @@ describe('Only what came through here counts', () => {
     await (await s.visitor('another-owner')).yes(`org/${past}`, s.key('another-owner'))
     assert.equal((await s.approval.around.now()).company.repositories.get('fees'), 'settlement')
   })
+  test('somebody puts a file straight into deployments: Security hears of it, and what Pave brought through here calls nobody', async t => {
+    const s = await begin(t, played(), { production: () => ({ own: async () => [] }) as any }), past = (): object[] => JSON.parse(s.approval.keep.fact('came past us')!)
+    await s.approval.round()
+    s.approval.keep.setFact('first key', 'today')
+    const head = s.github.push('deployments', 'pave/R-7', PAVE, { 'apps/refunds/staging.yaml': cell('staging') })
+    s.github.green('deployments', head, 'repository')
+    const number = s.github.pull('deployments', 'pave/R-7', PAVE, { body: 'Leila put it there\n\nRun record: R-7' })
+    await s.approval.round()
+    s.github.merge('deployments', number); s.approval.around.forget()
+    await s.approval.round()
+    assert.deepEqual(past(), [], s.github.check('deployments', head).output.title)
+    const commit = s.github.push('deployments', 'main', 'an-owner', { 'apps/refunds/production.yaml': cell('production', { openTo: '{public: [read]}' }) })
+    s.approval.around.forget()
+    await s.approval.round()
+    assert.deepEqual(past(), [{ repository: 'deployments', commit }])
+    const amara = await s.visitor('amara-mensah')
+    assert.match((await amara.ask('GET', '/')).text, /in deployments came past us\. Nobody said yes to it here, and the clusters follow it all the same\. Security reads it now, and takes it back when nobody knows it\. <a href="[^"]+\/alarms\/commit-came-past-us\/">What to do now<\/a>/)
+    assert.equal((await s.approval.around.now()).company.repositories.get('refunds'), 'checkout', 'and everything else goes on')
+  })
   const BAD: [string, string, string][] = [['yaml that nobody can read', 'teams/merchants.yaml', 'members: {ines-carvalho: approver\n'], ['a name that stands there twice', 'teams/merchants.yaml', teamText('merchants', m => `${m}, Ines-Carvalho: product`)], ['no list at all', 'accounts.yaml', 'nobody\n'], ['one repository twice', 'repositories.yaml', `${files().get('repositories.yaml')}Refunds: settlement\n`]]
   for (const [what, path, text] of BAD) test(`one list that can't be read stops only itself: ${what}`, async t => {
     const s = await begin(t, played()), { number, head } = s.change('an-owner'), before = (await s.approval.around.now()).company

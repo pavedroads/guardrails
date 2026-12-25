@@ -95,7 +95,7 @@ test('in a hurry, on a phone, with the keyboard alone: one page after the other,
   const { id } = s.approval.passkeys.waiting()[0]!
   s.approval.passkeys.confirm(id, { account: 'the console', what: s.approval.passkeys.confirmText(id) })
   await open('In a hurry', '/hurry'); await open('Put somebody out', '/hurry/out'); await open('Owen Price', '/hurry/out/owen-price')
-  assert.deepEqual(await page.run('[document.activeElement.id, document.querySelector("label").textContent, document.querySelector("#go").textContent]'), ['reason', 'Why does Owen Price have to go? One sentence.', 'Put Owen Price out'])
+  assert.deepEqual(await page.run('[document.activeElement.id, document.querySelector("label").textContent, document.querySelector("#go").textContent]'), ['reason', 'Why does Owen Price have to go? One sentence. It stays for ten years, so no names of customers.', 'Put Owen Price out'])
   await page.send('Input.insertText', { text: 'The laptop was stolen' })
   await press('Tab', 9); await press('Enter', 13, '\r')
   assert.equal(await page.said(), 'Owen Price is out here. The next page says when their sign-in has closed.')

@@ -58,7 +58,7 @@ ${said.length ? `<h2>Who said what</h2>\n<ul>${said.join('')}</ul>` : ''}
 ${mine.before ? since(seen, mine.before) : ''}
 <section class="answer" data-request="${safe(request.id)}" data-digest="${safe(sheet.digest)}">
 ${mine.refusal ? `<p class="refusal">${safe(mine.refusal)}</p>` : mine.noKey ? `<p class="refusal">${NO_KEY[mine.noKey]}</p>` : `<p>You are asked. Your passkey signs the lines above, and nothing else.</p>\n<button type="button" id="yes">Say yes</button>`}
-${mine.mayNo && seen.state !== 'passes' ? `<details><summary>Say no</summary><label for="reason">Why? They read this.</label><textarea id="reason" maxlength="300" rows="3"></textarea><button type="button" id="no" class="quiet">Say no</button></details>` : ''}
+${mine.mayNo && seen.state !== 'passes' ? `<details><summary>Say no</summary><label for="reason">Why? They read this, and it stays for ten years, so no names of customers.</label><textarea id="reason" maxlength="300" rows="3"></textarea><button type="button" id="no" class="quiet">Say no</button></details>` : ''}
 <p id="say" role="status" aria-live="polite"></p>
 </section>
 ${request.ask ? '' : `<details class="theirs"><summary>What ${request.afterwards ? 'the commit' : 'the pull request'} says about itself</summary>

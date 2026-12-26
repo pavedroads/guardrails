@@ -1,4 +1,4 @@
-// What we say to others has the form that `specs` describes.
+// What we say to others has the form that `company-specs` describes.
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, sign as ed, sign as ecdsa } from 'node:crypto'
 import { readFileSync } from 'node:fs'

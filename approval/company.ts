@@ -1,4 +1,4 @@
-// Who is who, from the files on main of `org`. No network in here.
+// Who is who, from the files on main of `company-org`. No network in here.
 import { appOf, namesOf, sharedFileOf } from '@pavedroads/specs/words'
 import { parse } from 'yaml'
 import { full } from './words.ts'
@@ -26,9 +26,9 @@ const once = (list: unknown): [string, any][] => {
 /** The lines of one list. One that can't be read has none: it gives nobody a right, and stops only itself. */
 const lines = (text: string | undefined): [string, any][] => { try { return once(text ? parse(text) : {}) } catch { return [] } }
 
-/** One of our own: did it have this name before? Its own word from the time without a team in front, or another word behind the same front that nothing of ours has now. */
+/** One of our own: did it have this name before? Its own word from the time when nothing stood in front, or another word behind the same front that nothing of ours has now. */
 function wasOurs(name: string, was: string): boolean {
-  const front = /^(platform|security)-/.exec(name)?.[0]
+  const front = /^(company|platform|security)-/.exec(name)?.[0]
   if (!front || was === name || sharedFileOf(name) === 'app.yml') return false
   return front + was === name || (was.startsWith(front) && sharedFileOf(was) === 'app.yml')
 }
@@ -52,7 +52,7 @@ const repositoriesIn = (text: string | undefined): { name: string, team: string 
   return lines(text).map(([name, line]) => ({ name, team: small(line?.team ?? line) }))
 }
 
-/** Can everybody read this file of `org` or `security-guardrails`, and does it name everybody once? */
+/** Can everybody read this file of `company-org` or `security-guardrails`, and does it name everybody once? */
 export function readable(path: string, text: string): boolean {
   try {
     const file = parse(text)
@@ -61,7 +61,7 @@ export function readable(path: string, text: string): boolean {
     return file === null || (typeof file === 'object' && Array.isArray(file) === (path === 'blocked.yaml') && once(file) !== undefined)
   } catch { return false }
 }
-/** Names that stand twice in a list or a team file of `org`. */
+/** Names that stand twice in a list or a team file of `company-org`. */
 export function twiceIn(path: string, text: string | undefined): string[] {
   let file: any
   try { file = parse(text ?? '') } catch { return [] }                      // that is a trouble of its own
@@ -98,7 +98,7 @@ export function readCompany(files: Map<string, string>, now = new Date()): Compa
   return {
     accounts, teams, owners: [...new Set(owners)],
     // Who owns these two can't depend on a file that somebody wants to change.
-    repositories: new Map([...repositories.map(({ name, team }) => [name, team] as const), ['org', 'security'], ['security-guardrails', 'security']]),
+    repositories: new Map([...repositories.map(({ name, team }) => [name, team] as const), ['company-org', 'security'], ['security-guardrails', 'security']]),
     apps: new Map(repositories.flatMap(({ name, team }) => { const app = appOf(name); return app ? [[app, { app, repository: name, team }] as const] : [] })),
     rota: new Map(lines(files.get('rota.yaml')).map(([from, week]) => [String(from).slice(0, 10), { first: small(week?.first ?? week), second: small(week?.second) }])),
   }

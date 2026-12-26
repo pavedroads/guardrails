@@ -34,13 +34,13 @@ export function isBack(now: any, old: any, after: any): boolean {
   return isDeepStrictEqual(wanted, { ...without(after, 'record'), components: parts(after) })
 }
 
-/** The one app that this change ends, by its own name: all files in it go, or the line of its repository in org says since when it is retired. */
+/** The one app that this change ends, by its own name: all files in it go, or the line of its repository in company-org says since when it is retired. */
 export function appThatEnds({ repository, files }: Pick<Change, 'repository' | 'files'>): string | undefined {
   if (repository === 'platform-deployments') {
     const apps = [...new Set(files.map(f => /^apps\/([a-z0-9-]+)\/[a-z]+\.yaml$/.exec(f.path)?.[1]))]
     return apps.length === 1 && files.every(f => f.before !== undefined && f.after === undefined) ? apps[0] : undefined
   }
-  if (repository !== 'org' || files.length !== 1 || files[0]!.path !== 'repositories.yaml') return undefined
+  if (repository !== 'company-org' || files.length !== 1 || files[0]!.path !== 'repositories.yaml') return undefined
   const before = readFile(files[0]!.before) ?? {}, after = readFile(files[0]!.after) ?? {}, [name, ...more] = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(n => !isDeepStrictEqual(before[n], after[n]))
   if (!name || more.length || !(name in before) || typeof after[name] !== 'object' || !after[name]) return undefined
   const line = typeof before[name] === 'object' ? before[name] : { team: before[name] }

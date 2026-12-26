@@ -18,7 +18,7 @@ Every yes SHALL be given on the page of `pave-approval`, with the second factor 
 - **AND** Sofia is told at once
 
 #### Scenario: Quicker than the machine
-- **WHEN** Pave gives Leila the address of her ask, and Sofia opens it in the same second
+- **WHEN** Pave gives Leila the address of the new ask, and Sofia opens it in the same second
 - **THEN** the page asks Pave at once and shows the ask, or says that it is not here yet and looks again by itself
 - **AND** it calls only that over what has ended
 
@@ -50,7 +50,7 @@ A pull request into `main` SHALL pass only when everybody who wrote in it has so
 - **THEN** `approval` waits again, and shows Sofia what is new
 
 ### Requirement: Our own check comes first
-`approval` SHALL let a change in only when the whole run that calls our shared file is green on the same commit, a repository's own checks included. The run SHALL call it by a version in `build-versions.yaml`, never by a branch. Whether it is `app.yml`, `tool.yml` or `repository.yml` (`platform-workflows/app-build`) follows from two lists in `specs/release`, never from the change. A run that is missing, skipped or made by another workflow SHALL count as red. So GitHub asks for `approval` only.
+`approval` SHALL let a change in only when the whole run that calls our shared file is green on the same commit, a repository's own checks included. The run SHALL call it by a version in `build-versions.yaml`, never by a branch. Two lists in `company-specs/release` say whether it is `app.yml`, `tool.yml` or `repository.yml` (`platform-workflows/app-build`), never the change. A run that is missing, skipped or made by another workflow SHALL count as red. So GitHub asks for `approval` only.
 
 #### Scenario: Read, but not clean
 - **WHEN** Tom says yes to Mateo's change in `platform-clusters`, and `repository.yml` is red, because it holds a private address
@@ -119,7 +119,7 @@ Whoever asks for a right SHALL need the yes of somebody else who may give it. A 
 - **AND** Settlement hears of it
 
 ### Requirement: Nobody takes the name of an app
-An app has one name for good, and only `org/repositories.yaml` says which repository is its own. A new line of Pave SHALL pass without a yes when no app has or had that name. A line that gets a new name, or says or no longer says what it was called before (`was`), SHALL need one person from Security. A new name SHALL say the one before, and keep the type and the app. No yes SHALL let in a line that takes the name or the history of another app, and none SHALL let the line of an app go.
+An app has one name for good, and only `company-org/repositories.yaml` says which repository is its own. A new line of Pave SHALL pass without a yes when no app has or had that name. A line that gets a new name, or says or no longer says what it was called before (`was`), SHALL need one person from Security. A new name SHALL say the one before, and keep the type and the app. No yes SHALL let in a line that takes the name or the history of another app, and none SHALL let the line of an app go.
 
 #### Scenario: A new app needs no yes
 - **WHEN** Pave brings the line `product-api-loyalty: merchants`, and no app is or was called `loyalty`
@@ -135,15 +135,15 @@ An app has one name for good, and only `org/repositories.yaml` says which reposi
 - **THEN** nobody can agree to it, because the images and the history of `payments` would then count for `evil`
 
 #### Scenario: Two lines for one app
-- **WHEN** two changes come into `org` in the same moment, one with `product-api-loyalty` and one with `product-web-loyalty`
+- **WHEN** two changes come into `company-org` in the same moment, one with `product-api-loyalty` and one with `product-web-loyalty`
 - **THEN** the last list without a mistake counts, and everything else goes on
 - **AND** whoever takes one of the two lines out again needs one person from Security, and nobody else
 
 ### Requirement: Practice follows from the name of the app
-An app for practice SHALL have a name of its own that begins with `practice-`, and stand in `org/repositories.yaml`. What a repository is called SHALL say nothing about it.
+An app for practice SHALL have a name of its own that begins with `practice-`, and stand in `company-org/repositories.yaml`. What a repository is called SHALL say nothing about it.
 
 #### Scenario: A repository that only looks like practice
-- **GIVEN** there is a repository `practice-evil`, and no line in `org` for it
+- **GIVEN** there is a repository `practice-evil`, and no line in `company-org` for it
 - **WHEN** somebody opens a pull request there
 - **THEN** somebody else has to read it, as everywhere
 
@@ -161,20 +161,20 @@ What `pave-approval` writes down SHALL stand under the name of the app. When its
 - **THEN** the yes counts for this change
 
 #### Scenario: In the minute in between
-- **WHEN** `org` says the new name already and GitHub does not have it yet, or the other way round
+- **WHEN** `company-org` says the new name already and GitHub does not have it yet, or the other way round
 - **THEN** no check says no, no alarm rings, and no yes is lost
 - **AND** the page says at most that the change is not here yet, and looks again by itself
-- **AND** when the new name came into `org` past us, it says that Security has to look at that first
+- **AND** when the new name came into `company-org` past us, it says that Security has to look at that first
 
 ### Requirement: Only what came through here counts
-The files on `main` of `org` and `security-guardrails` SHALL decide who may say yes, never those in the pull request. A commit there that `pave-approval` did not let in SHALL call Security, and count for nothing until they have said yes to it on the page.
+The files on `main` of `company-org` and `security-guardrails` SHALL decide who may say yes, never those in the pull request. A commit there that `pave-approval` did not let in SHALL call Security, and count for nothing until they have said yes to it on the page.
 
 #### Scenario: An owner for three minutes
-- **WHEN** a thief with an owner's sign-in switches the rule of `org` off, pushes the line `evil: approver`, and switches it on again
+- **WHEN** a thief with an owner's sign-in switches the rule of `company-org` off, pushes the line `evil: approver`, and switches it on again
 - **THEN** within two minutes Amara and Daniel are called, and a yes from `evil` counts for nothing
 
 ### Requirement: A robot's version lines need one approver
-When every commit comes from Dependabot or `upkeep` and only version lines changed, one approver SHALL be enough. At level 3 Pave may then merge without a person, but never a new major version, a new maker or the end of a base. `pave-approval` SHALL decide this itself, from the changed lines. Two of us SHALL read a robot's change in `org`, `platform-workflows`, `security-guardrails`, `platform-clusters` and `platform-agents`, and any line that is no version.
+When every commit comes from Dependabot or `upkeep` and only version lines changed, one approver SHALL be enough. At level 3 Pave may then merge without a person, but never a new major version, a new maker or the end of a base. `pave-approval` SHALL decide this itself, from the changed lines. Two of us SHALL read a robot's change in `company-org`, `platform-workflows`, `security-guardrails`, `platform-clusters` and `platform-agents`, and any line that is no version.
 
 #### Scenario: A new version in payments
 - **WHEN** Dependabot changed one version line in `product-api-payments` and nothing else, and Yuki says yes
@@ -182,14 +182,14 @@ When every commit comes from Dependabot or `upkeep` and only version lines chang
 - **AND** the same change in `platform-clusters` waits for a second one of us
 
 ### Requirement: Two others read what guards everybody
-A change of the shared build, of a workflow in `platform-images` that signs, of `pave-approval`, of the programs in `org`, or of anything these run SHALL be read by two people who did not write it, one of them from Security. A robot's version line is no exception.
+A change of the shared build, of a workflow in `platform-images` that signs, of `pave-approval`, of the programs in `company-org`, or of anything these run SHALL be read by two people who did not write it, one of them from Security. A robot's version line is no exception.
 
 #### Scenario: Tom changes the shared build
 - **WHEN** Tom changes `app.yml` in `platform-workflows`, and Daniel has read it and said yes
 - **THEN** `approval` waits for one more reader, such as Elin or Amara
 
 ### Requirement: People are counted, never accounts
-People SHALL be counted from `org/accounts.yaml`: two accounts of one person as one, and one that has never signed in as nobody. In an invented team the rule SHALL run as a rehearsal: as for real between its invented people and the accounts that play them, but it ends as neutral, with the word "rehearsal". A played yes SHALL let in only what one of us wrote for the apps and wikis of invented teams. For all else, and for a right of a real account, a real person SHALL say yes too.
+People SHALL be counted from `company-org/accounts.yaml`: two accounts of one person as one, and one that has never signed in as nobody. In an invented team the rule SHALL run as a rehearsal: as for real between its invented people and the accounts that play them, but it ends as neutral, with the word "rehearsal". A played yes SHALL let in only what one of us wrote for the apps and wikis of invented teams. For all else, and for a right of a real account, a real person SHALL say yes too.
 
 #### Scenario: Two accounts of one person
 - **WHEN** Leila says yes to their own change with a second account
@@ -205,11 +205,11 @@ People SHALL be counted from `org/accounts.yaml`: two accounts of one person as 
 - **THEN** `approval` waits until a real person has said yes
 
 ### Requirement: One real person alone is not held up
-Real people are the owners in `org/strong-accounts.yaml`, who count for Platform and Security while these teams are invented, and everybody in a team that is not invented, once they have signed in. While one alone counts, one touch of theirs SHALL be enough, also for their own change, and `approval` ends as neutral with the note "no second person". This SHALL end for good when a second one counts. A change that leaves one alone again SHALL need two yeses, and whoever leaves may give one.
+Real people are the owners in `company-org/strong-accounts.yaml`, who count for Platform and Security while these teams are invented, and everybody in a team that is not invented, once they have signed in. While one alone counts, one touch of theirs SHALL be enough, also for their own change, and `approval` ends as neutral with the note "no second person". This SHALL end for good when a second one counts. A change that leaves one alone again SHALL need two yeses, and whoever leaves may give one.
 
 #### Scenario: Alone
 - **GIVEN** one owner is the only real person, and all five teams are invented
-- **WHEN** they open a pull request in `handbook`, and touch their key on our page
+- **WHEN** they open a pull request in `company-handbook`, and touch their key on our page
 - **THEN** `approval` ends as neutral with "no second person", and they can merge
 - **AND** an agent with their GitHub sign-in can't, because it has no touch
 
@@ -219,7 +219,7 @@ Real people are the owners in `org/strong-accounts.yaml`, who count for Platform
 - **AND** only then the other one is alone again, and not held up
 
 ### Requirement: The permit names the app, the environment and the image
-After the yes to production, `pave-approval` SHALL sign a permit (`specs/evidence`) for this app, this environment and this image. Before that it SHALL itself read the pull request, the proofs and any no of Porthos, never from Pave. A look inside and a new secret SHALL each need a short one. For a secret the page SHALL show the app, the secret, who typed it and the first 16 letters of the sealed value's digest, for both to compare. That permit goes to Pave with the answer, never into our store.
+After the yes to production, `pave-approval` SHALL sign a permit (`company-specs/evidence`) for this app, environment and image. Before that it SHALL itself read the pull request, the proofs and any no of Porthos, never from Pave. A look inside and a new secret SHALL each need a short one. For a secret the page SHALL show the app, the secret, who typed it and the first 16 letters of the sealed value's digest, for both to compare. That permit goes to Pave with the answer, never into our store.
 
 #### Scenario: "Ready" is too old
 - **WHEN** Sofia says yes, and Porthos said "ready" for this image 49 hours ago
@@ -281,7 +281,7 @@ One engineer or approver of the team, or whoever is on call, SHALL be able to st
 - **AND** the same order goes out again until the sign-in has done it, and a new one follows when the time of the first is over
 
 #### Scenario: A real person is let in again
-- **GIVEN** their line and their number left `org` when Security put them out
+- **GIVEN** their line and their number left `company-org` when Security put them out
 - **WHEN** two people let them in again
 - **THEN** Pave opens the change that writes back what went, as it stood, and one person from Security reads it
 - **AND** the page says "in again" only when the line stands on `main` and the sign-in is open

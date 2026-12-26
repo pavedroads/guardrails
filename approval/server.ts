@@ -167,7 +167,7 @@ export class Approval {
       if (!me) { if (wantsPage) return go(`/sign-in?to=${encodeURIComponent(url.pathname)}`); throw new Stop(401, 'Sign in first.') }
       const { company } = await this.around.now()
       if (this.hurry.isOut(me)) throw new Stop(403, 'Security has put you out. Call them: two people can let you in again.')
-      if (!known(company, me)) throw new Stop(403, 'You are signed in, but you stand in no team file and in no list of accounts. The lead of your team writes your line into org.')
+      if (!known(company, me)) throw new Stop(403, 'You are signed in, but you stand in no team file and in no list of accounts. The lead of your team writes your line into company-org.')
       const moved = wantsPage && newAddress(company, url.pathname)
       if (moved) return go(moved)
       if (wantsPage) return send(200, 'text/html', await this.#page(url.pathname, me))
@@ -191,7 +191,7 @@ export class Approval {
   async #seen(path: string): Promise<Seen> {
     try { return await this.#find(path) } catch (error) {
       if (!(error instanceof Said) || error.status !== 422) throw error
-      // GitHub gives no token for a name that it does not have. The repository got another one, and we read org some seconds before that. So the page asks again, and we read org again too.
+      // GitHub gives no token for a name that it does not have. The repository got another one, and we read company-org some seconds before that. So the page asks again, and we read company-org again too.
       console.error(`${path}: ${error.message}`)
       this.around.again()
       throw new NotHere('Not here yet', `GitHub does not know one of our repositories by its name right now. ${orgWaits(await this.around.now()) ?? MINUTE}.`, LATER)

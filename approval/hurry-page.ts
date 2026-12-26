@@ -149,16 +149,16 @@ function inClusters(hurry: Hurry, e: Event, { listed }: World): { done: boolean,
   return { done: false, says: 'the line is on its way to the list that they follow' }
 }
 
-/** Letting a real person in takes their line in org too. It went when they were put out, and Pave asks for it again. */
+/** Letting a real person in takes their line in company-org too. It went when they were put out, and Pave asks for it again. */
 function theirLine(hurry: Hurry, e: Event, world: World): { done: boolean, says: string } | undefined {
   if (e.what !== 'out' || !e.ended || e.standIn || hurry.isOut(e.about)) return undefined
   const record = hurry.recordOf(e.n, 'pave again')
   if (hurry.listed(e, world)) {
-    // The sign-in reads org every half minute, and needs some seconds to open the account. "Told again" waits for the line too, so it says since when it stands there.
+    // The sign-in reads company-org every half minute, and needs some seconds to open the account. "Told again" waits for the line too, so it says since when it stands there.
     const since = hurry.steps(e.n).find(s => s.step === 'issue again')?.done, read = !!since && Date.parse(since) < Date.now() - 40_000
-    return { done: read, says: read ? 'it stands in org again' : 'it stands in org again. The sign-in reads it within half a minute' }
+    return { done: read, says: read ? 'it stands in company-org again' : 'it stands in company-org again. The sign-in reads it within half a minute' }
   }
-  return { done: false, says: `it is not back in org yet, and without it they get in nowhere. ${record ? `Pave asks for it, and one from Security reads it: <a href="/requests/${record}">${record}</a>` : 'Pave asks for it as soon as it answers'}` }
+  return { done: false, says: `it is not back in company-org yet, and without it they get in nowhere. ${record ? `Pave asks for it, and one from Security reads it: <a href="/requests/${record}">${record}</a>` : 'Pave asks for it as soon as it answers'}` }
 }
 
 function happened(hurry: Hurry, e: Event, me: string, standIn: boolean, world: World): string {

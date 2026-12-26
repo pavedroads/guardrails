@@ -25,11 +25,11 @@ This repository belongs to Security. It is one of several that make up [Paved Ro
 
 `pave-approval` runs on a machine of its own. It reads each open pull request from GitHub, works out who has to say yes, and sets the check `approval`. The link in the check leads to its page. There a person sees what will change, and answers with a passkey. The key signs exactly the lines on the page. "Approve" on GitHub counts as a comment. Whoever comes back later finds at the same address what a yes was given to, who gave it and when.
 
-An app keeps one name for good, such as `refunds`. Its repository is called `product-<type>-<app>`, such as `product-api-refunds`. `repositories.yaml` in `org` says which belongs to which. When a repository gets its new name, every yes counts on, and an address with the old name leads on.
+An app keeps one name for good, such as `refunds`. Its repository is called `product-<type>-<app>`, such as `product-api-refunds`. `repositories.yaml` in `company-org` says which belongs to which. When a repository gets its new name, every yes counts on, and an address with the old name leads on.
 
 | File in `approval/` | What it does |
 |---|---|
-| `judge.ts`, `table.ts`, `app-file.ts`, `cell-file.ts`, `company.ts` | who has to say yes to what, and why. They only think: no network, no clock. `company.ts` also makes the one list of our apps out of `org`: the name of each, and what its repository is called |
+| `judge.ts`, `table.ts`, `app-file.ts`, `cell-file.ts`, `company.ts` | who has to say yes to what, and why. They only think: no network, no clock. `company.ts` also makes the one list of our apps out of `company-org`: the name of each, and what its repository is called |
 | `requests.ts`, `world.ts`, `github.ts` | what GitHub knows about a pull request, about our people and about our lists |
 | `desk.ts` | the rounds: look, ask the judge, set the check, tell Pave |
 | `production.ts`, `tool.ts`, `proofs.ts`, `permit.ts`, `statement.ts` | what we look at before production, or before a new version of one of our tools, and the signed permit |
@@ -59,8 +59,8 @@ sudo -u pave-approval /opt/node/bin/node /opt/pave-approval/now/first-key.ts /va
 ```
 
 The first day, in this order:
-1. Make the first real passkey on <http://approve.pavedroads.localhost:7080/keys>, and confirm it with the two lines above. Each of them says what comes next. From then on, what is on main in `org` and `security-guardrails` counts only when it came through here.
-2. In `settings/rules/where.yaml` of `org`, take one repository after the other out of the list at `approval`: first one that nobody needs that day, `security-guardrails` and `org` last. From then on GitHub merges nothing there without our check.
+1. Make the first real passkey on <http://approve.pavedroads.localhost:7080/keys>, and confirm it with the two lines above. Each of them says what comes next. From then on, what is on main in `company-org` and `security-guardrails` counts only when it came through here.
+2. In `settings/rules/where.yaml` of `company-org`, take one repository after the other out of the list at `approval`: first one that nobody needs that day, `security-guardrails` and `company-org` last. From then on GitHub merges nothing there without our check.
 
 Each change in each repository has that check already (`"everywhere": true` in `approval/settings.json`). It stays on: a rule that asks for a check that never comes shuts a repository for everybody.
 

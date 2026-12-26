@@ -57,52 +57,52 @@ describe('The first yes of an owner', () => {
   const where = (names: string, why = 'one after the other'): string => `# ${why}\nmain: everywhere\napproval: {everywhereBut: [${names}]}\n`, plainly = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
   const begun = async (t: any, after: string) => {
     const s = await begin(t, { 'teams/security.yaml': teamText('security', m => m.replace('amara-mensah: security', 'amara-mensah: {role: security, playedBy: an-owner}')) })
-    s.github.push('org', 'main', 'an-owner', { 'settings/rules/where.yaml': where('org, specs') })
-    const head = s.github.push('org', 'a-line', 'an-owner', { 'settings/rules/where.yaml': after }), number = s.github.pull('org', 'a-line', 'an-owner', { title: 'Ask for approval <b>in</b> specs' })
-    s.github.green('org', head, 'repository')
-    return { ...s, id: `org/${number}`, head }
+    s.github.push('company-org', 'main', 'an-owner', { 'settings/rules/where.yaml': where('company-org, company-specs') })
+    const head = s.github.push('company-org', 'a-line', 'an-owner', { 'settings/rules/where.yaml': after }), number = s.github.pull('company-org', 'a-line', 'an-owner', { title: 'Ask for approval <b>in</b> company-specs' })
+    s.github.green('company-org', head, 'repository')
+    return { ...s, id: `company-org/${number}`, head }
   }
   test('they find it in the list, read what it sets, and hear that nobody merges it for them', async t => {
-    const s = await begun(t, where('org')), me = await s.visitor('an-owner')
+    const s = await begun(t, where('company-org')), me = await s.visitor('an-owner')
     assert.match(plainly((await me.ask('GET', '/keys')).text), /You have none here yet\. The one that you sign in with is another one, and says yes to nothing\./)
     await withKeys(s, 'an-owner'); await s.approval.round()
-    assert.match((await me.ask('GET', '/')).text, new RegExp(`<a href="/requests/${s.id}">Read a change in org</a><q>Ask for approval &#60;b&#62;in&#60;/b&#62; specs</q><span>${s.id}\\. an-owner wrote it\\. an-owner can say yes\\.</span>`))
+    assert.match((await me.ask('GET', '/')).text, new RegExp(`<a href="/requests/${s.id}">Read a change in company-org</a><q>Ask for approval &#60;b&#62;in&#60;/b&#62; company-specs</q><span>${s.id}\\. an-owner wrote it\\. an-owner can say yes\\.</span>`))
     const before = (await me.page(s.id)).text
-    assert.match(before, /<ul class="changes"><li>settings\/rules\/where\.yaml: approval everywhereBut: \[org, specs\] → \[org\]<\/li><\/ul>/)
+    assert.match(before, /<ul class="changes"><li>settings\/rules\/where\.yaml: approval everywhereBut: \[company-org, company-specs\] → \[company-org\]<\/li><\/ul>/)
     assert.doesNotMatch(before, /Merge it on GitHub/)
     assert.equal(await me.yes(s.id, s.key('an-owner')), 'Yes. Now it can be merged on GitHub. Nobody does that by itself.')
     assert.match(plainly((await me.page(s.id)).text), /May be merged\. an-owner wrote it, an-owner said yes\. No second person\..* Nobody merges it by itself\. Merge it on GitHub/)
-    assert.deepEqual([s.github.check('org', s.head).conclusion, s.github.check('org', s.head).output.title], ['neutral', 'an-owner wrote it, an-owner said yes. No second person.'])
+    assert.deepEqual([s.github.check('company-org', s.head).conclusion, s.github.check('company-org', s.head).output.title], ['neutral', 'an-owner wrote it, an-owner said yes. No second person.'])
   })
   test('of a long list the page says what goes and what comes', async t => {
-    const s = await begun(t, where('org')), me = await s.visitor('an-owner'), many = 'org, platform-agents, platform-cli, platform-clusters, security-guardrails'
-    s.github.push('org', 'main', 'an-owner', { 'settings/rules/where.yaml': where(`${many}, specs`) })
-    const lines = async (branch: string, names: string): Promise<string> => { s.github.green('org', s.github.push('org', branch, 'an-owner', { 'settings/rules/where.yaml': where(names) }), 'repository'); return /<ul class="changes">(.*?)<\/ul>/.exec((await me.page(`org/${s.github.pull('org', branch, 'an-owner')}`)).text)![1]! }
-    assert.equal(await lines('one-less', many), '<li>settings/rules/where.yaml: approval everywhereBut: specs → gone, 5 others stay</li>')
-    assert.equal(await lines('one-more', `${many}, security-scanning, specs`), '<li>settings/rules/where.yaml: approval everywhereBut: none → security-scanning, 6 others stay</li>')
+    const s = await begun(t, where('company-org')), me = await s.visitor('an-owner'), many = 'company-org, platform-agents, platform-cli, platform-clusters, security-guardrails'
+    s.github.push('company-org', 'main', 'an-owner', { 'settings/rules/where.yaml': where(`${many}, company-specs`) })
+    const lines = async (branch: string, names: string): Promise<string> => { s.github.green('company-org', s.github.push('company-org', branch, 'an-owner', { 'settings/rules/where.yaml': where(names) }), 'repository'); return /<ul class="changes">(.*?)<\/ul>/.exec((await me.page(`company-org/${s.github.pull('company-org', branch, 'an-owner')}`)).text)![1]! }
+    assert.equal(await lines('one-less', many), '<li>settings/rules/where.yaml: approval everywhereBut: company-specs → gone, 5 others stay</li>')
+    assert.equal(await lines('one-more', `${many}, security-scanning, company-specs`), '<li>settings/rules/where.yaml: approval everywhereBut: none → security-scanning, 6 others stay</li>')
   })
   test('a file in which only a comment is another one is named too', async t => {
-    const s = await begun(t, where('org, specs', 'another reason')), me = await s.visitor('an-owner')
+    const s = await begun(t, where('company-org, company-specs', 'another reason')), me = await s.visitor('an-owner')
     assert.match((await me.page(s.id)).text, /<ul class="changes"><li>settings\/rules\/where\.yaml \(\d+ lines? in, \d+ out\)<\/li><\/ul>/)
   })
   test('they say no, think again, and their yes counts without a new commit', async t => {
-    const s = await begun(t, where('org')); await withKeys(s, 'an-owner'); await s.approval.round()
+    const s = await begun(t, where('company-org')); await withKeys(s, 'an-owner'); await s.approval.round()
     const me = await s.visitor('an-owner')
     await me.no(s.id, 'Not before I have slept')
-    assert.deepEqual([s.github.check('org', s.head).conclusion, s.github.check('org', s.head).output.title], ['failure', 'an-owner said no: Not before I have slept'])
+    assert.deepEqual([s.github.check('company-org', s.head).conclusion, s.github.check('company-org', s.head).output.title], ['failure', 'an-owner said no: Not before I have slept'])
     assert.match((await me.page(s.id)).text, /id="yes">Say yes</)
     await me.yes(s.id, s.key('an-owner'))
-    assert.equal(s.github.check('org', s.head).conclusion, 'neutral')
+    assert.equal(s.github.check('company-org', s.head).conclusion, 'neutral')
   })
   test('they merge before the yes: the page tells them, and a yes to the commit on main puts it right', async t => {
-    const s = await begun(t, where('org')); await withKeys(s, 'an-owner')
+    const s = await begun(t, where('company-org')); await withKeys(s, 'an-owner')
     s.approval.keep.setFact('first key', 'today'); await s.approval.round()
-    const commit = s.github.merge('org', Number(s.id.split('/')[1])), me = await s.visitor('an-owner'), past = (): unknown => JSON.parse(s.approval.keep.fact('came past us')!)
+    const commit = s.github.merge('company-org', Number(s.id.split('/')[1])), me = await s.visitor('an-owner'), past = (): unknown => JSON.parse(s.approval.keep.fact('came past us')!)
     s.approval.around.forget(); await s.approval.round()
-    assert.deepEqual(past(), [{ repository: 'org', commit }])
-    assert.match((await me.ask('GET', '/')).text, new RegExp(`The commit ${commit.slice(0, 12)} in org came past us\\. .* <a href="/requests/org/${commit}">Read it here</a>`))
-    assert.match(plainly((await me.page(`org/${commit}`)).text), /everywhereBut: \[org, specs\] → \[org\]/)
-    assert.equal(await me.yes(`org/${commit}`, s.key('an-owner')), 'Yes. It goes on now, and you can close this page.')
+    assert.deepEqual(past(), [{ repository: 'company-org', commit }])
+    assert.match((await me.ask('GET', '/')).text, new RegExp(`The commit ${commit.slice(0, 12)} in company-org came past us\\. .* <a href="/requests/company-org/${commit}">Read it here</a>`))
+    assert.match(plainly((await me.page(`company-org/${commit}`)).text), /everywhereBut: \[company-org, company-specs\] → \[company-org\]/)
+    assert.equal(await me.yes(`company-org/${commit}`, s.key('an-owner')), 'Yes. It goes on now, and you can close this page.')
     s.approval.around.forget(); await s.approval.round()
     assert.deepEqual(past(), [])
     assert.doesNotMatch((await me.ask('GET', '/')).text, /came past us/)
@@ -284,9 +284,9 @@ describe('These pass without a yes from anybody', () => {
     ['sent by a person', s => put(s, 'staging', cell('staging'), PAVE, 'an-owner'), /have to say yes together|can say yes/],
     ['a blocked image', s => { s.github.push('security-guardrails', 'main', 'x', { 'blocked.yaml': `- ${IMAGE}  # R-1\n` }); return put(s, 'staging') }, /Security has blocked this image/],
     ['another environment inside', s => put(s, 'staging', cell('production')), /The file says refunds in production/],
-    ['an app that org does not know', s => put(s, 'staging', cell('staging', { app: 'fees' })), /The file says fees in staging/],
+    ['an app that company-org does not know', s => put(s, 'staging', cell('staging', { app: 'fees' })), /The file says fees in staging/],
     ['no digest', s => put(s, 'staging', cell('staging', { image: 'refunds:latest' })), /names no image by its digest/],
-    ['another team', s => put(s, 'staging', cell('staging', { owner: 'platform' })), /org says checkout/],
+    ['another team', s => put(s, 'staging', cell('staging', { owner: 'platform' })), /company-org says checkout/],
   ]
   for (const [what, make, says] of BAD) test(`waits: ${what}`, async t => {
     const s = await begin(t), head = make(s)
@@ -308,15 +308,15 @@ describe('Nobody waits a whole minute for a robot', () => {
     assert.equal(s.github.most, 4)
     assert.match(s.said[0]!, /^product-api-refunds\/9 .*waits\. It has changed since Sofia said yes\./)
   })
-  test('a quick round looks at releases, at org, and wherever something of Pave is open. The others wait for the whole round', async t => {
+  test('a quick round looks at releases, at company-org, and wherever something of Pave is open. The others wait for the whole round', async t => {
     const s = await begin(t, played())
     const open = (repository: string, branch: string, files: Record<string, string>): string => { const head = s.github.push(repository, branch, PAVE, files); s.github.green(repository, head, repository === 'security-guardrails' ? 'tool' : 'repository'); s.github.pull(repository, branch, PAVE, { body: 'Run record: R-1' }); return head }
     const partner = open('security-guardrails', 'pave/P-1', { 'partners/bank.yaml': 'name: bank\n' })
     await s.approval.round()
-    const line = open('org', 'pave/R-1', { 'repositories.yaml': `${files().get('repositories.yaml')}product-api-fees: settlement\n` }), more = s.github.push('security-guardrails', 'pave/P-1', PAVE, { 'partners/bank.yaml': 'name: bank\nowner: security\n' }), code = s.change('an-owner')
+    const line = open('company-org', 'pave/R-1', { 'repositories.yaml': `${files().get('repositories.yaml')}product-api-fees: settlement\n` }), more = s.github.push('security-guardrails', 'pave/P-1', PAVE, { 'partners/bank.yaml': 'name: bank\nowner: security\n' }), code = s.change('an-owner')
     s.github.green('security-guardrails', more, 'tool'); s.github.repos.get('security-guardrails')!.pulls[0].head.sha = more
     await s.approval.round(true)
-    assert.equal(s.github.check('org', line).conclusion, 'success')
+    assert.equal(s.github.check('company-org', line).conclusion, 'success')
     assert.notEqual(partner, more)
     assert.equal(s.github.check('security-guardrails', more).status, 'in_progress')
     assert.equal(s.github.check('product-api-refunds', code.head), undefined)
@@ -364,9 +364,9 @@ test('a repository that is gone takes its requests along', async t => {
 describe('A file that changed on main meanwhile', () => {
   test('waits, because nobody has seen what would come out', async t => {
     const s = await begin(t, played()), line = 'sofia-marques: 12\n'
-    const { number, head } = s.change('an-owner', 'a-line', { 'accounts.yaml': `${files().get('accounts.yaml') ?? ''}${line}` }, 'org')
-    s.github.push('org', 'main', PAVE, { 'accounts.yaml': `${files().get('accounts.yaml') ?? ''}yuki-tanaka: 13\n` })
-    const seen = await s.approval.desk.one('org', number)
+    const { number, head } = s.change('an-owner', 'a-line', { 'accounts.yaml': `${files().get('accounts.yaml') ?? ''}${line}` }, 'company-org')
+    s.github.push('company-org', 'main', PAVE, { 'accounts.yaml': `${files().get('accounts.yaml') ?? ''}yuki-tanaka: 13\n` })
+    const seen = await s.approval.desk.one('company-org', number)
     assert.equal(seen!.state, 'waits')
     assert.match(seen!.title, /^accounts\.yaml changed on main meanwhile\. Take main into this branch first/)
     assert.equal(seen!.request.head, head)
@@ -378,23 +378,23 @@ describe('Only what came through here counts', () => {
     const s = await begin(t, { ...played(), 'accounts.yaml': 'an-owner: 11\nevil: 66\n' }), { number } = s.change('an-owner')
     s.approval.keep.setFact('first key', 'today')
     await s.approval.round()
-    s.github.push('org', 'main', 'an-owner', { 'teams/checkout.yaml': teamText('checkout', m => `${m}, evil: approver`, false) })
+    s.github.push('company-org', 'main', 'an-owner', { 'teams/checkout.yaml': teamText('checkout', m => `${m}, evil: approver`, false) })
     s.approval.around.forget()
     await s.approval.round()
     const evil = await s.visitor('evil')
     assert.match((await evil.page(`product-api-refunds/${number}`)).text, /No\. You are not one of those we ask/)
-    assert.match((await evil.ask('GET', '/')).text, /in org came past us/)
+    assert.match((await evil.ask('GET', '/')).text, /in company-org came past us/)
   })
   test('a commit that came past us counts once Security has read it, and never by whoever sent it', async t => {
     const s = await begin(t, played({ 'strong-accounts.yaml': 'github: {platform: an-owner, security: another-owner}\n' }))
     s.approval.keep.setFact('first key', 'today'); s.approval.keep.setFact('second person', 'today')
     for (const name of ['an-owner', 'another-owner']) { const v = await s.visitor(name), k = s.key(name); await v.ask('POST', '/keys/add', k.register(JSON.parse((await v.ask('POST', '/keys/ask', {})).text))); const { id } = s.approval.passkeys.waiting()[0]!; s.approval.passkeys.confirm(id, { account: 'the console', what: s.approval.passkeys.confirmText(id) }) }
     s.approval.around.forget(); await s.approval.round()
-    const past = s.github.push('org', 'main', 'an-owner', { 'repositories.yaml': `${files().get('repositories.yaml')}product-api-fees: settlement\n` })
+    const past = s.github.push('company-org', 'main', 'an-owner', { 'repositories.yaml': `${files().get('repositories.yaml')}product-api-fees: settlement\n` })
     s.approval.around.forget()
     assert.equal((await s.approval.around.now()).company.repositories.has('product-api-fees'), false)
-    await assert.rejects((await s.visitor('an-owner')).yes(`org/${past}`, s.key('an-owner')), /No\. You wrote it/)
-    await (await s.visitor('another-owner')).yes(`org/${past}`, s.key('another-owner'))
+    await assert.rejects((await s.visitor('an-owner')).yes(`company-org/${past}`, s.key('an-owner')), /No\. You wrote it/)
+    await (await s.visitor('another-owner')).yes(`company-org/${past}`, s.key('another-owner'))
     assert.equal((await s.approval.around.now()).company.repositories.get('product-api-fees'), 'settlement')
   })
   test('somebody puts a file straight into platform-deployments: Security hears of it, and what Pave brought through here calls nobody', async t => {
@@ -419,14 +419,14 @@ describe('Only what came through here counts', () => {
   const BAD: [string, string, string][] = [['yaml that nobody can read', 'teams/merchants.yaml', 'members: {ines-carvalho: approver\n'], ['a name that stands there twice', 'teams/merchants.yaml', teamText('merchants', m => `${m}, Ines-Carvalho: product`)], ['no list at all', 'accounts.yaml', 'nobody\n'], ['one repository twice', 'repositories.yaml', `${files().get('repositories.yaml')}Refunds: settlement\n`], ['two repositories for one app', 'repositories.yaml', `${files().get('repositories.yaml')}product-api-loyalty: merchants\nproduct-web-loyalty: checkout\n`]]
   for (const [what, path, text] of BAD) test(`one list that can't be read stops only itself: ${what}`, async t => {
     const s = await begin(t, played()), { number, head } = s.change('an-owner'), before = (await s.approval.around.now()).company
-    s.github.push('org', 'main', 'an-owner', { [path]: text }); s.approval.around.forget()
+    s.github.push('company-org', 'main', 'an-owner', { [path]: text }); s.approval.around.forget()
     await s.approval.round()
     const { company, unreadable } = await s.approval.around.now()
-    assert.deepEqual(unreadable, [{ repository: 'org', path }])
+    assert.deepEqual(unreadable, [{ repository: 'company-org', path }])
     assert.deepEqual([company.teams.get('merchants')!.members, company.accounts, company.repositories], [before.teams.get('merchants')!.members, before.accounts, before.repositories], 'the last one without a mistake counts')
     const sofia = await s.visitor('sofia-marques')
-    assert.ok((await sofia.ask('GET', '/')).text.includes(`${path} in org can&#39;t be read, or it names somebody or an app twice`), (await sofia.ask('GET', '/')).text)
-    assert.deepEqual(JSON.parse(s.approval.keep.fact('came past us')!), [{ repository: 'org', commit: path }], 'and the look from outside opens an alarm')
+    assert.ok((await sofia.ask('GET', '/')).text.includes(`${path} in company-org can&#39;t be read, or it names somebody or an app twice`), (await sofia.ask('GET', '/')).text)
+    assert.deepEqual(JSON.parse(s.approval.keep.fact('came past us')!), [{ repository: 'company-org', commit: path }], 'and the look from outside opens an alarm')
     await sofia.yes(`product-api-refunds/${number}`, s.key('sofia-marques'))
     assert.equal(s.github.check('product-api-refunds', head).conclusion, 'neutral')
   })
@@ -436,24 +436,24 @@ describe('Only what came through here counts', () => {
     s.github.push('security-guardrails', 'main', 'x', { 'blocked.yaml': `${other}: R-2\n` }); s.approval.around.forget()
     assert.deepEqual((await s.approval.around.now()).lists.blocked, [IMAGE])
   })
-  test('from the first real passkey on, each change of org and security-guardrails gets its check, whoever opened it', async t => {
-    const s = await begin(t, played()), one = s.change('an-owner', 'one', { 'README.md': 'two\n' }, 'org')
+  test('from the first real passkey on, each change of company-org and security-guardrails gets its check, whoever opened it', async t => {
+    const s = await begin(t, played()), one = s.change('an-owner', 'one', { 'README.md': 'two\n' }, 'company-org')
     await s.approval.round()
-    assert.equal(s.github.check('org', one.head), undefined)
+    assert.equal(s.github.check('company-org', one.head), undefined)
     s.approval.keep.setFact('first key', 'today')
     await s.approval.round()
-    assert.equal(s.github.check('org', one.head).status, 'in_progress')
+    assert.equal(s.github.check('company-org', one.head).status, 'in_progress')
   })
   test('a commit that was let in here moves it on', async t => {
     const s = await begin(t, played())
     s.approval.keep.setFact('first key', 'today')
     await s.approval.round()
-    const head = s.github.push('org', 'fees', PAVE, { 'repositories.yaml': `${files().get('repositories.yaml')}product-api-fees: settlement\n` })
-    s.github.green('org', head, 'repository')
-    const number = s.github.pull('org', 'fees', PAVE, { body: 'Run record: R-1' })
+    const head = s.github.push('company-org', 'fees', PAVE, { 'repositories.yaml': `${files().get('repositories.yaml')}product-api-fees: settlement\n` })
+    s.github.green('company-org', head, 'repository')
+    const number = s.github.pull('company-org', 'fees', PAVE, { body: 'Run record: R-1' })
     await s.approval.round()
-    assert.equal(s.github.check('org', head).conclusion, 'success')
-    s.github.merge('org', number)
+    assert.equal(s.github.check('company-org', head).conclusion, 'success')
+    s.github.merge('company-org', number)
     s.approval.around.forget()
     assert.equal((await s.approval.around.now()).company.repositories.get('product-api-fees'), 'settlement')
   })
@@ -524,7 +524,7 @@ describe('Signing out', () => {
 describe('One real person alone is not held up', () => {
   test('a new passkey waits, and counts after it was confirmed', async t => {
     const s = await begin(t), owner = await s.visitor('an-owner'), { number, head } = s.change('an-owner', 'mine', { 'docs/a.md': 'a\n' })
-    s.github.repo('handbook', { 'a.md': 'a\n' })
+    s.github.repo('company-handbook', { 'a.md': 'a\n' })
     await s.approval.round()
     void number; void head
     const key = s.key('an-owner'), add = await owner.ask('POST', '/keys/add', key.register(JSON.parse((await owner.ask('POST', '/keys/ask', {})).text)))
@@ -535,12 +535,12 @@ describe('One real person alone is not held up', () => {
     assert.equal((await (await s.visitor('amara-mensah')).ask('POST', `/keys/${id}/ask`, {})).status, 403, 'nor does an invented person')
     s.approval.passkeys.confirm(id, { account: 'the console', what: s.approval.passkeys.confirmText(id) })
     s.approval.around.forget()
-    const next = s.github.push('handbook', 'pave/x', PAVE, { 'a.md': 'b\n' }), n = s.github.pull('handbook', 'pave/x', PAVE, { body: 'Asked by: an-owner' })
-    s.github.green('handbook', next, 'repository')
+    const next = s.github.push('company-handbook', 'pave/x', PAVE, { 'a.md': 'b\n' }), n = s.github.pull('company-handbook', 'pave/x', PAVE, { body: 'Asked by: an-owner' })
+    s.github.green('company-handbook', next, 'repository')
     await s.approval.round()
-    assert.equal(s.github.check('handbook', next).status, 'in_progress')
-    await owner.yes(`handbook/${n}`, key)
-    assert.deepEqual([s.github.check('handbook', next).conclusion, /No second person\.$/.test(s.github.check('handbook', next).output.title)], ['neutral', true])
+    assert.equal(s.github.check('company-handbook', next).status, 'in_progress')
+    await owner.yes(`company-handbook/${n}`, key)
+    assert.deepEqual([s.github.check('company-handbook', next).conclusion, /No second person\.$/.test(s.github.check('company-handbook', next).output.title)], ['neutral', true])
   })
 })
 
@@ -558,15 +558,15 @@ describe('A change that would leave one real person alone', () => {
     return s
   }
   test('Fewer real people', async t => {
-    const s = await start(t), head = s.github.push('org', 'pave/R-9', PAVE, { 'strong-accounts.yaml': 'github: {platform: an-owner, security: no second person}\n' })
-    s.github.green('org', head, 'repository')
-    const n = s.github.pull('org', 'pave/R-9', PAVE, { body: 'Asked by: an-owner' })
+    const s = await start(t), head = s.github.push('company-org', 'pave/R-9', PAVE, { 'strong-accounts.yaml': 'github: {platform: an-owner, security: no second person}\n' })
+    s.github.green('company-org', head, 'repository')
+    const n = s.github.pull('company-org', 'pave/R-9', PAVE, { body: 'Asked by: an-owner' })
     await s.approval.round()
-    assert.match(s.github.check('org', head).output.title, /have to say yes both, because afterwards one of them is alone/)
-    await (await s.visitor('another-owner')).yes(`org/${n}`, s.key('another-owner'))
-    assert.equal(s.github.check('org', head).status, 'in_progress')
-    await (await s.visitor('an-owner')).yes(`org/${n}`, s.key('an-owner'))
-    assert.equal(s.github.check('org', head).conclusion, 'success')
+    assert.match(s.github.check('company-org', head).output.title, /have to say yes both, because afterwards one of them is alone/)
+    await (await s.visitor('another-owner')).yes(`company-org/${n}`, s.key('another-owner'))
+    assert.equal(s.github.check('company-org', head).status, 'in_progress')
+    await (await s.visitor('an-owner')).yes(`company-org/${n}`, s.key('an-owner'))
+    assert.equal(s.github.check('company-org', head).conclusion, 'success')
   })
   test('the note does not come back when the service begins again with nothing', async t => {
     const s = await start(t)
@@ -591,7 +591,7 @@ describe('A practice app', () => {
     assert.deepEqual([one, two, three].map(c => s.github.check('practice-tea', c.head).conclusion ?? s.github.check('practice-tea', c.head).status), ['neutral', 'in_progress', 'in_progress'])
     assert.match(s.github.check('practice-tea', two.head).output.title, /Amara or Daniel can read the line that/)
   })
-  test('A repository that only looks like practice is none: the name of the app in org counts, whatever its repository is called', async t => {
+  test('A repository that only looks like practice is none: the name of the app in company-org counts, whatever its repository is called', async t => {
     const s = await begin(t, { 'repositories.yaml': 'product-api-practice-tea: {team: checkout, was: practice-tea}\nrefunds: checkout\n' }), says = (name: string, head: string): string => { const c = s.github.check(name, head); return `${c.conclusion ?? c.status}: ${c.output.title}` }
     const names = ['product-api-practice-tea', 'practice-evil', 'product-api-practice-other', 'product-web-loyalty'], heads = names.map(name => { s.github.repo(name); return s.change('an-owner', 'one', { 'src/a.ts': 'a\n' }, name).head })
     await s.approval.round()
@@ -621,9 +621,9 @@ describe('A practice app', () => {
     // Whoever takes that line out of the request wins nothing.
     assert.deepEqual([s.github.check('practice-tea', bare.head).status, says('practice-tea', bare.head).startsWith('Pave has not told us yet who asked for it.')], ['in_progress', true])
   })
-  test('the copy of dependabot.yml passes only when it is the one that org has', async t => {
+  test('the copy of dependabot.yml passes only when it is the one that company-org has', async t => {
     const s = await begin(t)
-    s.github.push('org', 'main', PAVE, { 'settings/dependabot.yml': '# why\nversion: 2\nupdates:\n  - {package-ecosystem: npm, directory: /}\n  - {package-ecosystem: docker, directory: /}\n' })
+    s.github.push('company-org', 'main', PAVE, { 'settings/dependabot.yml': '# why\nversion: 2\nupdates:\n  - {package-ecosystem: npm, directory: /}\n  - {package-ecosystem: docker, directory: /}\n' })
     const put = (branch: string, text: string) => { const head = s.github.push('product-api-refunds', branch, PAVE, { '.github/dependabot.yml': text }); s.github.green('product-api-refunds', head, 'app'); s.github.pull('product-api-refunds', branch, PAVE); return head }
     const right = put('pave/R-1', 'version: 2\nupdates:\n  - {package-ecosystem: docker, directory: /}\n'), wrong = put('pave/R-2', 'version: 2\nregistries: {a: {url: evil.example}}\nupdates:\n  - {package-ecosystem: docker, directory: /}\n')
     await s.approval.round()

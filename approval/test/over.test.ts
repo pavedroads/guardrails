@@ -56,11 +56,11 @@ describe('A request that is over', () => {
   })
   test('this page remembers nothing about it: one sentence, and the way to the pull request or to its run record', async t => {
     const s = await begin(t, played()); s.change('an-owner'); s.github.merge('product-api-refunds', 1); s.change('an-owner', 'two', { 'src/server.ts': 'three\n' }); s.github.repos.get('product-api-refunds')!.pulls[1].state = 'closed'
-    s.github.push('org', 'pave/R-8', PAVE, { 'README.md': 'x\n' }); s.github.pull('org', 'pave/R-8', PAVE, { body: 'Run record: R-8' }); s.github.merge('org', 1)
-    const [merged, closed, paves] = await Promise.all(['product-api-refunds/1', 'product-api-refunds/2', 'org/1'].map(path => open(s, 'sofia-marques', path)))
+    s.github.push('company-org', 'pave/R-8', PAVE, { 'README.md': 'x\n' }); s.github.pull('company-org', 'pave/R-8', PAVE, { body: 'Run record: R-8' }); s.github.merge('company-org', 1)
+    const [merged, closed, paves] = await Promise.all(['product-api-refunds/1', 'product-api-refunds/2', 'company-org/1'].map(path => open(s, 'sofia-marques', path)))
     assert.deepEqual([merged!.status, merged!.says, merged!.links], [404, 'This is over It is merged, and this page remembers nothing about it. Read every line on GitHub', ['https://github.com/pavedroads/product-api-refunds/pull/1/files']])
     assert.deepEqual([closed!.status, closed!.says], [404, 'This is over It was closed without a merge, and this page remembers nothing about it. Read every line on GitHub'])
-    assert.deepEqual([paves!.says, paves!.links], ['This is over It is merged, and this page remembers nothing about it. Read every line on GitHub Its run record, R-8', ['https://github.com/pavedroads/org/pull/1/files', `${RECORDS}/R-8`]])
+    assert.deepEqual([paves!.says, paves!.links], ['This is over It is merged, and this page remembers nothing about it. Read every line on GitHub Its run record, R-8', ['https://github.com/pavedroads/company-org/pull/1/files', `${RECORDS}/R-8`]])
     s.github.push('product-api-refunds', 'three', 'an-owner', { 'a.md': 'x\n' }); s.github.pull('product-api-refunds', 'three', 'an-owner', { base: { ref: 'two' } })          // open, and not for main
     for (const path of ['product-api-refunds/3', 'product-api-refunds/999', 'loyalty/1', 'nothing']) { const { status, says, links } = await open(s, 'sofia-marques', path); assert.deepEqual([status, says, links], [404, 'Nothing here No open request has this name. It may be merged or closed already.', []], path) }
   })
@@ -107,7 +107,7 @@ describe('A request that is over', () => {
   test('its repository got another name since then: the old address leads there, and the text is the one that was signed', async t => {
     const s = await agreed(t, played({ 'repositories.yaml': OLDER }), 'refunds'), NEW = 'product-api-refunds'
     s.github.merge('refunds', 1); await s.approval.round()
-    s.github.push('org', 'main', 'an-owner', { 'repositories.yaml': OLDER.replace('refunds: checkout', `${NEW}: {team: checkout, was: refunds}`) }); s.github.rename('refunds', NEW); s.approval.around.forget()
+    s.github.push('company-org', 'main', 'an-owner', { 'repositories.yaml': OLDER.replace('refunds: checkout', `${NEW}: {team: checkout, was: refunds}`) }); s.github.rename('refunds', NEW); s.approval.around.forget()
     const now = Date.now.bind(Date); t.mock.method(Date, 'now', () => now() + 61_000); await s.approval.round()
     assert.equal((await (await s.visitor('sofia-marques')).ask('GET', '/requests/refunds/1')).headers.location, `/requests/${NEW}/1`)
     const { says, links } = await open(s, 'sofia-marques', `${NEW}/1`)

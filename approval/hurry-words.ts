@@ -19,7 +19,7 @@ function oneAccount(e: Event, first: Order, second: Order | undefined, silent: s
   if (first.went === 'out again') return 'it stays closed, because Security has put them out once more'
   if (first.order === 'in') {
     if (!isDone(first)) return `still closed. ${onItsWay(first, silent)}`
-    return line === undefined ? `open since ${time(first.at)}` : line ? 'open, with their line in org' : `nothing keeps them out since ${time(first.at)}. It opens with their line in org`
+    return line === undefined ? `open since ${time(first.at)}` : line ? 'open, with their line in company-org' : `nothing keeps them out since ${time(first.at)}. It opens with their line in company-org`
   }
   if (!isDone(first)) return `still open. ${onItsWay(first, silent)}`
   if (e.what !== 'not-me') return `closed since ${time(first.at)}. A pass that they still hold ends by itself within five minutes`
@@ -28,7 +28,7 @@ function oneAccount(e: Event, first: Order, second: Order | undefined, silent: s
 }
 
 /** One line for each of their accounts. Nothing: no order went out yet, it was over before, or Pave can't say how it went. Then the words of the step count.
- *  `line`: does the line of this real person stand in org? Undefined: it never left. */
+ *  `line`: does the line of this real person stand in company-org? Undefined: it never left. */
 export function signIn(e: Event, step: Step, all: Order[], line?: boolean): { done: boolean, says: string }[] {
   const mine = all.filter(o => o.step === step.step), accounts = [...new Set(mine.map(o => o.account))], silent = /^Pave does not/.test(step.says ?? '') ? 'Pave' : 'the sign-in'
   if (step.done && !mine.every(o => isDone(o) && o.went !== 'taken')) return []

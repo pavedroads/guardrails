@@ -55,7 +55,7 @@ const TWO = { 'strong-accounts.yaml': 'github: {platform: an-owner, security: an
 /** Pave opens a pull request, and our other checks are green. */
 const pull = (s: Awaited<ReturnType<typeof hour>>, repository: string, tree: Record<string, string>, record: string): { id: string, head: string } => {
   const head = s.github.push(repository, `pave/${record}`, PAVE, tree)
-  s.github.green(repository, head, repository === 'org' ? 'repository' : 'tool')
+  s.github.green(repository, head, repository === 'company-org' ? 'repository' : 'tool')
   return { id: `${repository}/${s.github.pull(repository, `pave/${record}`, PAVE, { body: `Run record: ${record}` })}`, head }
 }
 
@@ -234,7 +234,7 @@ describe('Going back and stopping wait for nobody', () => {
     assert.equal(s.approval.keep.db.prepare("SELECT count(*) AS n FROM answers WHERE account = 'owen-price' AND void IS NULL").get()!.n, 0)
     assert.match(s.approval.desk.open.get(`refunds/${number}`)!.title, /Leila wrote it\. Sofia, Yuki, Marta, Ravi or Chloe can read it/)
     assert.deepEqual(s.heard.map(h => [h.to, h.order, h.name ?? h.about, h.by, h.reason]), [['pave', 'out', 'owen-price', 'amara-mensah', 'The laptop was stolen'], ['people', 'out', 'owen-price', 'amara-mensah', undefined]])
-    const [issue] = s.issues('org')
+    const [issue] = s.issues('company-org')
     assert.match(issue.body, /For: Sofia Marques \(invented, the owner reads this\)\./)    // the lead
     assert.doesNotMatch(issue.title + issue.body, /owen|laptop/i)
     assert.match(issue.body, /^Security put somebody of your team out, in a hurry\. Their sign-in closes, and .*\n\n\*\*What to do now:\*\* Talk to them, by voice\./, 'the sign-in was not asked yet, so nobody reads that it is closed')
@@ -280,7 +280,7 @@ describe('Going back and stopping wait for nobody', () => {
     const s = await hour(t, { 'repositories.yaml': OLDER }), amara = await s.person('amara-mensah'), at = `/hurry/block/${'b'.repeat(64)}`
     await amara.touch(at); await s.later()
     assert.deepEqual(s.issues('payments').map(i => [i.title, i.state]), [['An image was blocked (rehearsal)', 'open']])
-    s.github.push('org', 'main', 'an-owner', { 'repositories.yaml': OLDER.replace('payments: checkout', 'product-api-payments: {team: checkout, was: payments}') }); s.approval.around.forget(); await s.approval.round()
+    s.github.push('company-org', 'main', 'an-owner', { 'repositories.yaml': OLDER.replace('payments: checkout', 'product-api-payments: {team: checkout, was: payments}') }); s.approval.around.forget(); await s.approval.round()
     s.github.rename('payments', 'product-api-payments')
     assert.match(await amara.page('/hurry/1'), /Take the block from payments v2\.0\.0/)
     await amara.touch('/hurry/1'); await (await s.person('tom-okafor')).touch('/hurry/1'); await s.later()
@@ -294,7 +294,7 @@ describe('Going back and stopping wait for nobody', () => {
     const s = await hour(t, { 'repositories.yaml': OLDER }), sofia = await s.person('sofia-marques'), { number, head } = s.change('an-owner')
     await s.approval.round(); await sofia.yes(`refunds/${number}`)
     assert.equal(s.github.check('refunds', head).conclusion, 'neutral')
-    s.github.push('org', 'main', 'an-owner', { 'repositories.yaml': OLDER.replace('refunds: checkout', 'product-api-refunds: {team: checkout, was: refunds}') }); s.approval.around.forget(); await s.approval.round()
+    s.github.push('company-org', 'main', 'an-owner', { 'repositories.yaml': OLDER.replace('refunds: checkout', 'product-api-refunds: {team: checkout, was: refunds}') }); s.approval.around.forget(); await s.approval.round()
     s.github.rename('refunds', 'product-api-refunds')
     const id = /href="\/not-me\/(\d+)"/.exec(await sofia.page('/not-me'))![1]
     assert.equal(JSON.parse((await sofia.v.ask('POST', `/not-me/${id}`, {})).text).say, 'It has stopped. Security is called.')
@@ -351,11 +351,11 @@ describe('What works while Pave is down', () => {
     const { to } = await amara.touch('/hurry/out/owen-price')
     await s.approval.round()
     assert.equal((await owen.v.ask('GET', '/')).status, 403)
-    assert.equal(s.issues('org').length, 1)
+    assert.equal(s.issues('company-org').length, 1)
     assert.match(await amara.page(to!), /<li class="missing"><b>Waits<\/b> Pave: /)
     s.it.silent = false
     await s.later(); await s.approval.round()
-    assert.deepEqual([s.papers('pave'), s.papers('people'), s.issues('org').length], [['out'], ['out'], 1])
+    assert.deepEqual([s.papers('pave'), s.papers('people'), s.issues('company-org').length], [['out'], ['out'], 1])
     assert.match(await amara.page(to!), /Sign-in: Pave has the order that ends it/)
   })
   test('GitHub is silent too: with the teams of a moment ago, whoever is out is out, and the page goes on', async t => {
@@ -386,7 +386,7 @@ describe('What works while Pave is down', () => {
     assert.match(await amara.page(to!), /Told again: The first call has not gone out yet/)
     s.github.down = false
     await s.later(); await s.later()
-    assert.equal(s.issues('org').length, 0)
+    assert.equal(s.issues('company-org').length, 0)
     assert.match(await amara.page(to!), /Told again: Nothing had gone out/)
   })
   test('a Pave that takes the paper and does nothing with it is not believed', async t => {
@@ -475,59 +475,59 @@ describe('The page says how far the sign-in is, and never more than is true', ()
     assert.match(plain(await amara.page(to!)), /Owen Price is out once more .*it stays closed, because Security has put them out once more/)
     assert.match(plain(await amara.page(second.to!)), /Owen Price is out \d/)
   })
-  test('a real person is in again when their line stands in org again, and not before', async t => {
+  test('a real person is in again when their line stands in company-org again, and not before', async t => {
     const with_ = { ...TWO, 'accounts.yaml': 'an-owner: 11\nanother-owner: 12\na-reader: 14\n', 'teams/checkout.yaml': teamText('checkout', m => m.replace('leila-haddad: engineer', 'leila-haddad: {role: engineer, playedBy: a-reader}')) }
     const s = await hour(t, with_)
     await owners(s)
     s.it.went = () => ({ state: 'done', at: '2026-12-25T05:41:07.000Z' })
-    const one = await s.person('an-owner'), two = await s.person('another-owner'), { to } = await one.touch('/hurry/out/a-reader'), merge = async (id: string): Promise<void> => { s.github.merge('org', Number(id.split('/')[1])); s.approval.around.forget(); await s.later() }
+    const one = await s.person('an-owner'), two = await s.person('another-owner'), { to } = await one.touch('/hurry/out/a-reader'), merge = async (id: string): Promise<void> => { s.github.merge('company-org', Number(id.split('/')[1])); s.approval.around.forget(); await s.later() }
     await s.approval.round()
-    const gone = pull(s, 'org', { 'accounts.yaml': 'an-owner: 11\nanother-owner: 12\n', 'teams/checkout.yaml': teamText('checkout') }, 'R-2001')
+    const gone = pull(s, 'company-org', { 'accounts.yaml': 'an-owner: 11\nanother-owner: 12\n', 'teams/checkout.yaml': teamText('checkout') }, 'R-2001')
     await s.approval.round(); await merge(gone.id)
     await one.touch(to!)
     assert.equal((await two.touch(to!)).say, 'It is agreed. The next page says when they are in again.')
     await s.later(); await s.later()
-    const record = s.approval.hurry.recordOf(1, 'pave again')!, [issue] = s.issues('org')
-    assert.match(await one.page(to!), new RegExp(`<h1>a-reader may come in again, and is not in yet</h1>[\\s\\S]*<b>Done</b> Sign-in again: nothing keeps them out since 05:41 UTC\\. It opens with their line in org[\\s\\S]*<b>Waits</b> Their line: it is not back in org yet, and without it they get in nowhere\\. Pave asks for it, and one from Security reads it: <a href="/requests/${record}">`))
+    const record = s.approval.hurry.recordOf(1, 'pave again')!, [issue] = s.issues('company-org')
+    assert.match(await one.page(to!), new RegExp(`<h1>a-reader may come in again, and is not in yet</h1>[\\s\\S]*<b>Done</b> Sign-in again: nothing keeps them out since 05:41 UTC\\. It opens with their line in company-org[\\s\\S]*<b>Waits</b> Their line: it is not back in company-org yet, and without it they get in nowhere\\. Pave asks for it, and one from Security reads it: <a href="/requests/${record}">`))
     assert.match(plain(await one.page(to!)), /They need a new passkey, because theirs are gone\./)
     assert.equal(issue.state, 'open', 'whoever was called reads that it is over when it is')
     // Pave brings the lines back. Whoever let them in first counts as the one who asks, so the other one reads it.
-    const back = pull(s, 'org', { 'accounts.yaml': with_['accounts.yaml'], 'teams/checkout.yaml': with_['teams/checkout.yaml'] }, record)
+    const back = pull(s, 'company-org', { 'accounts.yaml': with_['accounts.yaml'], 'teams/checkout.yaml': with_['teams/checkout.yaml'] }, record)
     await s.approval.round()
-    assert.equal(s.github.check('org', back.head).status, 'in_progress')
+    assert.equal(s.github.check('company-org', back.head).status, 'in_progress')
     await assert.rejects(one.yes(back.id))
     await two.yes(back.id); await s.approval.round()
-    assert.equal(s.github.check('org', back.head).conclusion, 'success')
+    assert.equal(s.github.check('company-org', back.head).conclusion, 'success')
     await merge(back.id)
     // The line stands there, and the sign-in has not read it yet.
-    assert.match(plain(await one.page(to!)), /^ ?a-reader may come in again, and is not in yet .*Done Sign-in again: nothing keeps them out since 05:41 UTC\. It opens with their line in org .*Waits Their line: it stands in org again\. The sign-in reads it within half a minute/)
+    assert.match(plain(await one.page(to!)), /^ ?a-reader may come in again, and is not in yet .*Done Sign-in again: nothing keeps them out since 05:41 UTC\. It opens with their line in company-org .*Waits Their line: it stands in company-org again\. The sign-in reads it within half a minute/)
     s.approval.keep.db.prepare("UPDATE hurry_steps SET done = ? WHERE step = 'issue again'").run(new Date(Date.now() - 41_000).toISOString())
-    assert.match(plain(await one.page(to!)), /^ ?a-reader is in again .*Done Sign-in again: open, with their line in org .*Done Their line: it stands in org again (?!The sign-in)/)
+    assert.match(plain(await one.page(to!)), /^ ?a-reader is in again .*Done Sign-in again: open, with their line in company-org .*Done Their line: it stands in company-org again (?!The sign-in)/)
     assert.equal(issue.state, 'closed')
   })
 })
 
 describe('Pave brings what Security has decided already', () => {
   const real = { ...TWO, 'accounts.yaml': 'an-owner: 11\nanother-owner: 12\na-reader: 14\n', 'teams/checkout.yaml': teamText('checkout', m => m.replace('leila-haddad: engineer', 'leila-haddad: {role: engineer, playedBy: a-reader}')) }
-  test('a real person who is out leaves org with the one touch that put them out', async t => {
+  test('a real person who is out leaves company-org with the one touch that put them out', async t => {
     const s = await hour(t, real)
     await owners(s)
     assert.equal((await (await s.person('an-owner')).touch('/hurry/out/a-reader')).say, 'a-reader is out here. The next page says when their sign-in has closed.')
     await s.approval.round()
-    const line = { 'accounts.yaml': 'an-owner: 11\nanother-owner: 12\n', 'teams/checkout.yaml': teamText('checkout') }, other = pull(s, 'org', line, 'R-1500')
+    const line = { 'accounts.yaml': 'an-owner: 11\nanother-owner: 12\n', 'teams/checkout.yaml': teamText('checkout') }, other = pull(s, 'company-org', line, 'R-1500')
     await s.approval.round()
-    assert.equal(s.github.check('org', other.head).status, 'in_progress', 'another run record is another ask')
-    const gone = pull(s, 'org', line, 'R-2001')
+    assert.equal(s.github.check('company-org', other.head).status, 'in_progress', 'another run record is another ask')
+    const gone = pull(s, 'company-org', line, 'R-2001')
     await s.approval.round()
-    assert.equal(s.github.check('org', gone.head).conclusion, 'success', s.github.check('org', gone.head).output.title)
+    assert.equal(s.github.check('company-org', gone.head).conclusion, 'success', s.github.check('company-org', gone.head).output.title)
   })
   test('one line more in the same change, and somebody is asked', async t => {
     const s = await hour(t, real)
     await owners(s)
     await (await s.person('an-owner')).touch('/hurry/out/a-reader')
-    const more = pull(s, 'org', { 'accounts.yaml': 'an-owner: 11\nanother-owner: 12\nevil: 66\n', 'teams/checkout.yaml': teamText('checkout') }, 'R-2001')
+    const more = pull(s, 'company-org', { 'accounts.yaml': 'an-owner: 11\nanother-owner: 12\nevil: 66\n', 'teams/checkout.yaml': teamText('checkout') }, 'R-2001')
     await s.approval.round()
-    assert.equal(s.github.check('org', more.head).status, 'in_progress')
+    assert.equal(s.github.check('company-org', more.head).status, 'in_progress')
   })
   test('one real person alone: the page says that one is enough, when the clusters follow, and what is left to do there', async t => {
     const s = await hour(t), about = `/hurry/block/${'b'.repeat(64)}`

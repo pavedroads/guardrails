@@ -11,7 +11,7 @@ export const TEAMS = {
   security: ['platform', 'amara-mensah: security, daniel-cho: security'],
 } as const
 export const teamText = (name: keyof typeof TEAMS, change: (members: string) => string = m => m, invented = true, buddy: string = TEAMS[name][0]): string => team(name, buddy, change(TEAMS[name][1]), invented)
-export const REPOSITORIES = `.github: platform\nhandbook: platform\norg: security\nplatform-agents: platform\nplatform-clusters: platform\nplatform-deployments: platform\nplatform-golden-paths: platform\nplatform-images: platform\nplatform-pave: platform\nplatform-workflows: platform\nproduct-api-ledger: settlement\nproduct-api-payments: checkout\nproduct-api-payouts: settlement\nproduct-api-refunds: checkout\nproduct-web-merchant-app: merchants\nsecurity-guardrails: security\nsecurity-scanning: security\nsecurity-scanning-results: security\nspecs: platform\nteam-checkout: checkout\nteam-platform: platform\n`
+export const REPOSITORIES = `.github: platform\nhandbook: platform\norg: security\nplatform-agents: platform\nplatform-archetypes: platform\nplatform-cli: platform\nplatform-clusters: platform\nplatform-deployments: platform\nplatform-images: platform\nplatform-workflows: platform\nproduct-api-ledger: settlement\nproduct-api-payments: checkout\nproduct-api-payouts: settlement\nproduct-api-refunds: checkout\nproduct-web-merchant-app: merchants\nsecurity-guardrails: security\nsecurity-scanning: security\nsecurity-scanning-results: security\nspecs: platform\nteam-checkout: checkout\nteam-platform: platform\n`
 /** The same list from before the type of an app stood in front. Only for the tests in which a repository gets its name of today. */
 export const OLDER = REPOSITORIES.replaceAll(/product-(?:api|web)-/g, '')
 

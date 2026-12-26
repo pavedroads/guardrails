@@ -289,6 +289,6 @@ One engineer or approver of the team, or whoever is on call, SHALL be able to st
 #### Scenario: That was not me
 - **GIVEN** Pave told Sofia that they had just put `refunds` live
 - **WHEN** Sofia answers "that was not me"
-- **THEN** the release stops (`platform-pave/requests-and-records`), and every yes of theirs that was not used yet is asked again
+- **THEN** the release stops (`platform-cli/requests-and-records`), and every yes of theirs that was not used yet is asked again
 - **AND** the image is blocked until Security has read it, because a permit can't be taken back
 - **AND** Sofia's second factor counts again only when one person from Security has confirmed it

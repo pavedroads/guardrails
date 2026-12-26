@@ -29,7 +29,7 @@ export type Change = {
 }
 export type Row = { what: string, repository: RegExp, path: RegExp, who: string[] | ((file: File, change: Change, company: Company) => string[]) }
 
-export const TOOLS = ['platform-agents', 'platform-clusters', 'platform-golden-paths', 'platform-pave', 'platform-workflows', 'security-guardrails', 'security-scanning']
+export const TOOLS = ['platform-agents', 'platform-archetypes', 'platform-cli', 'platform-clusters', 'platform-workflows', 'security-guardrails', 'security-scanning']
 export const PLAIN = ['.github', 'handbook', 'org', 'platform-deployments', 'platform-images', 'security-scanning-results', 'specs']
 /** Which of our own checks a repository has to run follows from its name, never from the change. */
 export const checkOf = (repository: string): 'app' | 'tool' | 'repository' => TOOLS.includes(repository) ? 'tool' : PLAIN.includes(repository) || repository.startsWith('team-') ? 'repository' : 'app'
@@ -54,7 +54,7 @@ export const TABLE: Row[] = [
   { what: 'the shared build', repository: /^platform-workflows$/, path: /^(?!docs\/|openspec\/|[^/]+\.md$)/, who: ['guard'] },
   { what: 'the workflow that signs our copies', repository: /^platform-images$/, path: /^(\.github|copy)\/|^package(-lock)?\.json$/, who: ['guard'] },
   { what: 'an image file', repository: /^platform-images$/, path: /^[a-z0-9-]+\.yaml$/, who: file => sameMaker(file) ? ['platform'] : ['security'] },
-  { what: 'a path', repository: /^platform-golden-paths$/, path: /^paths\//, who: ['platform'] },
+  { what: 'a path', repository: /^platform-archetypes$/, path: /^paths\//, who: ['platform'] },
   { what: 'trust for an agent', repository: /^platform-agents$/, path: /^[a-z0-9-]+\/agent\.yaml$/, who: agent },
   { what: 'app.yaml', repository: /./, path: /^app\.yaml$/, who: appFile },
   { what: 'everything else', repository: /./, path: /./, who: ['reader'] },

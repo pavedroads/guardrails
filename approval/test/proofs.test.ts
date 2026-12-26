@@ -15,7 +15,7 @@ test('our copy of an image counts when the workflow on main signed it, and no ot
   const copy = signed('copy'), right = { type: COPY, signers: [workflow('platform-images', 'copy.yml', 'main')], repository: 'platform-images', branch: 'main' }
   const said = await copy(right)
   assert.deepEqual([said.signer, said.repository, said.branch, said.predicate.name], [right.signers[0], 'platform-images', 'main', 'node-26'])
-  for (const wrong of [{ signers: [workflow('platform-images', 'copy.yml', 'a-branch')] }, { signers: [workflow('platform-images', 'other.yml', 'main')] }, { signers: [] }, { repository: 'refunds' }, { branch: 'a-branch' }, { type: BUILD_RECORD }])
+  for (const wrong of [{ signers: [workflow('platform-images', 'copy.yml', 'a-branch')] }, { signers: [workflow('platform-images', 'other.yml', 'main')] }, { signers: [] }, { repository: 'product-api-refunds' }, { branch: 'a-branch' }, { type: BUILD_RECORD }])
     await assert.rejects(copy({ ...right, ...wrong }), NoProof, JSON.stringify(wrong))
 })
 test('Somebody takes the old name: GitHub\'s number of the repository has to be the right one too', async () => {
@@ -28,5 +28,5 @@ test('a build by the shared file of a branch counts for nothing, also when main 
   const branch = 'https://github.com/pavedroads/rbac-test-public/.github/workflows/app.yml@refs/heads/wf-lib'
   assert.equal((await build({ ...of, signers: [branch] })).signer, branch, 'the statement itself is real, so only its signer is wrong below')
   for (const at of ['v1.0.0', 'main', 'wf-lib']) await assert.rejects(build({ ...of, signers: [workflow('workflows', 'app.yml', at)] }), NoProof, at)
-  for (const wrong of [{ branch: 'a-branch' }, { repository: 'refunds' }, { type: PARTS_LIST }]) await assert.rejects(build({ ...of, signers: [branch], ...wrong }), NoProof, JSON.stringify(wrong))
+  for (const wrong of [{ branch: 'a-branch' }, { repository: 'product-api-refunds' }, { type: PARTS_LIST }]) await assert.rejects(build({ ...of, signers: [branch], ...wrong }), NoProof, JSON.stringify(wrong))
 })

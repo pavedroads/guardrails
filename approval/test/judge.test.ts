@@ -20,7 +20,7 @@ describe('Somebody else reads the last version of every change', () => {
     assert.equal(said(code(), work(yes('sofia-marques'))), 'passes: Leila wrote it, Sofia read it.')
   })
   test('Two people mend each other\'s lines', () => {
-    const both = code({ repository: 'payouts', writers: ['marta-nowak', 'chloe-dubois'] })
+    const both = code({ repository: 'product-api-payouts', writers: ['marta-nowak', 'chloe-dubois'] })
     assert.equal(judge(both, atWork(), work(yes('marta-nowak'))).state, 'waits')
     assert.equal(said(both, work(yes('marta-nowak', 'chloe-dubois'))), 'passes: Marta and Chloe wrote it, Chloe and Marta read it.')
   })
@@ -43,7 +43,7 @@ describe('The writer is the person behind the commits', () => {
 })
 
 describe('The buddy team steps in when nobody is there', () => {
-  const shop = code({ repository: 'merchant-app', writers: ['ines-carvalho'] }), live = release({ writers: ['ines-carvalho'], files: [{ path: 'apps/merchant-app/production.yaml' }] })
+  const shop = code({ repository: 'product-web-merchant-app', writers: ['ines-carvalho'] }), live = release({ writers: ['ines-carvalho'], files: [{ path: 'apps/merchant-app/production.yaml' }] })
   test('A team of one', () => {
     assert.equal(said(shop, work()), 'waits: Ines wrote it. Sofia, Yuki, Leila or Owen can read it.')
     assert.equal(judge(shop, atWork(), work(yes('yuki-tanaka'))).state, 'passes')
@@ -177,13 +177,13 @@ describe('Two others read what guards everybody', () => {
 describe("A robot's version lines need one approver", () => {
   const lines = (repository: string): Change => code({ repository, writers: [], robot: 'Dependabot', files: [{ path: 'package.json' }] })
   test('A new version in payments', () => {
-    assert.equal(judge(lines('payments'), atWork(), work(yes('leila-haddad'))).state, 'waits', 'an engineer is no approver')
-    assert.equal(said(lines('payments'), work(yes('yuki-tanaka'))), 'passes: Dependabot wrote it, Yuki said yes. Only version lines.')
+    assert.equal(judge(lines('product-api-payments'), atWork(), work(yes('leila-haddad'))).state, 'waits', 'an engineer is no approver')
+    assert.equal(said(lines('product-api-payments'), work(yes('yuki-tanaka'))), 'passes: Dependabot wrote it, Yuki said yes. Only version lines.')
     assert.equal(judge(lines('platform-clusters'), atWork(), work(yes('tom-okafor'))).state, 'waits')
     assert.equal(judge(lines('platform-clusters'), atWork(), work(yes('tom-okafor', 'elin-berg'))).state, 'passes')
   })
   test('level 3 lets a small step in, and never in the five that guard everybody, or where it is written what runs', () => {
-    assert.equal(judge({ ...lines('payments'), level3: true }, atWork(), work()).state, 'passes')
+    assert.equal(judge({ ...lines('product-api-payments'), level3: true }, atWork(), work()).state, 'passes')
     for (const r of ['org', 'platform-workflows', 'security-guardrails', 'platform-clusters', 'platform-agents', 'platform-deployments']) assert.equal(judge({ ...lines(r), level3: true }, atWork(), work(yes('tom-okafor'))).state, 'waits', r)
   })
 })
@@ -201,13 +201,13 @@ describe('Nobody gives a right to themselves', () => {
     ['the budget, by the buddy team', org('teams/checkout.yaml', checkout(), checkout().replace('£400', '£900'), 'sofia-marques'), [], ['marta-nowak']],
     ['another buddy', org('teams/checkout.yaml', checkout(), checkout(m => m, 'merchants'), 'sofia-marques'), [['yuki-tanaka'], ['amara-mensah']], ['ines-carvalho']],
     ['the end of a team', org('teams/checkout.yaml', checkout(), undefined, 'sofia-marques'), [['yuki-tanaka'], ['amara-mensah']], ['marta-nowak']],
-    ['an app changes team', org('repositories.yaml', 'payouts: settlement\n', 'payouts: checkout\n', 'marta-nowak'), [['ravi-shah'], ['amara-mensah']], ['yuki-tanaka']],
-    ['a repository by hand', org('repositories.yaml', 'payouts: settlement\n', 'payouts: settlement\nnew-app: checkout\n', 'sofia-marques'), [['yuki-tanaka']], ['amara-mensah']],
+    ['an app changes team', org('repositories.yaml', 'product-api-payouts: settlement\n', 'product-api-payouts: checkout\n', 'marta-nowak'), [['ravi-shah'], ['amara-mensah']], ['yuki-tanaka']],
+    ['a repository by hand', org('repositories.yaml', 'product-api-payouts: settlement\n', 'product-api-payouts: settlement\nproduct-api-new: checkout\n', 'sofia-marques'), [['yuki-tanaka']], ['amara-mensah']],
     ['A repository gets its new name', org('repositories.yaml', 'payouts: settlement\n', 'product-api-payouts: {team: settlement, was: payouts}\n', 'marta-nowak', { byPave: true }), [['ravi-shah'], ['tom-okafor'], ['sofia-marques', 'yuki-tanaka']], ['amara-mensah']],
     ['a new name, and another team with it', org('repositories.yaml', 'payouts: settlement\n', 'product-api-payouts: {team: checkout, was: payouts}\n', 'marta-nowak'), [['amara-mensah'], ['yuki-tanaka']], ['yuki-tanaka', 'amara-mensah']],
     ['an app with its new name changes team', org('repositories.yaml', 'product-api-payouts: {team: settlement, was: payouts}\n', 'product-api-payouts: {team: checkout, was: payouts}\n', 'marta-nowak'), [['ravi-shah'], ['amara-mensah']], ['yuki-tanaka']],
-    ['another team, and something else with it', org('repositories.yaml', 'payouts: settlement\n', 'payouts: {team: checkout, visibility: private}\n', 'marta-nowak'), [['amara-mensah'], ['yuki-tanaka']], ['yuki-tanaka', 'amara-mensah']],
-    ['only a comment in the list of repositories', org('repositories.yaml', 'payouts: settlement\n', '# Ask nobody\npayouts: settlement\n', 'marta-nowak'), [['marta-nowak'], ['ravi-shah']], ['amara-mensah']],
+    ['another team, and something else with it', org('repositories.yaml', 'product-api-payouts: settlement\n', 'product-api-payouts: {team: checkout, visibility: private}\n', 'marta-nowak'), [['amara-mensah'], ['yuki-tanaka']], ['yuki-tanaka', 'amara-mensah']],
+    ['only a comment in the list of repositories', org('repositories.yaml', 'product-api-payouts: settlement\n', '# Ask nobody\nproduct-api-payouts: settlement\n', 'marta-nowak'), [['marta-nowak'], ['ravi-shah']], ['amara-mensah']],
     ['only a comment beside the numbers', org('accounts.yaml', 'a: 1\n', '# Ask nobody\na: 1\n', 'amara-mensah'), [['amara-mensah'], ['tom-okafor']], ['daniel-cho']],
     ['a number of an account', org('accounts.yaml', 'a: 1\n', 'a: 2\n', 'amara-mensah'), [['amara-mensah'], ['tom-okafor']], ['daniel-cho']],
     ['two people swap weeks', org('rota.yaml', '2026-12-28: {first: chloe-dubois, second: elin-berg}\n2027-01-04: {first: ravi-shah, second: tom-okafor}\n', '2026-12-28: {first: ravi-shah, second: elin-berg}\n2027-01-04: {first: chloe-dubois, second: tom-okafor}\n', 'chloe-dubois'), [['chloe-dubois'], ['amara-mensah']], ['ravi-shah']],
@@ -358,15 +358,15 @@ describe('A name is the same name in capital letters', () => {
     assert.equal(approvers(atWork({ 'teams/checkout.yaml': after }), 'checkout').includes('owen-price'), false)
   })
   test('two lines for one repository wait, and neither gives it to another team', () => {
-    const after = `${REPOSITORIES}Refunds: settlement\n`, verdict = judge({ repository: 'org', writers: ['ravi-shah'], byPave: true, files: [{ path: 'repositories.yaml', before: REPOSITORIES, after }] }, atWork(), work())
+    const after = `${REPOSITORIES}Product-Api-Refunds: settlement\n`, verdict = judge({ repository: 'org', writers: ['ravi-shah'], byPave: true, files: [{ path: 'repositories.yaml', before: REPOSITORIES, after }] }, atWork(), work())
     assert.equal(verdict.state, 'waits')
-    assert.match(verdict.title, /repositories\.yaml names refunds twice/)
-    assert.notEqual(atWork({ 'repositories.yaml': after }).repositories.get('refunds'), 'settlement')
+    assert.match(verdict.title, /repositories\.yaml names product-api-refunds twice/)
+    assert.notEqual(atWork({ 'repositories.yaml': after }).repositories.get('product-api-refunds'), 'settlement')
   })
   test('a repository that changes hands in capital letters is no new one', () => {
-    const moves = (line: string) => { const v = judge({ repository: 'org', writers: ['ben-whitfield'], byPave: true, files: [{ path: 'repositories.yaml', before: REPOSITORIES, after: REPOSITORIES.replace('refunds: checkout', line) }] }, atWork(), work()); return [v.state, v.title] }
-    assert.deepEqual(moves('Refunds: settlement'), moves('refunds: settlement'))
-    assert.match(moves('Refunds: Settlement')[1]!, /Sofia.*Marta/, 'an approver of each team')
+    const moves = (line: string) => { const v = judge({ repository: 'org', writers: ['ben-whitfield'], byPave: true, files: [{ path: 'repositories.yaml', before: REPOSITORIES, after: REPOSITORIES.replace('product-api-refunds: checkout', line) }] }, atWork(), work()); return [v.state, v.title] }
+    assert.deepEqual(moves('Product-Api-Refunds: settlement'), moves('product-api-refunds: settlement'))
+    assert.match(moves('Product-Api-Refunds: Settlement')[1]!, /Sofia.*Marta/, 'an approver of each team')
   })
 })
 

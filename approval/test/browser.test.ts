@@ -67,7 +67,7 @@ test('a real browser makes a passkey without a certificate, and says yes and no 
 
   const one = s.change('another-owner', 'one'), two = s.change('another-owner', 'two', { 'src/server.ts': 'three\n' })
   await s.approval.round()
-  await page.go(`${ADDRESS}/requests/refunds/${one.number}`, `/refunds/${one.number}`)
+  await page.go(`${ADDRESS}/requests/product-api-refunds/${one.number}`, `/product-api-refunds/${one.number}`)
   // Reading takes longer than a visit. Whoever then says yes comes back to the same page, and it says that nothing has gone out.
   const anew = async (press: string, to: string): Promise<void> => {
     await page.send('Network.clearBrowserCookies'); await page.run(`document.querySelector(${JSON.stringify(press)}).click()`)
@@ -75,20 +75,20 @@ test('a real browser makes a passkey without a certificate, and says yes and no 
     assert.match(page.trouble.splice(0).join(' '), /^\S.* 401 /, 'the browser writes the 401 down, and nothing else went wrong')
     await page.go(await s.as('an-owner')(await page.run('location.href')), to)
   }
-  await anew('#yes', `/refunds/${one.number}`)
+  await anew('#yes', `/product-api-refunds/${one.number}`)
   assert.equal(await page.said(), 'You are signed in again. Nothing has gone out yet, so press once more.')
   await page.run('document.querySelector("#yes").click()')
   await again('Yes. Now it can be merged on GitHub. Nobody does that by itself.', async () => await page.said() === 'Yes. Now it can be merged on GitHub. Nobody does that by itself.')
-  assert.equal(s.github.check('refunds', one.head).conclusion, 'neutral')
-  await page.go(`${ADDRESS}/requests/refunds/${two.number}`, `/refunds/${two.number}`)
+  assert.equal(s.github.check('product-api-refunds', one.head).conclusion, 'neutral')
+  await page.go(`${ADDRESS}/requests/product-api-refunds/${two.number}`, `/product-api-refunds/${two.number}`)
   // The visit ends while somebody still writes. After the sign-in their words are there, and one press more is enough.
   await page.run('document.querySelector("#reason").value = "It pays twice"')
-  await anew('#no', `/refunds/${two.number}`)
+  await anew('#no', `/product-api-refunds/${two.number}`)
   assert.equal(await page.said(), 'You are signed in again, and your words are still here. Nothing has gone out yet, so press once more.')
   assert.deepEqual(await page.run('[document.querySelector("#reason").value, document.querySelector("#reason").closest("details").open, sessionStorage.length]'), ['It pays twice', true, 0])
   await page.run('document.querySelector("#no").click()')
   await again('You said no. They read your reason on their pull request.', async () => await page.said() === 'You said no. They read your reason on their pull request.')
-  assert.match(s.github.check('refunds', two.head).output.title, /said no: It pays twice$/)
+  assert.match(s.github.check('product-api-refunds', two.head).output.title, /said no: It pays twice$/)
   // A plain form, without a script: the browser itself says which page it comes from.
   await page.go(`${ADDRESS}/keys?last`, '?last'); await button('header button')
   await again('the page after signing out', () => page.run('document.readyState === "complete" && document.querySelector("h1").textContent === "You are signed out here"'))

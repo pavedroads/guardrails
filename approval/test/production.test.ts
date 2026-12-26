@@ -21,27 +21,27 @@ const check: Checker = async (image, bundles, wanted) => {
   return { predicate: good.predicate, signer: good.signer, repository: good.repository, commit: good.commit, branch: 'main', run: '', trigger: 'push', at: '' }
 }
 
-/** refunds v1.0.0 runs in production. v1.1.0 was read by Sofia, and has been in staging for 50 minutes. */
-async function release(t: any, change: { image?: string, staging?: number, ready?: Date | null, built?: string | null, branch?: string, unread?: boolean, app?: string, team?: string } = {}) {
-  const store = await fakeRegistry(true), app = change.app ?? 'refunds', team = change.team ?? 'checkout', repo = `pavedroads/${app}`
+/** refunds v1.0.0 runs in production. v1.1.0 was read by Sofia, and has been in staging for 50 minutes. `home`: what its repository is called at the beginning. */
+async function release(t: any, change: { image?: string, staging?: number, ready?: Date | null, built?: string | null, branch?: string, unread?: boolean, app?: string, team?: string, home?: string } = {}) {
+  const store = await fakeRegistry(true), app = change.app ?? 'refunds', team = change.team ?? 'checkout', home = change.home ?? `product-api-${app}`, repo = `pavedroads/${app}`
   t.after(() => store.close())
-  const s = await begin(t, played({ 'repositories.yaml': `${[...new Set(['refunds', app])].map(a => `${a}: ${a === app ? team : 'checkout'}\n`).join('')}platform-deployments: platform\n` }), { production: (github, a) => production({ github, numbers: of => a.desk.numbers(of), keep: a.keep, address: ADDRESS, store: store.registry, key, check, organisation: 'pavedroads', app: 6385411, now: () => NOW }) })
-  s.github.repo(app); s.github.repo('security-scanning'); s.github.repo('security-scanning-results').private = true
+  const s = await begin(t, played({ 'repositories.yaml': `${[...new Set([change.home ?? 'product-api-refunds', home])].map(name => `${name}: ${name === home ? team : 'checkout'}\n`).join('')}platform-deployments: platform\n` }), { production: (github, a) => production({ github, numbers: of => a.desk.numbers(of), keep: a.keep, address: ADDRESS, store: store.registry, key, check, organisation: 'pavedroads', app: 6385411, now: () => NOW }) })
+  s.github.repo(home); s.github.repo('security-scanning'); s.github.repo('security-scanning-results').private = true
   const numberOf = (name: string): string => String((s.github.repos.get(name) ?? s.github.repos.get(s.github.moved.get(name) ?? ''))?.id ?? 'nobody')
   /** `from`: the repository that its build record names. */
-  const image = (name: string, commit: string, signer: string | null = APP, from = app, number = numberOf(from)): Promise<string> => (async () => {
+  const image = (name: string, commit: string, signer: string | null = APP, from = home, number = numberOf(from)): Promise<string> => (async () => {
     const digest = store.image(repo, { layers: [name] })
     if (signer) for (const type of [BUILD_RECORD, PARTS_LIST]) await attach(store.registry, repo, digest, type, Buffer.from(JSON.stringify({ type, signer, repository: from, number, branch: name === 'two' ? change.branch : 'main', commit, image: digest, predicate: { packages: [{ SPDXID: 'SPDXRef-Base', checksums: [{ algorithm: 'SHA256', checksumValue: 'b'.repeat(64) }] }] } })))
     return digest
   })()
-  const first = s.github.repos.get(app)!.branches.main!
-  s.github.repos.get(app)!.branches['v1.0.0'] = first
+  const first = s.github.repos.get(home)!.branches.main!
+  s.github.repos.get(home)!.branches['v1.0.0'] = first
   const one = await image('one', first), text = (environment: string, version: string, digest: string, record: string, more = {}): string => cell(environment, { app, owner: team, version, image: `"${digest}"`, record, ...more })
   s.github.push('platform-deployments', 'main', PAVE, { [`apps/${app}/production.yaml`]: text('production', 'v1.0.0', one, 'R-1000') }, minutesAgo(9000))
-  const work = s.change('an-owner', 'work', { 'src/server.ts': 'better\n' }, app)
+  const work = s.change('an-owner', 'work', { 'src/server.ts': 'better\n' }, home)
   await s.approval.round()
-  if (!change.unread && !app.startsWith('practice-')) await (await s.visitor('sofia-marques')).yes(`${app}/${work.number}`, s.key('sofia-marques'))
-  const commit = s.github.merge(app, work.number), two = await image('two', commit, change.built === undefined ? APP : change.built)
+  if (!change.unread && !app.startsWith('practice-')) await (await s.visitor('sofia-marques')).yes(`${home}/${work.number}`, s.key('sofia-marques'))
+  const commit = s.github.merge(home, work.number), two = await image('two', commit, change.built === undefined ? APP : change.built)
   if (change.staging !== 0) s.github.push('platform-deployments', 'main', PAVE, { [`apps/${app}/staging.yaml`]: text('staging', 'v1.1.0', two, 'R-1076') }, minutesAgo(change.staging ?? 50))
   if (change.ready !== null) s.github.repos.get('security-scanning')!.proofs[two] = [{ type: READY, signer: LOOK, repository: 'security-scanning', image: two, predicate: { image: two, looked: new Date((change.ready ?? minutesAgo(-2800)).getTime() - 48 * 3_600_000).toISOString(), until: (change.ready ?? minutesAgo(-2800)).toISOString(), exceptions: [] } }]
   const put = (file: string, record = 'R-1077', branch = `pave/${record}`) => {
@@ -54,16 +54,16 @@ async function release(t: any, change: { image?: string, staging?: number, ready
 
 /** An app that `pave app create` made a moment ago: GitHub's own first commit, then the starter code from Pave. Nothing of it runs in production yet. */
 async function created(t: any, change: { first?: string, second?: string, later?: string } = {}) {
-  const store = await fakeRegistry(true), app = 'fees', repo = `pavedroads/${app}`
+  const store = await fakeRegistry(true), app = 'fees', home = 'product-api-fees', repo = `pavedroads/${app}`
   t.after(() => store.close())
-  const s = await begin(t, played({ 'repositories.yaml': 'refunds: checkout\nfees: checkout\nplatform-deployments: platform\n' }), { production: (github, a) => production({ github, numbers: of => a.desk.numbers(of), keep: a.keep, address: ADDRESS, store: store.registry, key, check, organisation: 'pavedroads', app: 6385411, now: () => NOW }) })
-  for (const name of [app, 'security-scanning', 'security-scanning-results']) s.github.repo(name)
-  const r = s.github.repos.get(app)!
+  const s = await begin(t, played({ 'repositories.yaml': 'product-api-refunds: checkout\nproduct-api-fees: checkout\nplatform-deployments: platform\n' }), { production: (github, a) => production({ github, numbers: of => a.desk.numbers(of), keep: a.keep, address: ADDRESS, store: store.registry, key, check, organisation: 'pavedroads', app: 6385411, now: () => NOW }) })
+  for (const name of [home, 'security-scanning', 'security-scanning-results']) s.github.repo(name)
+  const r = s.github.repos.get(home)!
   r.activity.find(a => a.after === r.branches.main).actor.login = change.first ?? 'pavedroads-org-admin[bot]'
-  let commit = s.github.push(app, 'main', change.second ?? PAVE, { 'app.yaml': 'name: fees\n', 'src/server.ts': 'one\n' })
-  if (change.later) commit = s.github.push(app, 'main', change.later, { 'src/server.ts': 'two\n' })
+  let commit = s.github.push(home, 'main', change.second ?? PAVE, { 'app.yaml': 'name: fees\n', 'src/server.ts': 'one\n' })
+  if (change.later) commit = s.github.push(home, 'main', change.later, { 'src/server.ts': 'two\n' })
   const image = store.image(repo, { layers: ['one'] }), text = (environment: string, record: string): string => cell(environment, { app, version: 'v1.0.0', image: `"${image}"`, record })
-  for (const type of [BUILD_RECORD, PARTS_LIST]) await attach(store.registry, repo, image, type, Buffer.from(JSON.stringify({ type, signer: APP, repository: app, number: String(s.github.repos.get(app)!.id), branch: 'main', commit, image, predicate: { packages: [{ SPDXID: 'SPDXRef-Base', checksums: [{ algorithm: 'SHA256', checksumValue: 'b'.repeat(64) }] }] } })))
+  for (const type of [BUILD_RECORD, PARTS_LIST]) await attach(store.registry, repo, image, type, Buffer.from(JSON.stringify({ type, signer: APP, repository: home, number: String(s.github.repos.get(home)!.id), branch: 'main', commit, image, predicate: { packages: [{ SPDXID: 'SPDXRef-Base', checksums: [{ algorithm: 'SHA256', checksumValue: 'b'.repeat(64) }] }] } })))
   s.github.push('platform-deployments', 'main', PAVE, { [`apps/${app}/staging.yaml`]: text('staging', 'R-1005') }, minutesAgo(50))
   s.github.repos.get('security-scanning')!.proofs[image] = [{ type: READY, signer: LOOK, repository: 'security-scanning', image, predicate: { image, looked: minutesAgo(20).toISOString(), until: minutesAgo(-2860).toISOString(), exceptions: [] } }]
   const head = s.github.push('platform-deployments', 'pave/R-1006', PAVE, { [`apps/${app}/production.yaml`]: text('production', 'R-1006') })
@@ -115,8 +115,8 @@ describe('What a release costs', () => {
   test('where Pave says no price, the page says none', async t => {
     const r = await release(t); r.put(r.text('production', 'v1.1.0', r.two, 'R-1077'))
     asks(r, ['api copies: 3 to 4', 'It costs about £5 a month more. Say yes']); await r.approval.round()
-    const work = r.change('an-owner', 'cheap', { 'src/server.ts': 'cheaper\n' }); r.github.repos.get('refunds')!.pulls.at(-1)!.body = '- It costs as much as before\n'; await r.approval.round()
-    for (const id of ['R-1077', `refunds/${work.number}`]) assert.equal(price((await (await r.visitor('sofia-marques')).page(id)).text), undefined, id)
+    const work = r.change('an-owner', 'cheap', { 'src/server.ts': 'cheaper\n' }); r.github.repos.get('product-api-refunds')!.pulls.at(-1)!.body = '- It costs as much as before\n'; await r.approval.round()
+    for (const id of ['R-1077', `product-api-refunds/${work.number}`]) assert.equal(price((await (await r.visitor('sofia-marques')).page(id)).text), undefined, id)
   })
 })
 
@@ -160,9 +160,9 @@ describe('Any approver of the team puts it live', () => {
     ['"Ready" is too old', { ready: minutesAgo(60) }, /^(Error: No\. |)Porthos said "ready" at 13:00 UTC on 23 December, and that counts for 48 hours\. Porthos has to look again/],
     ['Porthos still has time to look', { staging: 12, ready: null }, /Porthos has not looked at it yet/],
     ['no build record', { built: null }, /There is no build record that counts for this image/],
-    ['built by another workflow', { built: 'https://github.com/pavedroads/refunds/.github/workflows/own.yml@refs/heads/main' }, /There is no build record that counts/],
+    ['built by another workflow', { built: 'https://github.com/pavedroads/product-api-refunds/.github/workflows/own.yml@refs/heads/main' }, /There is no build record that counts/],
     ['built from another branch than main', { branch: 'a-branch' }, /There is no build record that counts/],
-    ['A change that nobody else has read', { unread: true }, /Nobody else has read the change [0-9a-f]{7}\. It can still be read at http:\/\/approve\.pavedroads\.localhost:7080\/requests\/refunds\/[0-9a-f]{40}/],
+    ['A change that nobody else has read', { unread: true }, /Nobody else has read the change [0-9a-f]{7}\. It can still be read at http:\/\/approve\.pavedroads\.localhost:7080\/requests\/product-api-refunds\/[0-9a-f]{40}/],
   ]
   for (const [what, change, says] of BAD) test(`no permit is signed: ${what}`, async t => {
     const r = await release(t, change), { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077'))
@@ -173,10 +173,10 @@ describe('Any approver of the team puts it live', () => {
     assert.deepEqual(await r.permits(r.two), [])
   })
   test('a change that nobody else has read gets its yes afterwards, and then the release goes on', async t => {
-    const r = await release(t, { unread: true }), { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077')), id = `refunds/${r.commit}`
+    const r = await release(t, { unread: true }), { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077')), id = `product-api-refunds/${r.commit}`
     await r.approval.round()
     const sofia = await r.visitor('sofia-marques')
-    assert.match((await sofia.page(id)).text, /<h1>Read a change that is already in refunds<\/h1>/)
+    assert.match((await sofia.page(id)).text, /<h1>Read a change that is already in product-api-refunds<\/h1>/)
     await assert.rejects((await r.visitor('leila-haddad')).yes(id, r.key('leila-haddad')), /No\. You wrote it/)
     assert.equal(await sofia.yes(id, r.key('sofia-marques')), 'Yes. It goes on now, and you can close this page.')
     await sofia.yes('R-1077', r.key('sofia-marques'))
@@ -215,7 +215,7 @@ describe('Any approver of the team puts it live', () => {
     const page = await (await r.visitor('sofia-marques')).page('R-1077')
     assert.match(page.text, new RegExp(strange))
     assert.equal(r.check(head).state, 'in_progress')
-    r.github.repos.get('refunds')!.branches['v1.1.0'] = r.github.repos.get('refunds')!.branches['v1.0.0']!
+    r.github.repos.get('product-api-refunds')!.branches['v1.1.0'] = r.github.repos.get('product-api-refunds')!.branches['v1.0.0']!
     r.put(r.text('production', 'v1.1.0', r.two, 'R-1078'), 'R-1078')
     await r.approval.round()
     assert.match((await (await r.visitor('sofia-marques')).page('R-1078')).text, /This image is not v1\.1\.0\. That one was made from/)
@@ -238,20 +238,20 @@ describe('Development and staging take only an image of this very app', () => {
   for (const [app, team] of [['refunds', 'checkout'], ['practice-letters', 'platform']] as const) for (const environment of ['development', 'staging']) test(`its own image goes to ${environment} by itself: ${app}`, async t => {
     const r = await ask(t, { app, team }, r => r.two, environment), { state, title, summary } = await r.round()
     assert.deepEqual([state, title], app === 'refunds' ? ['success', 'Leila asked for it. No yes is needed.'] : ['neutral', 'Practice: Leila asked for it. This is a practice app.'])
-    assert.match(summary, new RegExp(`Built: from ${app} at [0-9a-f]{7} on main`))
+    assert.match(summary, new RegExp(`Built: from product-api-${app} at [0-9a-f]{7} on main`))
   })
   /** An image of the app `fees`, built and signed as it should be, and copied to where the images of refunds lie. */
   const foreign = async (r: Awaited<ReturnType<typeof release>>): Promise<string> => {
     const digest = r.store.image(r.repo, { layers: ['fees'] })
-    await attach(r.store.registry, r.repo, digest, BUILD_RECORD, Buffer.from(JSON.stringify({ type: BUILD_RECORD, signer: APP, repository: 'fees', branch: 'main', commit: 'f'.repeat(40), image: digest, predicate: {} })))
+    await attach(r.store.registry, r.repo, digest, BUILD_RECORD, Buffer.from(JSON.stringify({ type: BUILD_RECORD, signer: APP, repository: 'product-api-fees', branch: 'main', commit: 'f'.repeat(40), image: digest, predicate: {} })))
     return digest
   }
   const BAD: [string, Parameters<typeof release>[1], (r: Awaited<ReturnType<typeof release>>) => string | Promise<string>, RegExp][] = [
-    ['the image of another app, copied to the images of this one', {}, foreign, /^There is no build record that counts for this image\. An environment of refunds takes only what our build made from main of refunds\. Merge the change there/],
-    ['the image of another app, only by its number', {}, r => r.store.image('pavedroads/fees', { layers: ['fees'] }), /^Our store has no such image of refunds yet\. The minutes after a build it is still on its way, and we look again by ourselves\. If it never comes, it was not made from main of refunds: merge the change there/],
+    ['the image of another app, copied to the images of this one', {}, foreign, /^There is no build record that counts for this image\. An environment of refunds takes only what our build made from main of product-api-refunds\. Merge the change there/],
+    ['the image of another app, only by its number', {}, r => r.store.image('pavedroads/fees', { layers: ['fees'] }), /^Our store has no such image of refunds yet\. The minutes after a build it is still on its way, and we look again by ourselves\. If it never comes, it was not made from main of product-api-refunds: merge the change there/],
     ['an image that nobody signed', { built: null }, r => r.two, /^There is no build record that counts/],
     ['built from another branch than main', { branch: 'a-branch' }, r => r.two, /^There is no build record that counts/],
-    ['built by a workflow of their own', { built: 'https://github.com/pavedroads/refunds/.github/workflows/own.yml@refs/heads/main' }, r => r.two, /^There is no build record that counts/],
+    ['built by a workflow of their own', { built: 'https://github.com/pavedroads/product-api-refunds/.github/workflows/own.yml@refs/heads/main' }, r => r.two, /^There is no build record that counts/],
   ]
   for (const environment of ['development', 'staging']) for (const [what, change, image, says] of BAD) test(`waits in ${environment}: ${what}`, async t => {
     const { state, title } = await (await ask(t, change, image, environment)).round()
@@ -269,7 +269,7 @@ describe('Development and staging take only an image of this very app', () => {
     let put = (): string => ''
     const r = await ask(t, {}, async r => { const digest = await foreign(r); put = () => digest; return digest })
     assert.equal((await r.round()).state, 'in_progress')
-    await attach(r.store.registry, r.repo, put(), BUILD_RECORD, Buffer.from(JSON.stringify({ type: BUILD_RECORD, signer: APP, repository: 'refunds', number: r.numberOf('refunds'), branch: 'main', commit: r.commit, image: put(), predicate: {} })))
+    await attach(r.store.registry, r.repo, put(), BUILD_RECORD, Buffer.from(JSON.stringify({ type: BUILD_RECORD, signer: APP, repository: 'product-api-refunds', number: r.numberOf('product-api-refunds'), branch: 'main', commit: r.commit, image: put(), predicate: {} })))
     assert.equal((await r.round()).state, 'success')
   })
   test('our store does not answer: it waits with a sentence, and the other requests go on', async t => {
@@ -387,7 +387,7 @@ describe('An image belongs to the app whose repository built it', () => {
   const NEW = 'product-api-refunds', lines = (line: string): string => `${line}\npayouts: settlement\nplatform-deployments: platform\n`, SAYS = `${NEW}: {team: checkout, was: app-api-refunds}`
   /** v1.1.0 of refunds is ready for production. Then its repository gets another name: first in org, a minute later at GitHub. */
   const renamed = async (t: any, line = SAYS) => {
-    const r = await release(t)
+    const r = await release(t, { home: 'refunds' })
     r.github.push('org', 'main', 'an-owner', { 'repositories.yaml': lines(line) }); r.approval.around.forget()
     const now = Date.now.bind(Date), later = (seconds: number): void => { ahead += seconds * 1000 }; let ahead = 0
     t.mock.method(Date, 'now', () => now() + ahead)
@@ -405,7 +405,7 @@ describe('An image belongs to the app whose repository built it', () => {
     assert.deepEqual((await r.permits(r.two)).map(p => [p.app, p.cell.path]), [['refunds', 'apps/refunds/production.yaml']], 'the permit names the app, and lies beside its images')
   })
   test('In the minute in between: GitHub has the new name, and we read org some seconds before that. The page of a release looks again by itself, and then shows everything', async t => {
-    const r = await release(t), real = Date.now.bind(Date); let ahead = 0
+    const r = await release(t, { home: 'refunds' }), real = Date.now.bind(Date); let ahead = 0
     t.mock.method(Date, 'now', () => real() + ahead)
     const { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077')); await r.approval.round()
     const before = r.check(head)
@@ -476,7 +476,7 @@ describe('An image belongs to the app whose repository built it', () => {
     assert.deepEqual([r.check(head).state, /GitHub does not show the repository of refunds right now, so we don't know where this image comes from\. We look again by ourselves/.test(r.check(head).title)], ['in_progress', true])
   })
   test('the new name came into org past us: staging and the page of a release say that Security has to look first, and both go on after that', async t => {
-    const r = await release(t), now = Date.now.bind(Date), sofia = await r.visitor('sofia-marques'); r.approval.keep.setFact('first key', 'today'); await r.approval.round()
+    const r = await release(t, { home: 'refunds' }), now = Date.now.bind(Date), sofia = await r.visitor('sofia-marques'); r.approval.keep.setFact('first key', 'today'); await r.approval.round()
     const commit = r.github.push('org', 'main', 'an-owner', { 'repositories.yaml': lines(SAYS) }); r.github.rename('refunds', NEW); t.mock.method(Date, 'now', () => now() + 61_000)
     const { head: live, id } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077')), head = r.github.push('platform-deployments', 'pave/R-1078', PAVE, { 'apps/refunds/staging.yaml': r.text('staging', 'v1.1.0', r.two, 'R-1078') }); r.github.green('platform-deployments', head, 'repository')
     r.github.pull('platform-deployments', 'pave/R-1078', PAVE, { body: 'Asked by: leila-haddad\n\nRun record: R-1078' }); await r.approval.round()

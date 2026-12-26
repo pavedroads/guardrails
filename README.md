@@ -85,6 +85,6 @@ With the practice image, which no app uses. It takes ten minutes, and it is best
 
 ## Try it in five minutes
 
-With Node 26: `npm ci`, then `npm run check`. Write `people: 1` into `rules/sec-03.yaml` and run it again: it says no, and why. `npm test` runs every test. It also needs GitHub's program [`gh`](https://cli.github.com), without a sign-in. With `CHROME=/path/to/a/chromium` a real browser also makes a passkey on our page and says yes with it.
+With Node 26: `npm ci`, then `npm run check`. Write `people: 1` into `rules/sec-03.yaml` and run it again: it says no, and why. `npm test` runs every test. It also needs GitHub's program [`gh`](https://cli.github.com), 2.72 or newer, without a sign-in. Debian and Ubuntu bring an older one. With `CHROME=/path/to/a/chromium` a real browser also makes a passkey on our page and says yes with it.
 
 A change here needs the yes of one person from Security who did not write it.

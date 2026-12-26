@@ -62,7 +62,6 @@ Only these pass without a yes from anybody else, and only when Pave opened them:
 
 - What a red `approval`, set by hand, holds up. (That a green one set by hand lets nothing in was seen on 25 December.)
 - Who sent a commit: after a forced push, from a fork, for a suggestion taken on GitHub's page.
-- Kyverno taking a permit made with our own key.
 - A passkey that lies in a real laptop or phone, also through SSH. (One that a browser made up works on `approve.pavedroads.localhost:7080` without a certificate.)
 
 ## Open Questions

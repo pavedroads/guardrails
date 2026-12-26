@@ -96,7 +96,7 @@ function since({ request }: Seen, before: Earlier): string {
 
 /** `looking`: the first round after a start has not ended, so nobody can say yet that nothing waits. */
 export function homePage(me: string, mine: Seen[], others: Seen[], news: News[], looking = false): string {
-  // Many of them are called "Read a change in platform-pave". What the pull request calls itself tells them apart, as a quotation.
+  // Many of them are called "Read a change in platform-cli". What the pull request calls itself tells them apart, as a quotation.
   const row = (s: Seen): string => `<li><a href="/requests/${safe(s.request.id)}">${safe(s.request.sheet.heading)}</a>${!s.request.ask && s.request.theirs.title ? `<q>${safe(s.request.theirs.title)}</q>` : ''}<span>${safe(s.request.id)}. ${safe(s.title)}</span></li>`
   return shell('Paved Roads approvals', `
 <h1>${mine.length ? `${mine.length === 1 ? 'One request waits' : `${mine.length} requests wait`} for you` : looking ? 'We are still looking' : 'Nothing waits for you'}</h1>

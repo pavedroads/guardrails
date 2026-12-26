@@ -219,7 +219,7 @@ describe('Nobody gives a right to themselves', () => {
     ['a version of the shared build', code({ repository: 'security-guardrails', writers: ['tom-okafor'], files: [{ path: 'build-versions.yaml' }] }), [['elin-berg']], ['daniel-cho']],
     ['blocking an image takes one from Security', code({ repository: 'security-guardrails', writers: ['daniel-cho'], files: [{ path: 'blocked.yaml', before: '# list\n', after: '# list\n- sha256:1 # R-1\n' }] }), [], ['daniel-cho']],
     ['lifting a block takes two', code({ repository: 'security-guardrails', writers: ['daniel-cho'], files: [{ path: 'blocked.yaml', before: '# list\n- sha256:1 # R-1\n', after: '# list\n' }] }), [['daniel-cho'], ['tom-okafor', 'elin-berg']], ['daniel-cho', 'tom-okafor']],
-    ['a path', code({ repository: 'platform-golden-paths', writers: ['tom-okafor'], files: [{ path: 'paths/start-an-app.yaml' }] }), [['tom-okafor'], ['amara-mensah']], ['elin-berg']],
+    ['a path', code({ repository: 'platform-archetypes', writers: ['tom-okafor'], files: [{ path: 'paths/start-an-app.yaml' }] }), [['tom-okafor'], ['amara-mensah']], ['elin-berg']],
     ['a new day of an image', code({ repository: 'platform-images', writers: ['tom-okafor'], files: [{ path: 'node-26.yaml', before: 'image: a/b:1@sha256:1\nsigner: x\n', after: 'image: a/b:2@sha256:2\nsigner: x\n' }] }), [['tom-okafor']], ['elin-berg']],
     ['a new image', code({ repository: 'platform-images', writers: ['tom-okafor'], files: [{ path: 'python-3.yaml', after: 'image: a/b\n' }] }), [['elin-berg']], ['amara-mensah']],
     ['another signer of an image', code({ repository: 'platform-images', writers: ['tom-okafor'], files: [{ path: 'node-26.yaml', before: 'image: a/b:1@sha256:1\nsigner: x\n', after: 'image: a/b:1@sha256:1\nsigner: y\n' }] }), [['elin-berg']], ['amara-mensah']],
@@ -275,14 +275,16 @@ describe('These pass without a yes from anybody, and nothing else does', () => {
 
 describe('Nobody takes the name of an app', () => {
   const all = work(yes(...everybody))
-  const list = 'payments: checkout\nfees: {team: settlement, retired: 2026-12-01}\nproduct-api-payouts: {team: settlement, was: payouts}\nplatform-pave: platform\n'
+  const list = 'payments: checkout\nfees: {team: settlement, retired: 2026-12-01}\nproduct-api-payouts: {team: settlement, was: payouts}\nplatform-cli: platform\n'
   const EVIL: [string, string, string, RegExp][] = [
     ['A line that wants the history of another app', '', 'product-api-evil: {team: merchants, was: payments}', /product-api-evil can't say that it was payments before\. Only an older name of the same repository may stand there/],
     ['the history of a tool', '', 'product-api-evil: {team: merchants, was: pave}', /product-api-evil can't say that it was pave before/],
     ['its own name as the one before', '', 'product-api-evil: {team: merchants, was: product-api-evil}', /product-api-evil can't say that it was product-api-evil before/],
     ['a name before that is no name', '', 'product-api-evil: {team: merchants, was: [payments, evil]}', /product-api-evil can't say that it was /],
-    ['a tool that was an app', 'platform-pave: platform', 'platform-pave: {team: platform, was: payments}', /platform-pave can't say that it was payments before/],
-    ['one of ours that was another one', 'platform-pave: platform', 'platform-pave: {team: platform, was: clusters}', /platform-pave can't say that it was clusters before\. Only the name without its team in front may stand there/],
+    ['a tool that was an app', 'platform-cli: platform', 'platform-cli: {team: platform, was: payments}', /platform-cli can't say that it was payments before/],
+    ['one of ours that was another one, as that was called before', 'platform-cli: platform', 'platform-cli: {team: platform, was: clusters}', /platform-cli can't say that it was clusters before\. Only an older name of the same repository may stand there/],
+    ['one of ours that was another one, as that is called now', 'platform-cli: platform', 'platform-cli: {team: platform, was: platform-clusters}', /platform-cli can't say that it was platform-clusters before/],
+    ['one of ours that belonged to the other team', 'platform-cli: platform', 'platform-cli: {team: platform, was: security-old-word}', /platform-cli can't say that it was security-old-word before/],
     ['a repository of ours that never had another name', '', 'specs: {team: platform, was: contracts}', /specs can't say that it was contracts before/],
     ['the same app once more', '', 'product-api-payments: merchants', /The app payments would live in two repositories, payments and product-api-payments/],
     ['the same app with another type', '', 'product-web-payouts: {team: merchants, was: payouts}', /The app payouts would live in two repositories, product-api-payouts and product-web-payouts/],
@@ -320,6 +322,7 @@ describe('Nobody takes the name of an app', () => {
     assert.deepEqual([ten.length, first, readable('repositories.yaml', text)], [10, 'platform-agents', true])
     assert.deepEqual(ten.map(name => c.repositories.get(name)), ten.map(name => name.split('-')[0]))
     assert.deepEqual([...c.apps.keys()], ['payments'], 'and none of them is an app')
+    assert.equal(readable('repositories.yaml', text.replace('was: cli', 'was: platform-old-word')), true, 'or it had another word behind the same front')
     const after = text.replaceAll(/\{team: ([a-z]+), was: [a-z-]+\}/g, '$1'), goes = judge(code({ repository: 'org', writers: ['ben-whitfield'], files: [{ path: 'repositories.yaml', before: text, after }] }), c, all)
     assert.deepEqual([goes.problems, goes.state, readable('repositories.yaml', after)], [[], 'passes', true], 'it may go again, because no image and no proof is looked up by it')
   })

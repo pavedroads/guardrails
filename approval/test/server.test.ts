@@ -75,7 +75,7 @@ describe('The first yes of an owner', () => {
     assert.deepEqual([s.github.check('org', s.head).conclusion, s.github.check('org', s.head).output.title], ['neutral', 'an-owner wrote it, an-owner said yes. No second person.'])
   })
   test('of a long list the page says what goes and what comes', async t => {
-    const s = await begun(t, where('org')), me = await s.visitor('an-owner'), many = 'org, platform-agents, platform-clusters, platform-pave, security-guardrails'
+    const s = await begun(t, where('org')), me = await s.visitor('an-owner'), many = 'org, platform-agents, platform-cli, platform-clusters, security-guardrails'
     s.github.push('org', 'main', 'an-owner', { 'settings/rules/where.yaml': where(`${many}, specs`) })
     const lines = async (branch: string, names: string): Promise<string> => { s.github.green('org', s.github.push('org', branch, 'an-owner', { 'settings/rules/where.yaml': where(names) }), 'repository'); return /<ul class="changes">(.*?)<\/ul>/.exec((await me.page(`org/${s.github.pull('org', branch, 'an-owner')}`)).text)![1]! }
     assert.equal(await lines('one-less', many), '<li>settings/rules/where.yaml: approval everywhereBut: specs → gone, 5 others stay</li>')

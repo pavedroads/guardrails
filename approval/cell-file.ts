@@ -21,7 +21,7 @@ export function pauseIn(before: any, after: any): 'stops' | 'starts' | undefined
 /**
  * Is `after` the older file, as going back leaves it? Version, image, calls, settings, secrets and schedule come from the older one.
  * Doors, promises, copies, size and whatever is stopped stay as they are now, and so do owner, tier and data. Nothing that holds data goes away.
- * Pave writes it like this: `back` in platform-pave/api/release.ts.
+ * Pave writes it like this: `back` in platform-cli/api/release.ts.
  */
 export function isBack(now: any, old: any, after: any): boolean {
   if (!now || !old || !after) return false

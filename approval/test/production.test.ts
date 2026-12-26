@@ -281,7 +281,7 @@ describe('Development and staging take only an image of this very app', () => {
   })
 })
 
-/** `back` of platform-pave/api/release.ts at commit bc21bdd, word for word: what Pave writes when somebody goes back. */
+/** `back` of platform-cli/api/release.ts at commit bc21bdd, word for word: what Pave writes when somebody goes back. */
 const back = (now: any, old: any): any => ({
   ...old, paused: now.paused, owner: now.owner, tier: now.tier, data: now.data,
   components: Object.fromEntries(Object.entries<any>(old.components).map(([name, part]) => {

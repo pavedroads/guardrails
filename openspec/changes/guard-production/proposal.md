@@ -30,5 +30,5 @@ None. This is the first change.
 - Every repository: without the check `approval` nothing gets into `main` (`org/github-settings`).
 - Every team: a yes is given on one page. "Approve" on GitHub is only a comment.
 - It leans on `platform-clusters/approval-machine`, `org/people`, `org/strong-accounts`, `specs/evidence`, `specs/run-record` and `security-scanning/ready`.
-- `platform-clusters/last-check`, `platform-workflows/app-build`, `platform-pave/releases` and `platform-agents/levels` lean on it.
+- `platform-clusters/last-check`, `platform-workflows/app-build`, `platform-cli/releases` and `platform-agents/levels` lean on it.
 - By hand, by the owner: bring a key of the App `pave-approval` into the key service, register the first second factor, give the first yes.

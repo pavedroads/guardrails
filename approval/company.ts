@@ -26,14 +26,20 @@ const once = (list: unknown): [string, any][] => {
 /** The lines of one list. One that can't be read has none: it gives nobody a right, and stops only itself. */
 const lines = (text: string | undefined): [string, any][] => { try { return once(text ? parse(text) : {}) } catch { return [] } }
 
+/** One of our own: did it have this name before? Its own word from the time without a team in front, or another word behind the same front that nothing of ours has now. */
+function wasOurs(name: string, was: string): boolean {
+  const front = /^(platform|security)-/.exec(name)?.[0]
+  if (!front || was === name || sharedFileOf(name) === 'app.yml') return false
+  return front + was === name || (was.startsWith(front) && sharedFileOf(was) === 'app.yml')
+}
+
 /** What nobody can follow in the list of repositories: one app in two places, or a name before that belongs to something else. With such a line somebody could take the images of another app. */
 export function wrongApps(text: string | undefined): string[] {
   const out: string[] = [], places = new Map<string, string>()
   for (const [name, line] of once(text ? parse(text) : {})) {
     const app = appOf(name), had = places.get(app ?? ''), was = typeof line?.was === 'string' ? small(line.was) : undefined, all = namesOf(name)
-    // The repository of an app may say one of its older names, and one of our own what it was called before its team came in front.
-    const fits = was !== undefined && (app ? all.indexOf(was) > all.indexOf(name) : was !== name && sharedFileOf(name) !== 'app.yml' && was === name.replace(/^(platform|security)-/, ''))
-    if (line?.was !== undefined && !fits) out.push(`${name} can't say that it was ${plainly(line.was)} before. Only ${app ? 'an older name of the same repository' : 'the name without its team in front'} may stand there`)
+    const fits = was !== undefined && (app ? all.indexOf(was) > all.indexOf(name) : wasOurs(name, was))
+    if (line?.was !== undefined && !fits) out.push(`${name} can't say that it was ${plainly(line.was)} before. Only an older name of the same repository may stand there`)
     if (had) out.push(`The app ${app} would live in two repositories, ${had} and ${name}`)
     if (app) places.set(app, name)
   }

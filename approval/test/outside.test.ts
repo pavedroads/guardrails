@@ -7,17 +7,17 @@ import { nobodyLooks } from '../nobody-looks.ts'
 import { lastSign, Outside } from '../outside.ts'
 import { cell } from './begin.ts'
 import { FakeGitHub } from './fake-github.ts'
-import { files, teamText, workFiles } from './people.ts'
+import { OLDER, files, teamText, workFiles } from './people.ts'
 
 const arrive = ['platform', 'nonprod', 'production'].map(cluster => ({ state: 'firing', labels: { alertname: 'FiguresArrive', alarm: 'figures-arrive', cluster }, annotations: { says: '' } }))
 const FAIL = { state: 'firing', activeAt: '2026-12-28T09:58:00.477107104Z', labels: { alertname: 'CallsFail', alarm: 'calls-fail', app: 'refunds', component: 'refunds-api', tier: 'critical', environment: 'production', cluster: 'production' }, annotations: { says: 'refunds-api: calls fail 20 times faster than its goal allows.' } }
 
 /** Everything stands and answers. A test then breaks one thing. */
-async function begin(t: any, org: Record<string, string> = {}) {
+async function begin(t: any, org: Record<string, string> = {}, app = 'product-api-refunds') {
   const github = await new FakeGitHub().start(t), said: string[] = [], down = new Set<string>()
   let now = new Date('2026-12-28T10:00:00Z')                                              // a Monday, with Yuki on call
   const it = { alerts: [...arrive] as any[], late: '', never: false, past: [] as { repository: string, commit: string }[], looks: [] as OpenLook[], broken: false, why: '' }
-  for (const name of ['platform-clusters', 'security-guardrails', 'refunds', 'org', 'security-scanning']) github.repo(name)
+  for (const name of ['platform-clusters', 'security-guardrails', app, 'org', 'security-scanning']) github.repo(name)
   github.push('org', 'main', 'x', Object.fromEntries(files(org)))
   github.repo('platform-deployments', { 'apps/refunds/production.yaml': cell('production', { components: '{api: {type: api 3.1.0, openTo: {public: [read]}}}' }), 'apps/payouts/production.yaml': cell('production', { app: 'payouts' }) })
   const run = (repository: string, file: string, more = {}) => github.repos.get(repository)!.runs.unshift({ path: `.github/workflows/${file}`, event: 'repository_dispatch', status: 'completed', conclusion: 'success', updated_at: now.toISOString(), ...more })
@@ -52,7 +52,7 @@ describe('The check from outside', () => {
     const s = await begin(t)
     s.it.alerts.push(FAIL)
     await s.minutes(3)
-    const [issue, ...more] = s.issues('refunds')
+    const [issue, ...more] = s.issues('product-api-refunds')
     assert.equal(more.length, 0)
     assert.equal(issue.title, 'Alarm: refunds-api: calls fail 20 times faster than its goal allows')
     assert.deepEqual(issue.labels, [{ name: 'alarm' }])
@@ -62,7 +62,7 @@ describe('The check from outside', () => {
     assert.deepEqual(issue.assignees, [])
   })
   test('it says who is invented, and tells nobody to call such a person', async t => {
-    const line = async (org = {}): Promise<string> => { const s = await begin(t, org); s.it.alerts.push(FAIL); await s.minutes(1); return /\n(On call: .*)\n/.exec(s.issues('refunds')[0].body)![1]! }, team = files().get('teams/checkout.yaml')!
+    const line = async (org = {}): Promise<string> => { const s = await begin(t, org); s.it.alerts.push(FAIL); await s.minutes(1); return /\n(On call: .*)\n/.exec(s.issues('product-api-refunds')[0].body)![1]! }, team = files().get('teams/checkout.yaml')!
     assert.equal(await line(), 'On call: Yuki Tanaka, then Mateo Ruiz (both invented, the owner reads this).')
     assert.equal(await line({ 'teams/checkout.yaml': team.replace('yuki-tanaka: approver', 'yuki-tanaka: {role: approver, playedBy: an-owner}') }), 'On call: Yuki Tanaka, then Mateo Ruiz (both invented, the owner reads this).', 'whoever is played is invented too')
     assert.equal(await line({ 'rota.yaml': '2026-12-28: {first: yuki-tanaka}\n' }), 'On call: Yuki Tanaka (invented, the owner reads this).')
@@ -73,23 +73,23 @@ describe('The check from outside', () => {
   test('whoever is away is not called, and with two names it says what to do when the first does not answer', async t => {
     const s = await begin(t, workFiles())
     s.it.alerts.push(FAIL); await s.minutes(1)
-    assert.match(s.issues('refunds')[0].body, /On call: @yuki-tanaka, then @mateo-ruiz\. No answer within ten minutes\? Call the second one yourself\.\n/)
+    assert.match(s.issues('product-api-refunds')[0].body, /On call: @yuki-tanaka, then @mateo-ruiz\. No answer within ten minutes\? Call the second one yourself\.\n/)
     const team = files().get('teams/checkout.yaml')!, away = await begin(t, { 'teams/checkout.yaml': team.replace('yuki-tanaka: approver', 'yuki-tanaka: {role: approver, away: true}') })
     away.it.alerts.push(FAIL); await away.minutes(1)
-    assert.match(away.issues('refunds')[0].body, /On call: Mateo Ruiz \(invented, the owner reads this\)\.\n/)
+    assert.match(away.issues('product-api-refunds')[0].body, /On call: Mateo Ruiz \(invented, the owner reads this\)\.\n/)
     const nobody = await begin(t, { 'teams/checkout.yaml': team.replace('yuki-tanaka: approver', 'yuki-tanaka: {role: approver, away: true}'), 'rota.yaml': '2026-12-28: {first: yuki-tanaka}\n' })
     nobody.it.alerts.push(FAIL); await nobody.minutes(1)
     const mistake = await begin(t, { 'teams/checkout.yaml': 'name: [checkout\n' })
     mistake.it.alerts.push(FAIL); await mistake.minutes(1)
-    assert.match(mistake.issues('refunds')[0].body, /On call: Yuki Tanaka, then Mateo Ruiz \(invented\)\./, 'a mistake in one file takes no name away')
-    assert.match(nobody.issues('refunds')[0].body, /Everybody who is on call this week is away\. Whoever reads this first, takes it\./)
+    assert.match(mistake.issues('product-api-refunds')[0].body, /On call: Yuki Tanaka, then Mateo Ruiz \(invented\)\./, 'a mistake in one file takes no name away')
+    assert.match(nobody.issues('product-api-refunds')[0].body, /Everybody who is on call this week is away\. Whoever reads this first, takes it\./)
   })
   test('a real account on call gets the at sign and the issue', async t => {
     const s = await begin(t, { 'rota.yaml': '2026-12-28: {first: an-owner, second: elin-berg}\n' })
     s.it.alerts.push(FAIL)
     await s.minutes(1)
-    assert.match(s.issues('refunds')[0].body, /On call: @an-owner, then Elin Berg \(invented\)\.\n/)
-    assert.deepEqual(s.issues('refunds')[0].assignees, ['an-owner'])
+    assert.match(s.issues('product-api-refunds')[0].body, /On call: @an-owner, then Elin Berg \(invented\)\.\n/)
+    assert.deepEqual(s.issues('product-api-refunds')[0].assignees, ['an-owner'])
   })
   test('the issue says since when, and what went out last. A pause is no release', async t => {
     const change = (s: Awaited<ReturnType<typeof begin>>, title: string, time: string) => s.github.push('platform-deployments', 'main', 'pave', { 'apps/refunds/production.yaml': `${cell('production', { app: 'refunds' })}# ${title}\n` }, new Date(`2026-12-28T${time}:00Z`), `${title} (#98)\n\nRun record: R-1200`)
@@ -97,7 +97,7 @@ describe('The check from outside', () => {
       const s = await begin(t)
       for (const [title, time] of changes) change(s, title, time)
       s.it.alerts.push(FAIL); await s.minutes(3)
-      return /(Since .*?)What to do/s.exec(s.issues('refunds')[0].body)![1]!
+      return /(Since .*?)What to do/s.exec(s.issues('product-api-refunds')[0].body)![1]!
     }
     assert.equal(await lines(['Release refunds v1.0.0 to production', '08:00'], ['Release refunds v1.1.0 to production', '09:50']), 'Since 09:58 UTC on 28 December.\nLast release: v1.1.0, at 09:50 UTC on 28 December.\n')
     assert.equal(await lines(['Release refunds v1.1.0 to production', '08:00'], ['Pause refunds/sender in production', '09:50']), 'Since 09:58 UTC on 28 December.\nLast change: Pause refunds/sender in production, at 09:50 UTC on 28 December.\nLast release: v1.1.0, at 08:00 UTC on 28 December.\n')
@@ -107,10 +107,10 @@ describe('The check from outside', () => {
     const s = await begin(t)
     s.it.alerts.push(FAIL)
     await s.minutes(2)
-    s.issues('refunds')[0].state = 'closed'
+    s.issues('product-api-refunds')[0].state = 'closed'
     await s.minutes(1)
-    assert.equal(s.issues('refunds')[0].state, 'open')
-    assert.deepEqual(s.issues('refunds')[0].said, ['It goes on at 10:03 UTC on 28 December.'])
+    assert.equal(s.issues('product-api-refunds')[0].state, 'open')
+    assert.deepEqual(s.issues('product-api-refunds')[0].said, ['It goes on at 10:03 UTC on 28 December.'])
   })
   test('it closes by itself when it is over, and says how long it took', async t => {
     const s = await begin(t)
@@ -118,10 +118,10 @@ describe('The check from outside', () => {
     await s.minutes(10)
     s.it.alerts.pop()
     await s.minutes(4)
-    assert.equal(s.issues('refunds')[0].state, 'open', 'five quiet minutes, not one')
+    assert.equal(s.issues('product-api-refunds')[0].state, 'open', 'five quiet minutes, not one')
     await s.minutes(4)
-    assert.equal(s.issues('refunds')[0].state, 'closed')
-    assert.deepEqual(s.issues('refunds')[0].said, ['It is over since 10:10 UTC on 28 December. It took 12 minutes.'])
+    assert.equal(s.issues('product-api-refunds')[0].state, 'closed')
+    assert.deepEqual(s.issues('product-api-refunds')[0].said, ['It is over since 10:10 UTC on 28 December. It took 12 minutes.'])
   })
   test('one that comes and goes stays one issue, and takes longer each time before we believe it', async t => {
     const s = await begin(t), quiet: number[] = []
@@ -130,24 +130,24 @@ describe('The check from outside', () => {
       await s.minutes(2)
       s.it.alerts.pop()
       let n = 0
-      do { await s.minutes(1); n++ } while (s.issues('refunds')[0].state === 'open' && n < 90)
+      do { await s.minutes(1); n++ } while (s.issues('product-api-refunds')[0].state === 'open' && n < 90)
       quiet.push(n)
     }
-    assert.equal(s.issues('refunds').length, 1)
+    assert.equal(s.issues('product-api-refunds').length, 1)
     assert.deepEqual(quiet, [5, 10, 20, 40, 60, 60])
-    assert.equal(s.issues('refunds')[0].said.filter((x: string) => /^It is back since /.test(x)).length, 5)
+    assert.equal(s.issues('product-api-refunds')[0].said.filter((x: string) => /^It is back since /.test(x)).length, 5)
     // Shorter than the wait: nobody hears of it at all.
-    const before = s.issues('refunds')[0].said.length
+    const before = s.issues('product-api-refunds')[0].said.length
     s.it.alerts.push(FAIL); await s.minutes(1)
     for (let i = 0; i < 10; i++) { s.it.alerts.pop(); await s.minutes(3); s.it.alerts.push(FAIL); await s.minutes(1) }
-    assert.equal(s.issues('refunds')[0].said.length, before + 1)
+    assert.equal(s.issues('product-api-refunds')[0].said.length, before + 1)
   })
   test('one that comes back after more than a day is a new issue', async t => {
     const s = await begin(t)
     s.it.alerts.push(FAIL); await s.minutes(1); s.it.alerts.pop(); await s.minutes(6)
     s.at('2026-12-29T12:00:00Z')
     s.it.alerts.push(FAIL); await s.minutes(1)
-    assert.deepEqual(s.issues('refunds').map((i: any) => i.state), ['closed', 'open'])
+    assert.deepEqual(s.issues('product-api-refunds').map((i: any) => i.state), ['closed', 'open'])
   })
   test('everything that rings about one component is one issue, and each new alarm a line below it', async t => {
     const s = await begin(t), none = { ...FAIL, labels: { ...FAIL.labels, alertname: 'NoCopyReady', alarm: 'no-copy-ready' }, annotations: { says: 'refunds-api: no copy is ready.' } }
@@ -155,16 +155,16 @@ describe('The check from outside', () => {
     await s.minutes(2)
     s.it.alerts.push(none); s.down.add('refunds.production')
     await s.minutes(4)
-    assert.equal(s.issues('refunds').length, 1)
-    assert.equal(s.issues('refunds')[0].said.length, 2)
-    assert.match(s.issues('refunds')[0].said[0], /^Now also: refunds-api: no copy is ready\. What to do: https:\/\/pavedroads\.dev\/alarms\/no-copy-ready\/$/)
-    assert.match(s.issues('refunds')[0].said[1], /does not open: it answers 502\. What to do: .*page-does-not-open/)
+    assert.equal(s.issues('product-api-refunds').length, 1)
+    assert.equal(s.issues('product-api-refunds')[0].said.length, 2)
+    assert.match(s.issues('product-api-refunds')[0].said[0], /^Now also: refunds-api: no copy is ready\. What to do: https:\/\/pavedroads\.dev\/alarms\/no-copy-ready\/$/)
+    assert.match(s.issues('product-api-refunds')[0].said[1], /does not open: it answers 502\. What to do: .*page-does-not-open/)
     s.it.alerts.splice(3); s.down.clear()
     await s.minutes(6)
-    assert.equal(s.issues('refunds')[0].state, 'closed')
+    assert.equal(s.issues('product-api-refunds')[0].state, 'closed')
   })
   test('the repository of the app gets another name while an alarm rings: it is the same alarm, and it closes there', async t => {
-    const s = await begin(t), NEW = 'product-api-refunds', lines = (line: string): void => { s.github.push('org', 'main', 'x', { 'repositories.yaml': files().get('repositories.yaml')!.replace('refunds: checkout', line) }) }
+    const s = await begin(t, { 'repositories.yaml': OLDER }, 'refunds'), NEW = 'product-api-refunds', lines = (line: string): void => { s.github.push('org', 'main', 'x', { 'repositories.yaml': OLDER.replace('refunds: checkout', line) }) }
     s.it.alerts.push(FAIL); await s.minutes(2)
     lines(`${NEW}: {team: checkout, was: refunds}`); await s.minutes(2)
     assert.deepEqual([s.issues('refunds').length, s.said.some(x => /422|404/.test(x))], [1, false], 'org says it, and GitHub does not have it yet')
@@ -176,7 +176,7 @@ describe('The check from outside', () => {
     assert.deepEqual([s.issues(NEW).length, s.issues(NEW)[0].state], [1, 'open'], 'when it comes back it is the same issue')
   })
   test('an alarm in the minute between the line in org and the new name on GitHub opens where the app lives', async t => {
-    const s = await begin(t, { 'repositories.yaml': files().get('repositories.yaml')!.replace('refunds: checkout', 'product-api-refunds: {team: checkout, was: refunds}') })
+    const s = await begin(t, { 'repositories.yaml': OLDER.replace('refunds: checkout', 'product-api-refunds: {team: checkout, was: refunds}') }, 'refunds')
     s.it.alerts.push(FAIL); s.it.looks = [{ record: 'R-1094', app: 'refunds', since: '2026-12-28T10:00:00Z', until: '2026-12-28T11:00:00Z' }]; s.down.add('refunds.production')
     await s.minutes(3)
     assert.deepEqual(s.issues('refunds').map((i: any) => i.title).sort(), ['Alarm: refunds-api: calls fail 20 times faster than its goal allows', 'Somebody may look into refunds in production until 11:00 UTC on 28 December'])
@@ -189,18 +189,18 @@ describe('The check from outside', () => {
     await s.minutes(2)
     s.it.alerts = arrive.slice(0, 2)                       // production is silent, so nobody knows how refunds does
     await s.minutes(15)
-    assert.equal(s.issues('refunds')[0].state, 'open')
+    assert.equal(s.issues('product-api-refunds')[0].state, 'open')
     assert.equal(s.issues('platform-clusters').length, 1)
     s.down.add('metrics')
     await s.minutes(15)
-    assert.equal(s.issues('refunds')[0].state, 'open')
-    s.it.past = [{ repository: 'refunds', commit: 'a'.repeat(40) }]
+    assert.equal(s.issues('product-api-refunds')[0].state, 'open')
+    s.it.past = [{ repository: 'product-api-refunds', commit: 'a'.repeat(40) }]
     await s.minutes(2)
-    const past = s.issues('org').concat(s.issues('refunds'), s.issues('security-guardrails')).find((i: any) => i.title === 'Alarm: something for Security')
+    const past = s.issues('org').concat(s.issues('product-api-refunds'), s.issues('security-guardrails')).find((i: any) => i.title === 'Alarm: something for Security')
     s.down.clear(); s.it.alerts = [...arrive]
     s.it.broken = true
     await s.minutes(15)
-    assert.deepEqual([s.issues('refunds')[0].state, ...s.issues('platform-clusters').map((i: any) => i.state)], ['closed', 'closed', 'closed'], 'the figures say that it is over')
+    assert.deepEqual([s.issues('product-api-refunds')[0].state, ...s.issues('platform-clusters').map((i: any) => i.state)], ['closed', 'closed', 'closed'], 'the figures say that it is over')
     assert.equal(past.state, 'open', 'nobody can see now what came past us, so nobody says that it is over')
     s.it.broken = false; s.it.past = []
     await s.minutes(6)
@@ -211,7 +211,7 @@ describe('The check from outside', () => {
     s.at('2026-12-29T02:14:00Z'); s.down.add('api')                                          // Pave is silent, or lies
     s.it.looks = [{ record: 'R-1094', app: 'refunds', since: '2026-12-29T02:14:10Z', until: '2026-12-29T03:14:10Z' }, { record: 'R-1 @all', app: 'refunds', since: '2026-12-29T02:14:10Z', until: '2026-12-29T03:14:10Z' }]
     await s.minutes(2)
-    const [issue, ...more] = s.issues('refunds')
+    const [issue, ...more] = s.issues('product-api-refunds')
     assert.equal(more.length, 0, 'one for each look, and none for what is no number of ours')
     assert.equal(issue.title, 'Somebody may look into refunds in production until 03:14 UTC on 29 December')
     assert.deepEqual(issue.labels, [{ name: 'look' }], 'Pave makes an incident of each alarm, and this is none')
@@ -219,7 +219,7 @@ describe('The check from outside', () => {
     assert.match(issue.body, /put them out at once: http:\/\/approve\/hurry\n/)
     assert.match(issue.body, /https:\/\/pavedroads\.dev\/do\/look-inside-production\//)
     s.forget(); await s.minutes(3)
-    assert.equal(s.issues('refunds').length, 1, 'a machine that has forgotten it finds it again')
+    assert.equal(s.issues('product-api-refunds').length, 1, 'a machine that has forgotten it finds it again')
     await s.minutes(50)
     assert.equal(issue.state, 'open')
     await s.minutes(12)
@@ -269,10 +269,10 @@ describe('The check from outside', () => {
     await s.minutes(2)
     s.down.clear(); s.github.push('platform-deployments', 'main', 'x', { 'apps/refunds/production.yaml': 'a: 1\na: 2\n' })
     await s.minutes(20)
-    assert.equal(s.issues('refunds')[0].state, 'open')
+    assert.equal(s.issues('product-api-refunds')[0].state, 'open')
     s.github.push('platform-deployments', 'main', 'x', { 'apps/refunds/production.yaml': whole })
     await s.minutes(2)
-    assert.equal(s.issues('refunds')[0].state, 'closed')
+    assert.equal(s.issues('product-api-refunds')[0].state, 'closed')
   })
   test('after this machine forgot everything there is still one issue, and one of somebody else is none', async t => {
     const s = await begin(t)
@@ -280,11 +280,11 @@ describe('The check from outside', () => {
     await s.minutes(1)
     s.forget()
     await s.minutes(1)
-    assert.equal(s.issues('refunds').length, 1)
-    s.issues('refunds')[0].user.login = 'somebody'
+    assert.equal(s.issues('product-api-refunds').length, 1)
+    s.issues('product-api-refunds')[0].user.login = 'somebody'
     s.forget()
     await s.minutes(1)
-    assert.equal(s.issues('refunds').length, 2)
+    assert.equal(s.issues('product-api-refunds').length, 2)
   })
   test('figures that stop, a monitoring that is silent, and a Pave that stands still', async t => {
     const s = await begin(t)
@@ -333,7 +333,7 @@ describe('The check from outside', () => {
     s.down.add('refunds.production')
     assert.deepEqual(await s.minutes(1), [])
     assert.deepEqual(await s.minutes(1), ['production refunds-api'])
-    assert.equal(s.issues('refunds')[0].title, 'Alarm: Seen from outside, refunds in production does not open: it answers 502')
+    assert.equal(s.issues('product-api-refunds')[0].title, 'Alarm: Seen from outside, refunds in production does not open: it answers 502')
   })
   test('a timed run that failed, one that never came, and one that is too old', async t => {
     const s = await begin(t)
@@ -354,7 +354,7 @@ describe('The check from outside', () => {
     s.at('2026-12-29T02:00:00Z')
     s.it.alerts.push(FAIL, { ...FAIL, labels: { ...FAIL.labels, app: undefined, component: undefined, part: 'pave/pave-api', alarm: 'no-copy-ready', tier: 'standard' } })
     await s.minutes(1)
-    assert.deepEqual([s.issues('refunds').length, s.issues('platform-clusters').length], [1, 0])
+    assert.deepEqual([s.issues('product-api-refunds').length, s.issues('platform-clusters').length], [1, 0])
     s.at('2026-12-29T08:00:00Z')
     await s.minutes(1)
     assert.equal(s.issues('platform-clusters').length, 1)

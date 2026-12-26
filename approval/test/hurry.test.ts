@@ -5,7 +5,7 @@ import type { Seen } from '../desk.ts'
 import type { Visit } from '../rehearse.ts'
 import type { StandInKey } from '../stand-in-key.ts'
 import { IMAGE, PAVE, begin, cell, played } from './begin.ts'
-import { files, teamText } from './people.ts'
+import { OLDER, files, teamText } from './people.ts'
 
 const OTHER = `sha256:${'b'.repeat(64)}`
 /** One pave-approval, a Pave that only listens, and an image that the clusters run. */
@@ -23,7 +23,7 @@ async function hour(t: any, org: Record<string, string> = {}) {
     order: async (name, by, order = 'out') => JSON.stringify({ to: 'people', order, name, by, paper: ++papers }), hurry: async order => JSON.stringify({ to: 'pave', ...order }),
   }
   const s = await begin(t, played(org), { pave, production: () => ({ look: async () => [], own: async () => [], back: async () => undefined, permit: async (seen: Seen) => { permits.push(seen.request.cell!.image); return 'a permit' }, answer: async () => ({}), practice: async () => false }) })
-  s.github.repo('payments')
+  s.github.repo(org['repositories.yaml'] === OLDER ? 'payments' : 'product-api-payments')
   s.github.repo('platform-agents', { 'upkeep/agent.yaml': 'name: upkeep\nlevels: {versions: {checkout: 2}}\n' })
   s.github.push('platform-deployments', 'main', PAVE, { 'apps/payments/production.yaml': cell('production', { app: 'payments', version: 'v2.0.0', image: `"${OTHER}"` }), 'apps/payments/staging.yaml': cell('staging', { app: 'payments', version: 'v2.0.0', image: `"${OTHER}"` }) })
   /** Pave asks to put this image of refunds live. */
@@ -62,9 +62,9 @@ const pull = (s: Awaited<ReturnType<typeof hour>>, repository: string, tree: Rec
 describe('Going back and stopping wait for nobody', () => {
   test('That was not me', async t => {
     const s = await hour(t), sofia = await s.person('sofia-marques'), live = s.release(), waits = s.change('an-owner')
-    s.github.repos.get('refunds')!.runs.length = 0                                        // our own check has not ended there, so this yes is not used yet
+    s.github.repos.get('product-api-refunds')!.runs.length = 0                                        // our own check has not ended there, so this yes is not used yet
     await s.approval.round()
-    await sofia.yes(live.id); await sofia.yes(`refunds/${waits.number}`)
+    await sofia.yes(live.id); await sofia.yes(`product-api-refunds/${waits.number}`)
     assert.equal(s.check(live.id, live.head).conclusion, 'neutral')
     const list = await sofia.page('/not-me'), number = /href="\/not-me\/(\d+)"><b>Put refunds live for the first time</.exec(list)?.[1]
     assert.ok(number, 'the yes stands in the list of Sofia')
@@ -74,7 +74,7 @@ describe('Going back and stopping wait for nobody', () => {
     await s.approval.round()
     // The release stops, and what was not used yet is asked again.
     assert.deepEqual([s.check(live.id, live.head).conclusion, s.check(live.id, live.head).output.title], ['failure', 'Sofia said no: The yes with this name was not theirs'])
-    assert.deepEqual(s.approval.keep.answers(`refunds/${waits.number}`, (await sofia.v.page(`refunds/${waits.number}`)).digest), [])
+    assert.deepEqual(s.approval.keep.answers(`product-api-refunds/${waits.number}`, (await sofia.v.page(`product-api-refunds/${waits.number}`)).digest), [])
     // Pave sends every call back, and every sign-in of theirs ends.
     assert.deepEqual(s.heard.filter(h => h.to === 'pave').map(h => [h.order, h.about, h.record]), [['not-me', 'sofia-marques', 'R-1077']])
     await s.later(); await s.later()
@@ -92,10 +92,10 @@ describe('Going back and stopping wait for nobody', () => {
     assert.doesNotMatch(alarm.body, /@/, 'a rehearsal calls no real person')
     assert.doesNotMatch(alarm.title + alarm.body, /sofia|refunds|R-1077/i)
     // Sofia's key counts again only when one person from Security has confirmed it, and not by themselves.
-    await assert.rejects(sofia.yes(`refunds/${waits.number}`), /Your passkey waits until|You are not one of those we ask/)
+    await assert.rejects(sofia.yes(`product-api-refunds/${waits.number}`), /Your passkey waits until|You are not one of those we ask/)
     const [key] = s.approval.passkeys.waiting(), confirm = async (name: string): Promise<number> => { const v = await s.visitor(name), asked = await v.ask('POST', `/keys/${key!.id}/ask`, {}); return asked.status !== 200 ? asked.status : (await v.ask('POST', `/keys/${key!.id}/confirm`, s.key(name).answer(JSON.parse(asked.text)))).status }
     assert.deepEqual([await confirm('sofia-marques'), await confirm('yuki-tanaka'), await confirm('amara-mensah')], [403, 403, 200])
-    await sofia.yes(`refunds/${waits.number}`)
+    await sofia.yes(`product-api-refunds/${waits.number}`)
     await s.approval.round()
     assert.match(await sofia.page(said.to), /The key of Sofia Marques counts again/)
     // One issue calls for both. It stays open until the image is settled too, and closes by itself.
@@ -120,10 +120,10 @@ describe('Going back and stopping wait for nobody', () => {
     }
   })
   for (const then of ['put out', 'not me for another yes', 'not me without a name']) test(`the no of that was not me stands, whatever comes after it: ${then}`, async t => {
-    const s = await hour(t), sofia = await s.person('sofia-marques'), amara = await s.person('amara-mensah'), { number, head } = s.change('an-owner'), id = `refunds/${number}`, live = s.release()
+    const s = await hour(t), sofia = await s.person('sofia-marques'), amara = await s.person('amara-mensah'), { number, head } = s.change('an-owner'), id = `product-api-refunds/${number}`, live = s.release()
     await s.approval.round()
     await sofia.yes(id); await sofia.yes(live.id)
-    await sofia.v.ask('POST', `/not-me/${s.approval.hurry.mine('sofia-marques').find(m => m.request === id)!.id}`, {})
+    await sofia.v.ask('POST', `/not-me/${s.approval.hurry.mine('sofia-marques').find(m => m.request === `refunds/${number}`)!.id}`, {}) // our memory says the name of the app
     await s.approval.round()
     if (then === 'put out') await amara.touch('/hurry/out/sofia-marques'); else await sofia.v.ask('POST', then === 'not me without a name' ? '/not-me/key' : `/not-me/${s.approval.hurry.mine('sofia-marques').find(m => m.request === live.id)!.id}`, {})
     await s.approval.round()
@@ -219,8 +219,8 @@ describe('Going back and stopping wait for nobody', () => {
 
   test('One person from Security puts somebody out, and two let them in again', async t => {
     const s = await hour(t), owen = await s.person('owen-price'), amara = await s.person('amara-mensah'), { number } = s.change('an-owner')
-    s.github.repos.get('refunds')!.runs.length = 0
-    await s.approval.round(); await owen.yes(`refunds/${number}`)
+    s.github.repos.get('product-api-refunds')!.runs.length = 0
+    await s.approval.round(); await owen.yes(`product-api-refunds/${number}`)
     const page = await amara.page('/hurry/out/owen-price')
     assert.match(page, /<h1>Put Owen Price out<\/h1>\n<p class="exactly">owen-price, engineer in Checkout<\/p>/)
     assert.match(page, /<button type="button" id="go" class="stop">Put Owen Price out<\/button>/)
@@ -266,7 +266,7 @@ describe('Going back and stopping wait for nobody', () => {
     await s.approval.round()
     await assert.rejects((await s.person('sofia-marques')).yes(release.id), /Security has blocked this image/)
     assert.deepEqual([s.permits, s.heard.map(h => [h.order, h.about, h.app, h.rehearsal])], [[], [['block', OTHER, 'payments', true]]])
-    assert.equal(s.issues('payments')[0].title, 'An image was blocked (rehearsal)')
+    assert.equal(s.issues('product-api-payments')[0].title, 'An image was blocked (rehearsal)')
     // Tom from Platform may be the first one, but then one from Security has to follow.
     const tom = await s.person('tom-okafor')
     assert.equal((await tom.touch(to!)).say, 'Your yes is kept. One more has to say it.')
@@ -277,10 +277,10 @@ describe('Going back and stopping wait for nobody', () => {
     assert.deepEqual(s.permits, [OTHER])
   })
   test('the repository of an app gets another name in between: its team is called where the app lives, and the issue from before closes too', async t => {
-    const s = await hour(t), amara = await s.person('amara-mensah'), at = `/hurry/block/${'b'.repeat(64)}`
+    const s = await hour(t, { 'repositories.yaml': OLDER }), amara = await s.person('amara-mensah'), at = `/hurry/block/${'b'.repeat(64)}`
     await amara.touch(at); await s.later()
     assert.deepEqual(s.issues('payments').map(i => [i.title, i.state]), [['An image was blocked (rehearsal)', 'open']])
-    s.github.push('org', 'main', 'an-owner', { 'repositories.yaml': files().get('repositories.yaml')!.replace('payments: checkout', 'product-api-payments: {team: checkout, was: payments}') }); s.approval.around.forget(); await s.approval.round()
+    s.github.push('org', 'main', 'an-owner', { 'repositories.yaml': OLDER.replace('payments: checkout', 'product-api-payments: {team: checkout, was: payments}') }); s.approval.around.forget(); await s.approval.round()
     s.github.rename('payments', 'product-api-payments')
     assert.match(await amara.page('/hurry/1'), /Take the block from payments v2\.0\.0/)
     await amara.touch('/hurry/1'); await (await s.person('tom-okafor')).touch('/hurry/1'); await s.later()
@@ -291,10 +291,10 @@ describe('Going back and stopping wait for nobody', () => {
     assert.match(s.issues('product-api-payments')[1].body, /Security blocked the image of payments v2\.0\.0, in a hurry/, 'and people read the name of the app')
   })
   test('that was not me, said after the repository got another name: the yes from before is stopped', async t => {
-    const s = await hour(t), sofia = await s.person('sofia-marques'), { number, head } = s.change('an-owner')
+    const s = await hour(t, { 'repositories.yaml': OLDER }), sofia = await s.person('sofia-marques'), { number, head } = s.change('an-owner')
     await s.approval.round(); await sofia.yes(`refunds/${number}`)
     assert.equal(s.github.check('refunds', head).conclusion, 'neutral')
-    s.github.push('org', 'main', 'an-owner', { 'repositories.yaml': files().get('repositories.yaml')!.replace('refunds: checkout', 'product-api-refunds: {team: checkout, was: refunds}') }); s.approval.around.forget(); await s.approval.round()
+    s.github.push('org', 'main', 'an-owner', { 'repositories.yaml': OLDER.replace('refunds: checkout', 'product-api-refunds: {team: checkout, was: refunds}') }); s.approval.around.forget(); await s.approval.round()
     s.github.rename('refunds', 'product-api-refunds')
     const id = /href="\/not-me\/(\d+)"/.exec(await sofia.page('/not-me'))![1]
     assert.equal(JSON.parse((await sofia.v.ask('POST', `/not-me/${id}`, {})).text).say, 'It has stopped. Security is called.')

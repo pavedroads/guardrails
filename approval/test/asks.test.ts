@@ -8,7 +8,7 @@ import { production, readPermits } from '../production.ts'
 import { pae } from '../statement.ts'
 import { ADDRESS, PAVE, begin, cell, played, withKeys } from './begin.ts'
 import { fakeRegistry } from './fake-registry.ts'
-import { REPOSITORIES, company, workFiles } from './people.ts'
+import { OLDER, REPOSITORIES, company, workFiles } from './people.ts'
 
 const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' }), pem = publicKey.export({ type: 'spki', format: 'pem' }) as string
 const key = { sign: async (bytes: Buffer) => ecdsa('sha256', bytes, privateKey), publicKey: async () => pem }
@@ -42,7 +42,7 @@ async function pave(t: any, list: unknown[], org = played()) {
 
 /** What Pave opens when an app has ended: its files go, and its line in org says since when. */
 async function ending(t: any, app: string, more: { agreed?: boolean, files?: Record<string, string | undefined>, line?: string, record?: string, before?: string } = {}) {
-  const s = await pave(t, [asks.retire]), record = more.record ?? 'R-1110', line = more.before ?? `${app}: checkout\n`, list = more.before ? REPOSITORIES.replace(`${app}: checkout\n`, line) : REPOSITORIES.includes(line) ? REPOSITORIES : REPOSITORIES + line
+  const s = await pave(t, [asks.retire]), record = more.record ?? 'R-1110', home = `product-api-${app}`, line = more.before ?? `${home}: checkout\n`, list = more.before ? OLDER.replace(`${app}: checkout\n`, line) : REPOSITORIES.includes(line) ? REPOSITORIES : REPOSITORIES + line
   s.github.push('org', 'main', PAVE, { 'repositories.yaml': list })
   s.github.push('platform-deployments', 'main', PAVE, Object.fromEntries(['development', 'staging', 'production'].map(e => [`apps/${app}/${e}.yaml`, cell(e, { app })])))
   s.approval.around.forget()
@@ -50,7 +50,7 @@ async function ending(t: any, app: string, more: { agreed?: boolean, files?: Rec
   s.it.list = []
   const open = (repository: string, files: Record<string, string | undefined>): string => { const head = s.github.push(repository, `pave/${record}`, PAVE, files); s.github.green(repository, head, 'repository'); s.github.pull(repository, `pave/${record}`, PAVE, { body: `The app is over.\n\nRun record: ${record}` }); return head }
   const files = open('platform-deployments', more.files ?? { [`apps/${app}/development.yaml`]: undefined, [`apps/${app}/staging.yaml`]: undefined, [`apps/${app}/production.yaml`]: undefined })
-  const lines = open('org', { 'repositories.yaml': list.replace(line, more.line ?? `${app}: {team: checkout, retired: 2027-03-01}\n`) })
+  const lines = open('org', { 'repositories.yaml': list.replace(line, more.line ?? `${home}: {team: checkout, retired: 2027-03-01}\n`) })
   await s.approval.round()
   const says = (repository: string, head: string): string => { const c = s.github.check(repository, head); return `${c.conclusion ?? 'waits'}: ${c.output.title}` }
   return { ...s, files: says('platform-deployments', files), line: says('org', lines) }
@@ -102,7 +102,7 @@ describe('Somebody opens the page of a run record that no round has met yet', ()
 })
 
 describe('An ask names the app, whatever its repository is called', () => {
-  const org = (line: string) => played({ 'repositories.yaml': REPOSITORIES.replace('refunds: checkout', line) }), RENAMED = 'product-api-refunds: {team: checkout, was: refunds}'
+  const org = (line: string) => played({ 'repositories.yaml': OLDER.replace('refunds: checkout', line) }), RENAMED = 'product-api-refunds: {team: checkout, was: refunds}'
   test('the app, its repository and the name from before mean the same, and the sheet is the same to the letter', () => {
     const old = askRequest(asks.look, company(org('refunds: checkout')))!
     for (const app of ['refunds', 'product-api-refunds']) for (const kind of ['look', 'secret', 'run', 'goOn', 'retire'] as const) {
@@ -115,7 +115,7 @@ describe('An ask names the app, whatever its repository is called', () => {
   test('a yes to an ask counts on when the repository gets its new name, and who may give it stays the same', async t => {
     const s = await pave(t, [asks.goOn, asks.secret], org('refunds: checkout'))
     await (await s.visitor('sofia-marques')).yes('R-1077', s.key('sofia-marques'))
-    s.github.push('org', 'main', 'an-owner', { 'repositories.yaml': REPOSITORIES.replace('refunds: checkout', RENAMED) }); s.github.rename('refunds', 'product-api-refunds'); s.approval.around.forget()
+    s.github.push('org', 'main', 'an-owner', { 'repositories.yaml': OLDER.replace('refunds: checkout', RENAMED) }); s.github.rename('refunds', 'product-api-refunds'); s.approval.around.forget()
     await s.approval.round()
     assert.deepEqual(s.it.answers.map(a => [a.record, a.answer, a.by]), [['R-1077', 'yes', ['sofia-marques']]])
     await assert.rejects((await s.visitor('leila-haddad')).yes('R-1107', s.key('leila-haddad')), /No\. You asked for it\. Sofia, Yuki, Owen, Marta, Ravi or Chloe can say yes\./)
@@ -147,7 +147,7 @@ describe('The end of an app is asked once', () => {
     assert.match(`${s.files} ${s.line}`, /^waits: .* waits: /)
   })
   test('nothing else comes in with it', async t => {
-    const some = await ending(t, 'refunds', { files: { 'apps/refunds/staging.yaml': undefined }, line: 'refunds: {team: settlement, retired: 2027-03-01}\n' })
+    const some = await ending(t, 'refunds', { files: { 'apps/refunds/staging.yaml': undefined }, line: 'product-api-refunds: {team: settlement, retired: 2027-03-01}\n' })
     assert.match(some.line, /^waits: /, 'another team is another question')
     assert.equal(some.files, 'success: Pave asked for it. No yes is needed.', 'two of its files stay, so staging stops, and the app has not ended')
     const beside = await ending(t, 'refunds', { files: { 'apps/refunds/staging.yaml': undefined, 'apps/refunds/production.yaml': undefined, 'apps/payments/production.yaml': cell('production', { app: 'payments' }) }, line: '' })

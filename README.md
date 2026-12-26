@@ -4,7 +4,7 @@ Ten rules with a test each, and the service that asks for a yes. What it promise
 
 The rules are files. The yes is given by a person, with a second factor, on a machine of its own.
 
-**Not there yet:** the yes of a real person. So far invented people say it, with keys for trying, and each of them is called a rehearsal. GitHub asks for our check in the five apps and in `platform-deployments`, and not yet in the other repositories. There is no signed package for the clusters either: they read `blocked.yaml` from `main`.
+**Not there yet:** the yes of a real person. So far invented people say it, with keys for trying, and each of them is called a rehearsal. GitHub asks for our check in the five apps and in `platform-deployments`, and not yet in the other repositories. The clusters take nothing from our versions yet: they read `blocked.yaml` from `main`.
 
 This repository belongs to Security. It is one of several that make up [Paved Roads](https://github.com/pavedroads), a small and complete example of a developer platform. Licence: [MIT](LICENSE).
 
@@ -85,6 +85,6 @@ With the practice image, which no app uses. It takes ten minutes, and it is best
 
 ## Try it in five minutes
 
-With Node 26: `npm ci`, then `npm run check`. Write `people: 1` into `rules/sec-03.yaml` and run it again: it says no, and why. `npm test` runs every test. With `CHROME=/path/to/a/chromium` a real browser also makes a passkey on our page and says yes with it.
+With Node 26: `npm ci`, then `npm run check`. Write `people: 1` into `rules/sec-03.yaml` and run it again: it says no, and why. `npm test` runs every test. It also needs GitHub's program [`gh`](https://cli.github.com), without a sign-in. With `CHROME=/path/to/a/chromium` a real browser also makes a passkey on our page and says yes with it.
 
 A change here needs the yes of one person from Security who did not write it.

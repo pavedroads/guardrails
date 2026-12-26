@@ -17,11 +17,11 @@ async function begin(t: any, org: Record<string, string> = {}, app = 'product-ap
   const github = await new FakeGitHub().start(t), said: string[] = [], down = new Set<string>()
   let now = new Date('2026-12-28T10:00:00Z')                                              // a Monday, with Yuki on call
   const it = { alerts: [...arrive] as any[], late: '', never: false, past: [] as { repository: string, commit: string }[], looks: [] as OpenLook[], broken: false, why: '' }
-  for (const name of ['platform-clusters', 'security-guardrails', app, 'org', 'security-scanning']) github.repo(name)
-  github.push('org', 'main', 'x', Object.fromEntries(files(org)))
+  for (const name of ['platform-clusters', 'security-guardrails', app, 'company-org', 'security-scanning']) github.repo(name)
+  github.push('company-org', 'main', 'x', Object.fromEntries(files(org)))
   github.repo('platform-deployments', { 'apps/refunds/production.yaml': cell('production', { components: '{api: {type: api 3.1.0, openTo: {public: [read]}}}' }), 'apps/payouts/production.yaml': cell('production', { app: 'payouts' }) })
   const run = (repository: string, file: string, more = {}) => github.repos.get(repository)!.runs.unshift({ path: `.github/workflows/${file}`, event: 'repository_dispatch', status: 'completed', conclusion: 'success', updated_at: now.toISOString(), ...more })
-  run('org', 'people.yml'); run('org', 'settings.yml'); run('security-scanning', 'look.yml')
+  run('company-org', 'people.yml'); run('company-org', 'settings.yml'); run('security-scanning', 'look.yml')
   const server = createServer((q, a) => {
     const [, name = '', rest = ''] = /^\/([^/]+)(.*)$/.exec(q.url!) ?? []
     if (down.has(name)) return a.writeHead(502).end()
@@ -34,7 +34,7 @@ async function begin(t: any, org: Record<string, string> = {}, app = 'product-ap
   const at = (name: string): string => `http://127.0.0.1:${(server.address() as any).port}/${name}`
   const make = () => new Outside(':memory:', {
     github: new GitHub({ address: github.address, organisation: 'pavedroads', jwt: async () => 'test' }), now: () => now, past: async () => { if (it.broken) throw new Error('the counter does not answer'); return it.past }, looks: async () => it.looks.filter(l => Date.parse(l.until) > now.getTime()), log: line => said.push(line),
-    look: { site: 'https://pavedroads.dev', approve: 'http://approve', mine: at('mine'), store: at('store'), clusters: ['platform', 'nonprod', 'production'], at, timed: [{ repository: 'org', file: 'people.yml', hours: 1 }, { repository: 'org', file: 'settings.yml', hours: 1 }, { repository: 'security-scanning', file: 'look.yml', hours: 24 }] },
+    look: { site: 'https://pavedroads.dev', approve: 'http://approve', mine: at('mine'), store: at('store'), clusters: ['platform', 'nonprod', 'production'], at, timed: [{ repository: 'company-org', file: 'people.yml', hours: 1 }, { repository: 'company-org', file: 'settings.yml', hours: 1 }, { repository: 'security-scanning', file: 'look.yml', hours: 24 }] },
   })
   let outside = make()
   const minutes = async (n: number): Promise<string[]> => { let keys: string[] = []; for (let i = 0; i < n; i++) { now = new Date(now.getTime() + 60_000); keys = (await outside.run()).map(x => x.key) } return keys }
@@ -164,10 +164,10 @@ describe('The check from outside', () => {
     assert.equal(s.issues('product-api-refunds')[0].state, 'closed')
   })
   test('the repository of the app gets another name while an alarm rings: it is the same alarm, and it closes there', async t => {
-    const s = await begin(t, { 'repositories.yaml': OLDER }, 'refunds'), NEW = 'product-api-refunds', lines = (line: string): void => { s.github.push('org', 'main', 'x', { 'repositories.yaml': OLDER.replace('refunds: checkout', line) }) }
+    const s = await begin(t, { 'repositories.yaml': OLDER }, 'refunds'), NEW = 'product-api-refunds', lines = (line: string): void => { s.github.push('company-org', 'main', 'x', { 'repositories.yaml': OLDER.replace('refunds: checkout', line) }) }
     s.it.alerts.push(FAIL); await s.minutes(2)
     lines(`${NEW}: {team: checkout, was: refunds}`); await s.minutes(2)
-    assert.deepEqual([s.issues('refunds').length, s.said.some(x => /422|404/.test(x))], [1, false], 'org says it, and GitHub does not have it yet')
+    assert.deepEqual([s.issues('refunds').length, s.said.some(x => /422|404/.test(x))], [1, false], 'company-org says it, and GitHub does not have it yet')
     s.github.rename('refunds', NEW); await s.minutes(3)
     assert.deepEqual([s.issues(NEW).length, s.issues(NEW)[0].state, s.issues(NEW)[0].said ?? []], [1, 'open', []], 'nobody is called a second time')
     s.it.alerts.pop(); await s.minutes(7)
@@ -175,7 +175,7 @@ describe('The check from outside', () => {
     s.it.alerts.push(FAIL); await s.minutes(2)
     assert.deepEqual([s.issues(NEW).length, s.issues(NEW)[0].state], [1, 'open'], 'when it comes back it is the same issue')
   })
-  test('an alarm in the minute between the line in org and the new name on GitHub opens where the app lives', async t => {
+  test('an alarm in the minute between the line in company-org and the new name on GitHub opens where the app lives', async t => {
     const s = await begin(t, { 'repositories.yaml': OLDER.replace('refunds: checkout', 'product-api-refunds: {team: checkout, was: refunds}') }, 'refunds')
     s.it.alerts.push(FAIL); s.it.looks = [{ record: 'R-1094', app: 'refunds', since: '2026-12-28T10:00:00Z', until: '2026-12-28T11:00:00Z' }]; s.down.add('refunds.production')
     await s.minutes(3)
@@ -196,7 +196,7 @@ describe('The check from outside', () => {
     assert.equal(s.issues('product-api-refunds')[0].state, 'open')
     s.it.past = [{ repository: 'product-api-refunds', commit: 'a'.repeat(40) }]
     await s.minutes(2)
-    const past = s.issues('org').concat(s.issues('product-api-refunds'), s.issues('security-guardrails')).find((i: any) => i.title === 'Alarm: something for Security')
+    const past = s.issues('company-org').concat(s.issues('product-api-refunds'), s.issues('security-guardrails')).find((i: any) => i.title === 'Alarm: something for Security')
     s.down.clear(); s.it.alerts = [...arrive]
     s.it.broken = true
     await s.minutes(15)
@@ -337,17 +337,17 @@ describe('The check from outside', () => {
   })
   test('a timed run that failed, one that never came, and one that is too old', async t => {
     const s = await begin(t)
-    s.run('org', 'people.yml', { conclusion: 'failure' })
+    s.run('company-org', 'people.yml', { conclusion: 'failure' })
     s.github.repos.get('security-scanning')!.runs.length = 0
-    s.run('org', 'settings.yml', { updated_at: '2026-12-28T06:00:00Z' }); s.github.repos.get('org')!.runs.splice(2)
-    assert.deepEqual(await s.minutes(1), ['timed-run-missing org people.yml', 'timed-run-missing org settings.yml', 'timed-run-missing security-scanning look.yml'])
+    s.run('company-org', 'settings.yml', { updated_at: '2026-12-28T06:00:00Z' }); s.github.repos.get('company-org')!.runs.splice(2)
+    assert.deepEqual(await s.minutes(1), ['timed-run-missing company-org people.yml', 'timed-run-missing company-org settings.yml', 'timed-run-missing security-scanning look.yml'])
   })
   test('a timed run that is new was not due yet. After three hours it is missing', async t => {
-    const s = await begin(t), org = s.github.repos.get('org')!
+    const s = await begin(t), org = s.github.repos.get('company-org')!
     org.runs = org.runs.filter(r => !r.path.endsWith('people.yml')); org.born = { 'people.yml': '2026-12-28T09:40:00.000+01:00' }
     assert.deepEqual(await s.minutes(1), [])
-    s.at('2026-12-28T11:41:00Z'); s.run('org', 'settings.yml')
-    assert.deepEqual(await s.minutes(1), ['timed-run-missing org people.yml'])
+    s.at('2026-12-28T11:41:00Z'); s.run('company-org', 'settings.yml')
+    assert.deepEqual(await s.minutes(1), ['timed-run-missing company-org people.yml'])
   })
   test('at night only a critical alarm opens an issue. The others wait for the morning', async t => {
     const s = await begin(t)
@@ -366,9 +366,9 @@ describe('The check from outside', () => {
   })
   test('an alarm for Security says in public only where to look', async t => {
     const s = await begin(t)
-    s.it.past = [{ repository: 'org', commit: 'abcdef0123' }]
+    s.it.past = [{ repository: 'company-org', commit: 'abcdef0123' }]
     await s.minutes(1)
-    const [issue] = s.issues('org')
+    const [issue] = s.issues('company-org')
     assert.equal(issue.title, 'Alarm: something for Security')
     assert.doesNotMatch(JSON.stringify(issue), /abcdef|came past/)
     assert.match(issue.body, /For Security: Amara Mensah or Daniel Cho \(both invented, the owner reads this\)\./)

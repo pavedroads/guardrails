@@ -32,7 +32,7 @@ type Around = { github: GitHub, organisation: string, company: Company, lists: L
 
 // The files whose text decides who is asked, or that a person wants to see value by value.
 const READ: [RegExp, RegExp][] = [
-  [/./, /^app\.yaml$/], [/^platform-deployments$/, /^apps\/.+\.yaml$/], [/^org$/, /^([a-z-]+|teams\/[a-z0-9-]+|settings\/[a-z0-9/-]+)\.yaml$/], [/^security-guardrails$/, /^(blocked|build-versions|(partners|exceptions|rules)\/[a-z0-9-]+)\.yaml$/],
+  [/./, /^app\.yaml$/], [/^platform-deployments$/, /^apps\/.+\.yaml$/], [/^company-org$/, /^([a-z-]+|teams\/[a-z0-9-]+|settings\/[a-z0-9/-]+)\.yaml$/], [/^security-guardrails$/, /^(blocked|build-versions|(partners|exceptions|rules)\/[a-z0-9-]+)\.yaml$/],
   [/^platform-images$/, /^[a-z0-9-]+\.yaml$/], [/^platform-agents$/, /^[a-z0-9-]+\/agent\.yaml$/],
 ]
 const wanted = (repository: string, path: string): boolean => READ.some(([r, p]) => r.test(repository) && p.test(path))
@@ -90,7 +90,7 @@ export async function readRequest(around: Around, repository: string, pull: Pull
   if (ends && !left && ends.startsWith('practice-')) change.practice = true
   else if (ends && !left && record && around.ended?.(record) === ends) change.ends = true
   if (byPave && repository === 'platform-deployments' && files.length > 1 && !ends) problems.push(`It changes ${files.length} files at once. Pave has to bring one file at a time`)
-  if (byPave && files.length === 1 && files[0]!.path === '.github/dependabot.yml') change.copied = isCopy(await github.file('org', 'settings/dependabot.yml', 'main'), await github.file(repository, '.github/dependabot.yml', head))
+  if (byPave && files.length === 1 && files[0]!.path === '.github/dependabot.yml') change.copied = isCopy(await github.file('company-org', 'settings/dependabot.yml', 'main'), await github.file(repository, '.github/dependabot.yml', head))
   const request = { id: `${repository}/${pull.number}`, repository, number: pull.number, head, start, url: pull.html_url, opener: pull.user.login, theirs: { title: plain(pull.title, 200), text: plain(pull.body ?? '', 600, true) }, change, ...(cell ? { cell } : {}), ...(record ? { record } : {}) }
   const price = cell?.environment === 'production' ? priceIn(pull.body) : undefined
   const [sheet, ...former] = namesOf(repository).map(called => describe(request, pull, listed, company, called)) as [Sheet, ...Sheet[]]
@@ -205,11 +205,11 @@ function looksRight(cell: Cell, change: Change, company: Company, lists: Lists):
   if (lists.blocked.includes(cell.image) && change.pause !== 'stops') out.push('Security has blocked this image')
   const team = company.apps.get(cell.app)?.team
   if (!team) out.push(`${cell.app} does not stand in the list of repositories`)
-  else if (now.owner !== team) out.push(`The file says that ${plain(now.owner, 60)} answers for it, and org says ${team}`)
+  else if (now.owner !== team) out.push(`The file says that ${plain(now.owner, 60)} answers for it, and company-org says ${team}`)
   return out
 }
 
-/** Pave copies the blocks that a repository needs. Each one has to stand in org word for word, and nothing beside them. */
+/** Pave copies the blocks that a repository needs. Each one has to stand in company-org word for word, and nothing beside them. */
 export function isCopy(ours: string | undefined, copy: string | undefined): boolean {
   if (!ours || !copy) return false
   try {

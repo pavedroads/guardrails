@@ -13,7 +13,7 @@ const USE = { app: 'refunds', do: 'back to v1.0.0', who: 'amara-mensah', at: '20
 async function outside(t: any) {
   const github = await new FakeGitHub().start(t), it = { uses: [] as object[], refused: [] as object[], alarms: [] as object[], down: false }, log: string[] = []
   let now = new Date('2026-12-25T03:13:00Z')
-  github.repo('platform-clusters'); github.repo('security-guardrails'); github.repo('platform-deployments', {}); github.repo('org'); github.push('org', 'main', 'x', Object.fromEntries(files({ 'accounts.yaml': 'an-owner: 11\n' })))
+  github.repo('platform-clusters'); github.repo('security-guardrails'); github.repo('platform-deployments', {}); github.repo('company-org'); github.push('company-org', 'main', 'x', Object.fromEntries(files({ 'accounts.yaml': 'an-owner: 11\n' })))
   const server = createServer((q, a) => {
     if (q.url!.endsWith('/v1/uses')) return it.down ? a.writeHead(503).end() : a.end(JSON.stringify({ uses: it.uses, refused: it.refused }))
     if (q.url!.endsWith('/api/v1/alerts') && it.down) return a.writeHead(502).end()

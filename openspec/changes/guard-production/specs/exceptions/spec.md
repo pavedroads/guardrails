@@ -1,7 +1,7 @@
 # Spec Delta
 
 ## Purpose
-An exception lets one app wait with one rule, for 30 days at most. Whoever decides about that app can see it, and it ends by itself. Its file and its limits stand in `specs/partner-and-exception`.
+An exception lets one app wait with one rule, for 30 days at most. Whoever decides about that app can see it, and it ends by itself. Its file and its limits stand in `company-specs/partner-and-exception`.
 
 ## ADDED Requirements
 

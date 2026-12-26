@@ -28,5 +28,5 @@ export async function nobodyLooks(github: GitHub, look: Look, now: () => Date = 
 if (import.meta.main) {
   // GitHub's own token of this run. It may write issues in this repository, and nothing else.
   const github = new GitHub({ organisation: 'pavedroads', give: async () => ({ token: process.env.GH_TOKEN!, expires_at: new Date(Date.now() + 60 * MINUTE).toISOString() }) })
-  await nobodyLooks(github, { site: 'https://pavedroads.github.io/handbook', approve: '', mine: '', store: '', clusters: [], timed: [], at: () => '' })
+  await nobodyLooks(github, { site: 'https://pavedroads.github.io/company-handbook', approve: '', mine: '', store: '', clusters: [], timed: [], at: () => '' })
 }

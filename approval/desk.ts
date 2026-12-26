@@ -46,12 +46,12 @@ export class Desk {
   readonly #unsigned = new Map<string, string>()
   constructor(options: Options) { this.#o = options }
 
-  /** One round. `quick`: only where Pave may wait for us (a release, a line in org for a new app, whatever else it has open), and where a yes stands on GitHub that a new commit or another size would take back. */
+  /** One round. `quick`: only where Pave may wait for us (a release, a line in company-org for a new app, whatever else it has open), and where a yes stands on GitHub that a new commit or another size would take back. */
   async round(quick = false): Promise<void> {
     const { log = console.log } = this.#o, all: { repository: string, pull: Pull }[] = [], repositories = await this.repositories(quick), here = new Set(repositories.map(kept))
     // A repository that was deleted or archived takes its requests along. Nobody lists them any more, so nothing else would end them here.
     for (const [id, { request }] of this.open) if (!request.ask && !here.has(kept(request.repository))) this.open.delete(id)
-    const waits = new Set(['platform-deployments', 'org', ...[...this.open.values()].filter(s => s.request.change.byPave || s.state === 'passes').map(s => kept(s.request.repository))])
+    const waits = new Set(['platform-deployments', 'company-org', ...[...this.open.values()].filter(s => s.request.change.byPave || s.state === 'passes').map(s => kept(s.request.repository))])
     await each(quick ? repositories.filter(r => waits.has(kept(r))) : repositories, async repository => {
       try { all.push(...(await this.#list(repository)).map(pull => ({ repository, pull }))) } catch (error) { log(`${repository}: ${(error as Error).message}`) }
     })
@@ -66,7 +66,7 @@ export class Desk {
   async repositories(had = false): Promise<string[]> {
     if (!this.#there.length || (!had && Date.now() - this.#listed >= 60_000)) {
       const all = await this.#o.github.everyRepository(), there = all.filter(r => !r.archived && !r.disabled && r.default_branch === 'main' && !['security-scanning-results'].includes(r.name)).map(({ name, id }) => ({ name, id }))
-      // A name that we have not seen: its line came into org just before it, and we may have read org before that.
+      // A name that we have not seen: its line came into company-org just before it, and we may have read company-org before that.
       if (there.some(({ name }) => !this.#there.some(had => had.name === name))) this.#o.around.again()
       this.#there = there
       this.#listed = Date.now()
@@ -80,7 +80,7 @@ export class Desk {
     const all = await this.repositories(), repository = appNamed((await this.#o.around.now()).company, name)?.repository ?? name
     return all.includes(repository) ? repository : undefined
   }
-  /** An app of ours, and nothing on GitHub has this name of its repository right now. It may be a name that came into org some seconds ago, and we have not read it yet. */
+  /** An app of ours, and nothing on GitHub has this name of its repository right now. It may be a name that came into company-org some seconds ago, and we have not read it yet. */
   async away(name: string): Promise<boolean> { return (await this.#o.around.now()).company.apps.has(kept(name)) && await this.#where(name) === undefined }
 
   /** The open ones of one repository that get our check. The same commit twice: the first pull request counts. */
@@ -92,7 +92,7 @@ export class Desk {
     return ours.filter((p, i) => ours.findIndex(o => o.head.sha === p.head.sha) === i)
   }
   // From the first real passkey on, only what came through here counts in these two. So each change there gets its check, whoever opened it.
-  #ours = (repository: string, pull: Pull): boolean => this.#o.everywhere === true || repository === 'platform-deployments' || checkOf(repository) === 'app' || pull.user.login === PAVE || (['org', 'security-guardrails'].includes(repository) && this.#o.keep.fact('first key') !== undefined)
+  #ours = (repository: string, pull: Pull): boolean => this.#o.everywhere === true || repository === 'platform-deployments' || checkOf(repository) === 'app' || pull.user.login === PAVE || (['company-org', 'security-guardrails'].includes(repository) && this.#o.keep.fact('first key') !== undefined)
 
   /** The asks of Pave that are no pull request. One that Pave no longer lists is over. */
   async asks(all: unknown[]): Promise<void> {
@@ -130,7 +130,7 @@ export class Desk {
       proofs.push(...production ? await production.own(request.cell, world) : [{ what: 'Built', says: 'Nobody here can check the proofs yet', holds: true }])
       change.problems!.push(...proofs.filter(p => p.holds).map(p => p.says))
     }
-    if (repository === 'org' && world.real.length > 1) request.change.leavesOneAlone = this.#o.around.realAfter(world, request.change.files) < 2
+    if (repository === 'company-org' && world.real.length > 1) request.change.leavesOneAlone = this.#o.around.realAfter(world, request.change.files) < 2
     this.#o.hurry?.covers(request)
     return this.judged(request, world, proofs)
   }
@@ -175,7 +175,7 @@ export class Desk {
   async byRecord(record: string, app?: string): Promise<Seen | Gone | undefined> {
     const { github, organisation } = this.#o
     let over: Gone | undefined
-    for (const name of new Set(['platform-deployments', 'org', 'security-guardrails', app ?? ''])) {
+    for (const name of new Set(['platform-deployments', 'company-org', 'security-guardrails', app ?? ''])) {
       const repository = await this.#where(name)
       if (!repository) continue
       for (const pull of (await github.get(repository, `pulls?state=all&base=main&head=${organisation}:pave/${record}&per_page=5`)).json) {

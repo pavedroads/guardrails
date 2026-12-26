@@ -385,10 +385,10 @@ describe('Going back and stopping wait for nobody', () => {
 
 describe('An image belongs to the app whose repository built it', () => {
   const NEW = 'product-api-refunds', lines = (line: string): string => `${line}\npayouts: settlement\nplatform-deployments: platform\n`, SAYS = `${NEW}: {team: checkout, was: app-api-refunds}`
-  /** v1.1.0 of refunds is ready for production. Then its repository gets another name: first in org, a minute later at GitHub. */
+  /** v1.1.0 of refunds is ready for production. Then its repository gets another name: first in company-org, a minute later at GitHub. */
   const renamed = async (t: any, line = SAYS) => {
     const r = await release(t, { home: 'refunds' })
-    r.github.push('org', 'main', 'an-owner', { 'repositories.yaml': lines(line) }); r.approval.around.forget()
+    r.github.push('company-org', 'main', 'an-owner', { 'repositories.yaml': lines(line) }); r.approval.around.forget()
     const now = Date.now.bind(Date), later = (seconds: number): void => { ahead += seconds * 1000 }; let ahead = 0
     t.mock.method(Date, 'now', () => now() + ahead)
     return { ...r, later, atGitHub: async () => { r.github.rename('refunds', NEW); later(61); await r.approval.round() } }
@@ -404,14 +404,14 @@ describe('An image belongs to the app whose repository built it', () => {
     assert.equal(r.check(head).state, 'neutral')
     assert.deepEqual((await r.permits(r.two)).map(p => [p.app, p.cell.path]), [['refunds', 'apps/refunds/production.yaml']], 'the permit names the app, and lies beside its images')
   })
-  test('In the minute in between: GitHub has the new name, and we read org some seconds before that. The page of a release looks again by itself, and then shows everything', async t => {
+  test('In the minute in between: GitHub has the new name, and we read company-org some seconds before that. The page of a release looks again by itself, and then shows everything', async t => {
     const r = await release(t, { home: 'refunds' }), real = Date.now.bind(Date); let ahead = 0
     t.mock.method(Date, 'now', () => real() + ahead)
     const { head } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077')); await r.approval.round()
     const before = r.check(head)
     ahead = 55 * 60_000; const sofia = await r.visitor('sofia-marques')
     await r.approval.around.now(); await r.approval.desk.repositories()                      // every token of this hour has run out, and both lists were read just now
-    r.github.push('org', 'main', 'an-owner', { 'repositories.yaml': lines(SAYS) }); r.github.rename('refunds', NEW)
+    r.github.push('company-org', 'main', 'an-owner', { 'repositories.yaml': lines(SAYS) }); r.github.rename('refunds', NEW)
     const first = await sofia.ask('GET', '/requests/R-1077')
     assert.deepEqual([first.status, /<h1>(.*?)<\/h1>\n<p>(.*?)<\/p>/.exec(first.text)!.slice(1)], [404, ['Not here yet', 'GitHub does not know one of our repositories by its name right now. That happens for about a minute while it gets another name. This page looks again by itself.']])
     const { status, text } = await sofia.ask('GET', /content="5;url=([^"]+)"/.exec(first.text)![1]!)
@@ -449,7 +449,7 @@ describe('An image belongs to the app whose repository built it', () => {
     assert.match(title, /There is no build record that counts for this image/)
     if (environment !== 'production') assert.match(title, /An environment of refunds takes only what our build made from main of product-api-refunds\. Merge the change there/)
   })
-  test('every name that this repository had counts, also when org says only the one of today, and a new one not before org says it', async t => {
+  test('every name that this repository had counts, also when company-org says only the one of today, and a new one not before company-org says it', async t => {
     for (const from of [NEW, 'app-api-refunds']) assert.match((await strange(t, from, 'refunds: checkout', 'staging')).title, /There is no build record that counts for this image/, from)
     for (const [from, line] of [['refunds', 'refunds: checkout'], ...[SAYS, `${NEW}: checkout`].flatMap(line => ['refunds', 'app-api-refunds', NEW].map(from => [from, line] as const))] as const) assert.equal((await strange(t, from, line, 'staging')).state, 'success', `${from} with ${line}`)
   })
@@ -475,17 +475,17 @@ describe('An image belongs to the app whose repository built it', () => {
     r.github.pull('platform-deployments', 'pave/R-1078', PAVE, { body: 'Asked by: leila-haddad\n\nRun record: R-1078' }); await r.approval.round()
     assert.deepEqual([r.check(head).state, /GitHub does not show the repository of refunds right now, so we don't know where this image comes from\. We look again by ourselves/.test(r.check(head).title)], ['in_progress', true])
   })
-  test('the new name came into org past us: staging and the page of a release say that Security has to look first, and both go on after that', async t => {
+  test('the new name came into company-org past us: staging and the page of a release say that Security has to look first, and both go on after that', async t => {
     const r = await release(t, { home: 'refunds' }), now = Date.now.bind(Date), sofia = await r.visitor('sofia-marques'); r.approval.keep.setFact('first key', 'today'); await r.approval.round()
-    const commit = r.github.push('org', 'main', 'an-owner', { 'repositories.yaml': lines(SAYS) }); r.github.rename('refunds', NEW); t.mock.method(Date, 'now', () => now() + 61_000)
+    const commit = r.github.push('company-org', 'main', 'an-owner', { 'repositories.yaml': lines(SAYS) }); r.github.rename('refunds', NEW); t.mock.method(Date, 'now', () => now() + 61_000)
     const { head: live, id } = r.put(r.text('production', 'v1.1.0', r.two, 'R-1077')), head = r.github.push('platform-deployments', 'pave/R-1078', PAVE, { 'apps/refunds/staging.yaml': r.text('staging', 'v1.1.0', r.two, 'R-1078') }); r.github.green('platform-deployments', head, 'repository')
     r.github.pull('platform-deployments', 'pave/R-1078', PAVE, { body: 'Asked by: leila-haddad\n\nRun record: R-1078' }); await r.approval.round()
-    assert.deepEqual([r.check(head).state, /^GitHub does not show the repository of refunds right now, so we don't know where this image comes from\. A change in org came past us, and Security has to look at it first/.test(r.check(head).title)], ['in_progress', true], r.check(head).title)
-    assert.match((await sofia.ask('GET', `/requests/${id}`)).text, /<h1>Not here yet<\/h1>\n<p>GitHub does not know one of our repositories by its name right now\. A change in org came past us, and Security has to look at it first\. This page looks again by itself\.<\/p>/)
-    r.approval.keep.setFact(`agreed org ${commit}`, 'an-owner read it'); r.approval.around.forget(); await r.approval.round()
+    assert.deepEqual([r.check(head).state, /^GitHub does not show the repository of refunds right now, so we don't know where this image comes from\. A change in company-org came past us, and Security has to look at it first/.test(r.check(head).title)], ['in_progress', true], r.check(head).title)
+    assert.match((await sofia.ask('GET', `/requests/${id}`)).text, /<h1>Not here yet<\/h1>\n<p>GitHub does not know one of our repositories by its name right now\. A change in company-org came past us, and Security has to look at it first\. This page looks again by itself\.<\/p>/)
+    r.approval.keep.setFact(`agreed company-org ${commit}`, 'an-owner read it'); r.approval.around.forget(); await r.approval.round()
     assert.equal(r.check(head).state, 'success', r.check(head).title); assert.match(r.check(live).summary, /Built: from refunds at/)
   })
-  test('an app that does not stand in org has no image', async t => {
+  test('an app that does not stand in company-org has no image', async t => {
     assert.match((await strange(t, 'refunds', 'fees: checkout', 'staging')).title, /refunds does not stand in our list of apps/)
   })
 })

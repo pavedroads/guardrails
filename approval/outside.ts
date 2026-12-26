@@ -104,8 +104,8 @@ export class Outside {
   async company(): Promise<Company | undefined> {
     const { github } = this.#o, files = new Map<string, string>()
     try {
-      const { json } = await github.get('org', 'git/trees/main?recursive=1'), teams: string[] = json.tree.map((f: any) => String(f.path)).filter((p: string) => /^teams\/[a-z0-9-]+\.yaml$/.test(p))
-      for (const path of ['accounts.yaml', 'repositories.yaml', 'rota.yaml', ...teams]) { const text = await github.file('org', path, 'main'); if (text !== undefined) files.set(path, text) }
+      const { json } = await github.get('company-org', 'git/trees/main?recursive=1'), teams: string[] = json.tree.map((f: any) => String(f.path)).filter((p: string) => /^teams\/[a-z0-9-]+\.yaml$/.test(p))
+      for (const path of ['accounts.yaml', 'repositories.yaml', 'rota.yaml', ...teams]) { const text = await github.file('company-org', path, 'main'); if (text !== undefined) files.set(path, text) }
       try { return readCompany(files, this.#o.now()) } catch {
         // One team's file with a mistake in it takes nobody else's name away. Then we don't know who of them is away.
         for (const path of teams) if (path !== 'teams/security.yaml' && path !== 'teams/platform.yaml') files.delete(path)
@@ -231,7 +231,7 @@ export class Outside {
     return out
   }
 
-  /** What the page for a yes has seen in `org` and `security-guardrails` that did not come through it. */
+  /** What the page for a yes has seen in `company-org` and `security-guardrails` that did not come through it. */
   async #past(): Promise<Trouble[]> {
     return (await this.#o.past?.() ?? []).map(({ repository, commit }) => ({ key: `commit-came-past-us ${repository} ${commit}`, word: 'commit-came-past-us', says: '', since: this.#o.now().toISOString(), repository, tier: 'critical' as const, security: true as const }))
   }
@@ -337,13 +337,13 @@ export async function lastSign(github: GitHub): Promise<{ number: number, at: st
 }
 
 /** The runs that nobody starts by hand, and how often they are due. */
-export const TIMED: Timed[] = [{ repository: 'org', file: 'people.yml', hours: 1 }, { repository: 'org', file: 'settings.yml', hours: 1 }, { repository: 'security-scanning', file: 'look.yml', hours: 24 }, { repository: 'security-guardrails', file: 'nobody-looks.yml', hours: 1 }]
+export const TIMED: Timed[] = [{ repository: 'company-org', file: 'people.yml', hours: 1 }, { repository: 'company-org', file: 'settings.yml', hours: 1 }, { repository: 'security-scanning', file: 'look.yml', hours: 24 }, { repository: 'security-guardrails', file: 'nobody-looks.yml', hours: 1 }]
 
 if (import.meta.main) {
   const settings = JSON.parse(readFileSync(`${process.env.CREDENTIALS_DIRECTORY}/settings.json`, 'utf8')), domain = new URL(settings.address).host.replace(/^approve\./, ''), dry = process.argv[2] === 'dry'
   // Everything it reads is public, so one token reads it all. Only for an issue it asks for one of that repository.
   let read: ReturnType<typeof ask> | undefined
-  const github = new GitHub({ organisation: settings.organisation, give: (repository, rights) => rights.issues ? ask(settings.counter, `token ${repository}`) : read ??= ask(settings.counter, 'token org') })
+  const github = new GitHub({ organisation: settings.organisation, give: (repository, rights) => rights.issues ? ask(settings.counter, `token ${repository}`) : read ??= ask(settings.counter, 'token company-org') })
   const outside = new Outside(`${process.env.STATE_DIRECTORY}/outside.db`, {
     github, dry, past: () => ask(settings.counter, 'past'), looks: () => ask(settings.counter, 'looks'),
     look: { site: settings.site, approve: settings.address, mine: `http://127.0.0.1:${settings.listen.split(':')[1]}`, store: settings.store, clusters: ['platform', 'nonprod', 'production'], timed: TIMED, at: name => `http://${name}.${domain}` },

@@ -29,7 +29,7 @@ export type Choice = { what: What, about: string, heading: string, button: strin
 
 const STEPS: Record<What, string[]> = { out: ['issue', 'pave', 'sign-in'], block: ['issue', 'pave'], agent: ['issue', 'pave'], 'not-me': ['issue', 'pave', 'sign-in'] }
 const BACK: Record<What, string[]> = { out: ['pave again', 'sign-in again', 'issue again'], block: ['pave again', 'issue again'], agent: ['pave again', 'issue again'], 'not-me': ['issue again'] }
-const OVER = 'It was over before this went out', LATE = 'It was over before the sign-in had done it', NO_LINE = 'It says so when their line stands in org again'
+const OVER = 'It was over before this went out', LATE = 'It was over before the sign-in had done it', NO_LINE = 'It says so when their line stands in company-org again'
 const ISSUES: Rights = { issues: 'write' }, DIGEST = /^sha256:[0-9a-f]{64}$/, NAME = /^[a-z0-9][a-z0-9-]{0,62}$/
 type Options = { keep: Keep, passkeys: Passkeys, github: GitHub, address: string, pave?: Pave, site?: string, log?: (line: string) => void }
 
@@ -69,13 +69,13 @@ export class Hurry {
     lists.blocked.push(...this.open('block').map(e => e.about))
   }
 
-  /** Does their line stand on main of org, so that the sign-in lets them in? A rehearsal never takes it out. */
+  /** Does their line stand on main of company-org, so that the sign-in lets them in? A rehearsal never takes it out. */
   listed = (e: Event, { company }: World): boolean => e.standIn || [...company.accounts.values()].includes(e.about) || [...company.teams.values()].some(t => t.members.some(m => m.name === e.about))
   recordOf = (n: number, step: string): string | undefined => /\bR-\d+\b/.exec(this.steps(n).find(s => s.step === step)?.says ?? '')?.[0]
   /** Pave brings the change that somebody of Security has touched their key for already. Then nobody is asked a second time. It has to be the run record that Pave named for it, and do nothing else. */
   covers(request: Request): void {
     const { change, record } = request
-    if (!change.byPave || !record || !['org', 'security-guardrails'].includes(change.repository)) return
+    if (!change.byPave || !record || !['company-org', 'security-guardrails'].includes(change.repository)) return
     for (const e of this.all()) {
       const back = e.ended !== undefined && this.recordOf(e.n, 'pave again') === record
       if ((e.more.because && !back) || !(back || (!e.ended && e.record === record))) continue
@@ -130,7 +130,7 @@ export class Hurry {
       return {
         what, about, heading: `Put ${name} out`, button: `Put ${name} out`, why: `Why does ${name} have to go?`, more: { ...(row.team === 'real accounts' ? {} : { team: row.team }), accounts, name }, ...(refusal ? { refusal } : {}),
         now: ['This page lets them in no more, and their passkeys are gone.', 'Every yes of theirs that nobody has used yet is asked again.'],
-        later: ['Their sign-in ends. A pass that they still hold ends by itself within five minutes.', standIn ? 'This is a rehearsal, so their line in org stays.' : 'Their line leaves org.'],
+        later: ['Their sign-in ends. A pass that they still hold ends by itself within five minutes.', standIn ? 'This is a rehearsal, so their line in company-org stays.' : 'Their line leaves company-org.'],
       }
     }
     if (what === 'block') {
@@ -390,7 +390,7 @@ export class Hurry {
       'not-me': ['Alarm: something for Security', 'Somebody says that a yes with their name was not theirs. Please look at once.', 'Call them, by voice. Read what came in with that yes. When you know that it is them again, confirm a passkey of theirs. That ends this.', 'do/that-was-not-me'],
     } as const)[e.what]
     return {
-      repository: { out: 'org', block: blocked?.repository ?? 'security-guardrails', agent: 'platform-agents', 'not-me': 'security-guardrails' }[e.what], title: `${title}${e.standIn ? ' (rehearsal)' : ''}`, assignees: real,
+      repository: { out: 'company-org', block: blocked?.repository ?? 'security-guardrails', agent: 'platform-agents', 'not-me': 'security-guardrails' }[e.what], title: `${title}${e.standIn ? ' (rehearsal)' : ''}`, assignees: real,
       body: `${says} Who and why is told behind our sign-in only: ${address}/hurry/${e.n}\n\n**What to do now:** ${now} More: ${site}/${page}/\n\nFor: ${inPublic([...named, ...real.map(a => `@${a}`)], tell.filter(p => isInvented(company, p)).map(full), n => list(n, 'and')) || 'Security'}. It closes by itself when it is over.\n\n<!-- in a hurry ${e.n} ${e.at} -->`,
     }
   }

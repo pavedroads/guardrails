@@ -8,7 +8,7 @@ Security owns this repository, and the code of `pave-approval` in it. That runs 
 
 **Goals:** nobody changes production alone, and nobody has to find a third person. A break-in at Pave or GitHub gives nobody a yes.
 
-**Non-Goals:** who is ready to read a change: the lead says so, and no machine checks it. The form of our files (`specs/rule-card`, `specs/partner-and-exception`).
+**Non-Goals:** who is ready to read a change: the lead says so, and no machine checks it. The form of our files (`company-specs/rule-card`, `company-specs/partner-and-exception`).
 
 ## Decisions
 
@@ -29,7 +29,7 @@ Security owns this repository, and the code of `pave-approval` in it. That runs 
 | a release that goes on with too few calls to judge it | two, one of them an approver |
 | rest of a team file, with the number of whoever leaves us | an approver of the team or its buddy |
 | end of a team | the buddy team |
-| partner, exception, rule, accepted build version, more trust for an agent, who plays whom, a new name on the rota, another name for the repository of an app, rest of `org` | one from Security who did not ask |
+| partner, exception, rule, accepted build version, more trust for an agent, who plays whom, a new name on the rota, another name for the repository of an app, rest of `company-org` | one from Security who did not ask |
 | less trust for an agent | one alone, of a team that uses it or of Security |
 | two people swap weeks on the rota | the other one of them |
 | path, image file | another one from Platform; for a new image or signer one from Security |
@@ -39,9 +39,9 @@ Security owns this repository, and the code of `pave-approval` in it. That runs 
 | a file in `platform-deployments` while Pave is down | both owners |
 | a new `pave-approval` | one from Security and one from Platform, at its console |
 
-Only these pass without a yes from anybody else, and only when Pave opened them: development and staging, yourself as away, a new app inside the budget (its line in `org` holds the team and nothing else, and nobody has had its name), going back, stopping and starting again (`platform-cli/apps`), a package that only opens a partner, and the copy of `dependabot.yml`. The end of an app is asked once: after the yes to it, its files go and its line in `org` changes under the same record. An app whose name begins with `practice-` also passes when one of us opened it, because people learn there alone. The app's name in `org` counts, never what a repository is called. It does not pass when it opens to the outside (`public`, `agents`, a partner), calls a real partner or brings a new image into production. A robot's version lines pass at level 3.
+Only these pass without a yes from anybody else, and only when Pave opened them: development and staging, yourself as away, a new app inside the budget (its line in `company-org` holds the team and nothing else, and nobody has had its name), going back, stopping and starting again (`platform-cli/apps`), a package that only opens a partner, and the copy of `dependabot.yml`. The end of an app is asked once: after the yes to it, its files go and its line in `company-org` changes under the same record. An app whose name begins with `practice-` also passes when one of us opened it, because people learn there alone. The app's name in `company-org` counts, never what a repository is called. It does not pass when it opens to the outside (`public`, `agents`, a partner), calls a real partner or brings a new image into production. A robot's version lines pass at level 3.
 
-**An app has one name, and its repository another one.** `org/repositories.yaml` ties the two together, and `company.ts` makes the one list out of it that everything here asks. Which names a repository had before follows from the name of today, by one rule in `specs` (`namesOf`), so `org` need not say it for good. What this machine writes down stands under the app's name. So when a repository gets another name, no row changes, and there is no move that could stop halfway. The text that somebody signs names the repository. After a new name there is such a text for each name, and a touch for any of them counts. Looked at: only the new text, but then every open yes is asked again. A version from before a new name does not know the text of today, and it takes some of our own repositories for something else. So after a new name nobody goes back behind it, and a mistake is mended forward.
+**An app has one name, and its repository another one.** `company-org/repositories.yaml` ties the two together, and `company.ts` makes the one list out of it that everything here asks. Which names a repository had before follows from the name of today, by one rule in `company-specs` (`namesOf`), so `company-org` need not say it for good. What this machine writes down stands under the app's name. So when a repository gets another name, no row changes, and there is no move that could stop halfway. The text that somebody signs names the repository. After a new name there is such a text for each name, and a touch for any of them counts. Looked at: only the new text, but then every open yes is asked again. A version from before a new name does not know the text of today, and it takes some of our own repositories for something else. So after a new name nobody goes back behind it, and a mistake is mended forward.
 
 **In the minute between the two names** GitHub gives a token only for the name that it has. So `github.ts` asks for the new one first and then for the one before, and a name that GitHub does not know is no refusal.
 

@@ -1,7 +1,7 @@
 # Spec Delta
 
 ## Purpose
-How the ten rules are tested, how they change, and what goes into the clusters. A rule's card stands in `specs/rule-card`.
+How the ten rules are tested, how they change, and what goes into the clusters. A rule's card stands in `company-specs/rule-card`.
 
 ## ADDED Requirements
 

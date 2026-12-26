@@ -25,29 +25,29 @@ export type Change = {
   ends?: boolean               // the end of an app that two people have agreed to already
   unasked?: boolean            // Pave opened it, and has not told us yet who asked for it
   leavesOneAlone?: boolean     // after it only one real person would count, or fewer, where two do now
-  copied?: boolean             // the one file is the copy of dependabot.yml that org has for this repository
+  copied?: boolean             // the one file is the copy of dependabot.yml that company-org has for this repository
 }
 export type Row = { what: string, repository: RegExp, path: RegExp, who: string[] | ((file: File, change: Change, company: Company) => string[]) }
 
 export const TOOLS = ['platform-agents', 'platform-archetypes', 'platform-cli', 'platform-clusters', 'platform-workflows', 'security-guardrails', 'security-scanning']
-export const PLAIN = ['.github', 'handbook', 'org', 'platform-deployments', 'platform-images', 'security-scanning-results', 'specs']
+export const PLAIN = ['.github', 'company-handbook', 'company-org', 'company-specs', 'platform-deployments', 'platform-images', 'security-scanning-results']
 /** Which of our own checks a repository has to run follows from its name, never from the change. */
 export const checkOf = (repository: string): 'app' | 'tool' | 'repository' => TOOLS.includes(repository) ? 'tool' : PLAIN.includes(repository) || repository.startsWith('team-') ? 'repository' : 'app'
 /** A robot's version line needs two readers here, because what they hold guards everybody. */
-export const GUARDED = ['org', 'platform-agents', 'platform-clusters', 'platform-workflows', 'security-guardrails']
+export const GUARDED = ['company-org', 'platform-agents', 'platform-clusters', 'platform-workflows', 'security-guardrails']
 
 export const TABLE: Row[] = [
-  { what: 'the copy of dependabot.yml', repository: /./, path: /^\.github\/dependabot\.yml$/, who: (_, c) => c.byPave && c.copied && c.files.length === 1 ? ['nobody'] : c.repository === 'org' ? ['security'] : ['reader'] },
+  { what: 'the copy of dependabot.yml', repository: /./, path: /^\.github\/dependabot\.yml$/, who: (_, c) => c.byPave && c.copied && c.files.length === 1 ? ['nobody'] : c.repository === 'company-org' ? ['security'] : ['reader'] },
   { what: 'development and staging', repository: /^platform-deployments$/, path: /^apps\/[a-z0-9-]+\/(development|staging)\.yaml$/, who: (_, c) => !c.byPave ? ['owners'] : c.ends || c.files.length === 1 ? ['nobody'] : ['live'] },
   { what: 'production', repository: /^platform-deployments$/, path: /^apps\/[a-z0-9-]+\/production\.yaml$/, who: (f, c) => !c.byPave ? ['owners'] : c.ends || (c.files.length === 1 && (c.goesBack || c.pause || c.practice)) ? ['nobody'] : ['live', ...practiceDoors(f)] },
   { what: 'an old folder under platform-deployments', repository: /^platform-deployments$/, path: /^apps\//, who: (_, c) => c.byPave ? ['live'] : ['owners'] },
-  { what: 'the list of repositories', repository: /^org$/, path: /^repositories\.yaml$/, who: repositories },
-  { what: 'a team file', repository: /^org$/, path: /^teams\/[a-z0-9-]+\.yaml$/, who: teamFile },
-  { what: 'a number of a real account', repository: /^org$/, path: /^accounts\.yaml$/, who: accounts },
-  { what: 'who is on call', repository: /^org$/, path: /^rota\.yaml$/, who: rota },
-  { what: 'a guest', repository: /^org$/, path: /^guests\.yaml$/, who: ['two'] },
-  { what: 'the programs of org', repository: /^org$/, path: /^(programs\/|\.github\/|package(-lock)?\.json$)/, who: ['guard'] },
-  { what: 'the rest of org', repository: /^org$/, path: /./, who: ['security'] },
+  { what: 'the list of repositories', repository: /^company-org$/, path: /^repositories\.yaml$/, who: repositories },
+  { what: 'a team file', repository: /^company-org$/, path: /^teams\/[a-z0-9-]+\.yaml$/, who: teamFile },
+  { what: 'a number of a real account', repository: /^company-org$/, path: /^accounts\.yaml$/, who: accounts },
+  { what: 'who is on call', repository: /^company-org$/, path: /^rota\.yaml$/, who: rota },
+  { what: 'a guest', repository: /^company-org$/, path: /^guests\.yaml$/, who: ['two'] },
+  { what: 'the programs of company-org', repository: /^company-org$/, path: /^(programs\/|\.github\/|package(-lock)?\.json$)/, who: ['guard'] },
+  { what: 'the rest of company-org', repository: /^company-org$/, path: /./, who: ['security'] },
   { what: 'blocked images', repository: /^security-guardrails$/, path: /^blocked\.yaml$/, who: file => onlyNewLines(file) ? ['block'] : ['lift'] },
   { what: 'partner, exception, rule, accepted build version', repository: /^security-guardrails$/, path: /^(partners|exceptions|rules|tests)\/|^build-versions\.yaml$/, who: ['security'] },
   { what: 'pave-approval and what it runs', repository: /^security-guardrails$/, path: /^(approval|check|\.github)\/|^package(-lock)?\.json$|^Dockerfile$/, who: ['guard'] },
@@ -151,7 +151,7 @@ function agent(file: File): string[] {
 }
 
 /** Two lines for one name: programs would read one of them, and people the other. Nothing like that goes in. */
-export const saidTwice = (change: Change): string[] => change.repository !== 'org' ? [] : change.files.flatMap(f => [...twiceIn(f.path, f.after).map(name => `${f.path} names ${name} twice`), ...(f.path === 'repositories.yaml' ? wrongNames(f) : [])])
+export const saidTwice = (change: Change): string[] => change.repository !== 'company-org' ? [] : change.files.flatMap(f => [...twiceIn(f.path, f.after).map(name => `${f.path} names ${name} twice`), ...(f.path === 'repositories.yaml' ? wrongNames(f) : [])])
 
 /** What nobody can agree to in the list of repositories. The line of an app never goes, or somebody could take its name. Its repository gets another name only when the front changes, never the type or the app, and then the line says how it was called until that day. */
 function wrongNames(file: File): string[] {

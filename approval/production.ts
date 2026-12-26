@@ -101,7 +101,7 @@ export function production({ github, numbers, keep, address, store, key, check, 
       all = json.commits
     } else {
       all = await github.all(name, `commits?sha=${commit}`, { most: 300 })
-      // GitHub's own first commit, when `people.yml` in org makes the repository, and after it one of Pave with the starter code. Everything later needs its yes.
+      // GitHub's own first commit, when `people.yml` in company-org makes the repository, and after it one of Pave with the starter code. Everything later needs its yes.
       if (made(all.at(-1), 0, ORG_ADMIN, PAVE)) { all.pop(); if (made(all.at(-1), 1, PAVE)) all.pop() }
     }
     const open: string[] = []

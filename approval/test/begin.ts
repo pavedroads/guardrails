@@ -14,10 +14,10 @@ export const cell = (environment: string, more: Record<string, unknown> = {}): s
 
 export async function begin(t: any, org: Record<string, string> = {}, parts: { production?: (g: GitHub, a: Approval) => Production, pave?: Pave } = {}) {
   const github = await new FakeGitHub().start(t), signIn = await fakeSignIn(t), said: string[] = []
-  github.repo('org', Object.fromEntries(files(org)))
+  github.repo('company-org', Object.fromEntries(files(org)))
   github.repo('security-guardrails', { 'build-versions.yaml': `app: [${BUILD}]\ntool: [${BUILD}]\nrepository: [${BUILD}]\n`, 'blocked.yaml': '# nothing yet\n', 'rules/sec-03.yaml': 'limits: {people: 2}\n' })
   github.repo('platform-deployments', { 'README.md': 'Only Pave writes here\n' })
-  const app = /^refunds:/m.test(org['repositories.yaml'] ?? '') ? 'refunds' : 'product-api-refunds' // what org calls it when the test begins
+  const app = /^refunds:/m.test(org['repositories.yaml'] ?? '') ? 'refunds' : 'product-api-refunds' // what company-org calls it when the test begins
   github.repo(app, { 'app.yaml': 'name: refunds\n', 'src/server.ts': 'one\n' })
   const settings: Settings = { organisation: 'pavedroads', app: 6385411, address: ADDRESS, issuer: signIn.issuer, listen: '127.0.0.1:0', api: 'http://api', store: 'https://store', keyService: 'http://keys', data: ':memory:', secrets: '/nowhere' }
   const client = new GitHub({ address: github.address, organisation: 'pavedroads', jwt: async () => 'test' })

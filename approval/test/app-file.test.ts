@@ -1,5 +1,5 @@
 // The lines of the trial in the days of planning: 28 risky and 12 ordinary ones. 11 of the risky ones are refused before anybody is asked,
-// by the check of the contract (`specs/app-file`), so 17 stand here. The answers are the same as there.
+// by the check of the contract (`company-specs/app-file`), so 17 stand here. The answers are the same as there.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { stringify } from 'yaml'

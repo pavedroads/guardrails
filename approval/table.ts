@@ -78,7 +78,7 @@ function appFile(file: File): string[] {
   return [...change.security.map(line => `line:${line}`), ...(change.lost.length ? [`lost:${change.lost.join(', ')}`] : []), ...(change.rest ? ['reader'] : [])]
 }
 
-/** `refunds: checkout` says the same as `refunds: {team: checkout}`. */
+/** `product-api-refunds: checkout` says the same as `product-api-refunds: {team: checkout}`. */
 const whole = (line: any): Record<string, any> => typeof line === 'object' && line ? line : { team: line }
 const teamOf = (line: any): string => String(whole(line).team).toLowerCase()
 /** The line of an app, also under another name of its repository, and any other line by its own name. */
